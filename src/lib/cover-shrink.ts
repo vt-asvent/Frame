@@ -19,7 +19,7 @@ const QUALITY = 0.82;
 /** Por debajo de esto ya es pequeña: no merece la pena tocarla. */
 export const COVER_HEAVY_CHARS = 90_000;
 
-function loadImage(src: string): Promise<HTMLImageElement> {
+export function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);

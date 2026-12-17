@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { Download, Heart, Layers, LoaderCircle, Minus, Play, Plus, Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -17,6 +17,7 @@ import {
 } from '@/lib/extensions/aklore/biblioteca';
 import { openPdf, renderPage } from '@/lib/extensions/aklore/pdf';
 import { formatBytes } from '@/lib/music-import';
+import { publishMedia } from '@/lib/now-playing/players';
 import { errorText, tr } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
@@ -173,6 +174,12 @@ function BlobPreview({ item, kind }: { item: BibItem; kind: 'image' | 'audio' | 
   const [wanted, setWanted] = useState(kind === 'image');
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Lo que se escucha o se ve, en los controles del sistema (2.0.3).
+  const mediaRef = useRef<HTMLMediaElement | null>(null);
+  useEffect(() => {
+    const el = mediaRef.current;
+    if (el && url) return publishMedia(el, () => ({ title: item.title, video: kind === 'video' }));
+  }, [url, kind, item.title]);
   useEffect(() => {
     if (!wanted) return;
     let made: string | null = null;
@@ -205,10 +212,24 @@ function BlobPreview({ item, kind }: { item: BibItem; kind: 'image' | 'audio' | 
   if (kind === 'audio')
     return (
       <NoPreview item={item}>
-        <audio src={url} controls autoPlay className="w-full max-w-sm" />
+        <audio
+          ref={mediaRef as RefObject<HTMLAudioElement | null>}
+          src={url}
+          controls
+          autoPlay
+          className="w-full max-w-sm"
+        />
       </NoPreview>
     );
-  return <video src={url} controls autoPlay className="h-full w-full bg-black object-contain" />;
+  return (
+    <video
+      ref={mediaRef as RefObject<HTMLVideoElement | null>}
+      src={url}
+      controls
+      autoPlay
+      className="h-full w-full bg-black object-contain"
+    />
+  );
 }
 
 const Spinner = () => (

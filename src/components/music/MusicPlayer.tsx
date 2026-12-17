@@ -23,14 +23,19 @@ import NowPlayingView from '@/components/music/NowPlayingView';
 import { playbackClock } from '@/lib/playback-clock';
 import { installListeningGuards, listening, playlistIdFromHref } from '@/lib/listening';
 import { songTitle } from '@/lib/music-search';
+import { isJunkTag } from '@/lib/song-names';
+import { nowPlaying } from '@/lib/now-playing';
+import type { NowPlayingActions } from '@/lib/now-playing/core';
 import { cn } from '@/lib/utils';
 import { withSong } from '@/hooks/use-song-highlight';
 import { tr } from '@/lib/i18n';
-import { artistLabel, playbackContextLabel } from '@/lib/enum-labels';
+import { artistLabel, playbackContextLabel, UNKNOWN_ARTIST } from '@/lib/enum-labels';
 
 // Tope de canciones ilegibles encadenadas que el reproductor salta solo antes
 // de detenerse: evita recorrer en bucle una biblioteca entera sin audio.
 const MAX_CONSECUTIVE_SKIPS = 5;
+/** Con qué nombre se apunta la música entre todo lo que puede sonar en Frame. */
+const MUSIC = 'music';
 
 export default function MusicPlayer() {
     const { 
@@ -51,6 +56,7 @@ export default function MusicPlayer() {
         setPlayerVisible,
         playbackHistory,
         userProfile,
+        songs,
     } = useCourse();
     const router = useRouter();
     const audioRef = useRef<HTMLAudioElement>(null);
@@ -77,6 +83,8 @@ export default function MusicPlayer() {
     const togglePlayRef = useRef(togglePlay);
     const isPlayingRef = useRef(isPlaying);
     const skipAttemptsRef = useRef(0);
+    /** De qué canción es el audio: al cambiar, el <audio> sigue un instante con la anterior. */
+    const sourceRef = useRef<{ src: string; songId: string } | null>(null);
 
     useEffect(() => {
         playNextRef.current = playNext;
@@ -118,6 +126,7 @@ export default function MusicPlayer() {
                 }
                 skipAttemptsRef.current = 0;
                 objectUrl = URL.createObjectURL(file);
+                sourceRef.current = { src: objectUrl, songId: song.id };
                 setAudioSrc(objectUrl);
             })
             .catch(error => {
@@ -197,6 +206,7 @@ export default function MusicPlayer() {
             setDuration(audio.duration);
             // Otras vistas (letras, escucha previa) siguen el avance desde aquí.
             playbackClock.publish(audio.currentTime, audio.duration);
+            nowPlaying.tick(MUSIC);
             // Estadísticas de escucha (1.8.0): solo lo que suena de verdad.
             if (!audio.paused && currentSong) {
                 const listId = playlistIdFromHref(playingContextHref);
@@ -359,11 +369,89 @@ export default function MusicPlayer() {
       }
     };
 
+    const isBackButtonDisabled = isShuffle && playbackHistory.length === 0;
+
+    // --- Lo que suena, en los controles del sistema (2.0.3): panel de Windows,
+    // teclas multimedia, auriculares y las apps que lo leen. ---
+
+    // Los mandos, siempre los del último render. `isPlayingRef` se adelanta: dos
+    // pulsaciones seguidas antes de repintar no pueden anularse entre sí.
+    const controlsRef = useRef<NowPlayingActions | null>(null);
+    useEffect(() => {
+        controlsRef.current = {
+            play: () => {
+                if (isPlayingRef.current) return;
+                isPlayingRef.current = true;
+                togglePlay();
+            },
+            pause: () => {
+                if (!isPlayingRef.current) return;
+                isPlayingRef.current = false;
+                togglePlay();
+            },
+            next: playNext,
+            previous: () => {
+                // Sin anterior a la que volver, la canción empieza de nuevo.
+                if (isBackButtonDisabled) playbackClock.seek(0);
+                else handlePreviousClick();
+            },
+            seek: (seconds) => playbackClock.seek(seconds),
+            shuffle: (on) => {
+                if (on !== isShuffle) toggleShuffle();
+            },
+            repeat: (on) => {
+                if (on !== (repeatMode.mode !== 'off')) setRepeatMode({ mode: on ? 'infinite' : 'off' });
+            },
+        };
+    });
+
+    const hasMoreSongs = songs.length > 1;
+    const isRepeating = repeatMode.mode !== 'off';
+    useEffect(() => {
+        if (!currentSong) {
+            nowPlaying.release(MUSIC);
+            return;
+        }
+        const song = currentSong;
+        // El <audio>, solo si ya es el de esta canción (ver `sourceRef`).
+        const own = () => {
+            const audio = audioRef.current;
+            const source = sourceRef.current;
+            return audio && source?.songId === song.id && audio.currentSrc === source.src ? audio : null;
+        };
+        nowPlaying.publish(
+            MUSIC,
+            {
+                id: song.id,
+                title: songTitle(song),
+                // Sin relleno: con el artista y el álbum de verdad, las apps que
+                // buscan la letra por su cuenta la encuentran.
+                artist: isJunkTag(song.artist) || song.artist === UNKNOWN_ARTIST ? '' : song.artist.trim(),
+                album: isJunkTag(song.album) ? '' : song.album.trim(),
+                cover: song.picture,
+                playing: isPlaying && hasInteracted,
+                position: () => own()?.currentTime ?? 0,
+                duration: () => own()?.duration || song.duration || 0,
+                shuffle: isShuffle,
+                repeat: isRepeating,
+            },
+            {
+                play: () => controlsRef.current?.play(),
+                pause: () => controlsRef.current?.pause(),
+                next: hasMoreSongs ? () => controlsRef.current?.next?.() : undefined,
+                previous: () => controlsRef.current?.previous?.(),
+                seek: (seconds) => controlsRef.current?.seek?.(seconds),
+                shuffle: (on) => controlsRef.current?.shuffle?.(on),
+                repeat: (on) => controlsRef.current?.repeat?.(on),
+            }
+        );
+    }, [currentSong, isPlaying, hasInteracted, isShuffle, isRepeating, hasMoreSongs]);
+    useEffect(() => () => nowPlaying.release(MUSIC), []);
+    const refreshControls = () => nowPlaying.refresh(MUSIC);
+
     if (!currentSong) {
         return null;
     }
-
-    const isBackButtonDisabled = isShuffle && playbackHistory.length === 0;
 
     return (
         <div className={cn(
@@ -376,7 +464,12 @@ export default function MusicPlayer() {
                     ref={audioRef}
                     src={audioSrc}
                     onTimeUpdate={handleTimeUpdate}
-                    onLoadedMetadata={handleTimeUpdate}
+                    onLoadedMetadata={() => {
+                        handleTimeUpdate();
+                        refreshControls();
+                    }}
+                    onPlaying={refreshControls}
+                    onSeeked={refreshControls}
                     onEnded={handleEnded}
                     onPause={() => listening.pause()}
                     onError={handleAudioError}

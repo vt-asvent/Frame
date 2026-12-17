@@ -42,6 +42,7 @@ import {
 import SubjectPicker from '@/components/courses/SubjectPicker';
 import { useCourse } from '@/context/CourseContext';
 import { getRecordingAudio } from '@/lib/music-db';
+import { publishMedia } from '@/lib/now-playing/players';
 import { formatDuration, RECORDING_KIND_LABEL } from '@/lib/recordings';
 import { ImportancePicker, KindPicker } from '@/components/recordings/RecordingPickers';
 import NoteEditor from '@/components/temporizador/NoteEditor';
@@ -141,6 +142,15 @@ function RecordingDetailsDialog({
     const audio = audioRef.current;
     if (audio) audio.playbackRate = speed;
   }, [speed, audioUrl]);
+
+  // En los controles del sistema (2.0.3), con su nombre y la duración medida al
+  // grabar: los webm de Frame no traen la suya.
+  const controlsLabel = useRef({ title: '', duration: 0 });
+  controlsLabel.current = { title: recording.name, duration: recording.durationSec };
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (audio && audioUrl) return publishMedia(audio, () => controlsLabel.current);
+  }, [audioUrl]);
 
   const togglePlay = useCallback(() => {
     const audio = audioRef.current;

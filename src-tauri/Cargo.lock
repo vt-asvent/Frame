@@ -1140,6 +1140,8 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-process",
  "tauri-plugin-updater",
+ "windows",
+ "windows-future",
  "windows-sys 0.61.2",
 ]
 

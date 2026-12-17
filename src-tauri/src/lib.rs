@@ -2,6 +2,8 @@ use serde::Serialize;
 
 mod window_state;
 mod extensions;
+mod main_window;
+mod media_controls;
 pub mod ia_bridge;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -172,11 +174,11 @@ async fn open_auth_window(app: tauri::AppHandle, url: String) -> Result<(), Stri
 
     // Privada (1.6.7): en un equipo compartido, la siguiente persona no ve la
     // cuenta de Google de la anterior ya elegida ni su sesión abierta.
-    let window = tauri::WebviewWindowBuilder::new(
+    let window = main_window::tune(tauri::WebviewWindowBuilder::new(
         &app,
         AUTH_WINDOW,
         tauri::WebviewUrl::External(parsed),
-    )
+    ))
     .incognito(true)
     .title(window_title(AUTH_WINDOW))
     .inner_size(520.0, 700.0)
@@ -999,11 +1001,11 @@ async fn open_mini_timer(
         return Ok(());
     }
 
-    let w = tauri::WebviewWindowBuilder::new(
+    let w = main_window::tune(tauri::WebviewWindowBuilder::new(
         &app,
         "minitimer",
         tauri::WebviewUrl::App("index.html".into()),
-    )
+    ))
     .title(window_title("minitimer"))
     .inner_size(w_px, h_px)
     .resizable(false)
@@ -1124,11 +1126,11 @@ fn show_schedule_peek(app: &tauri::AppHandle) -> Result<(), String> {
         return Ok(());
     }
 
-    let window = tauri::WebviewWindowBuilder::new(
+    let window = main_window::tune(tauri::WebviewWindowBuilder::new(
         app,
         "schedulepeek",
         tauri::WebviewUrl::App("index.html".into()),
-    )
+    ))
     .title(window_title("schedulepeek"))
     .inner_size(peek_width, peek_height)
     .position(x, y)
@@ -1154,8 +1156,10 @@ fn hide_schedule_peek(app: &tauri::AppHandle) {
 }
 
 /// Mostrar u ocultar el vistazo a mano (lo usa la propia ventana al cerrarse).
+///
+/// Asíncrono: crear una ventana desde el hilo principal lo deja bloqueado.
 #[tauri::command]
-fn schedule_peek(app: tauri::AppHandle, visible: bool) -> Result<(), String> {
+async fn schedule_peek(app: tauri::AppHandle, visible: bool) -> Result<(), String> {
     if visible {
         show_schedule_peek(&app)
     } else {
@@ -2030,6 +2034,9 @@ pub fn run() {
             ia_bridge::ia_config_read,
             ia_bridge::ia_config_write,
             ia_bridge::ia_client_installed,
+            media_controls::media_controls_open,
+            media_controls::media_controls_set,
+            media_controls::media_controls_clear,
             open_mini_timer,
             schedule_wake,
             close_mini_timer,
@@ -2057,28 +2064,30 @@ pub fn run() {
             let cleanup = app.handle().clone();
             std::thread::spawn(move || remove_download_leftovers(&cleanup));
 
+            // La identidad va antes que cualquier ventana. La principal se crea
+            // aquí, y no desde tauri.conf.json, por los ajustes de su motor web.
+            media_controls::declare_identity(&app.config().identifier);
+            let window = main_window::create(app)?;
+
             // Réplica de la regla de Electron: tamaño mínimo = 50% del área
             // de trabajo del monitor principal.
-            if let Some(window) = app.get_webview_window("main") {
-                if let Ok(Some(monitor)) = window.current_monitor() {
-                    let scale = monitor.scale_factor();
-                    let size = monitor.size().to_logical::<f64>(scale);
-                    let _ = window.set_min_size(Some(tauri::LogicalSize::new(
-                        (size.width * 0.5).floor(),
-                        (size.height * 0.5).floor(),
-                    )));
-                }
-                // Tal como se cerró (1.7.3): tamaño, posición, maximizada o
-                // pantalla completa. Nace oculta y aquí se muestra ya colocada.
-                window_state::restore(&window);
-                if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/taskbar.png")) {
-                    let _ = window.set_icon(icon);
-                }
-                if let Ok(hwnd) = window.hwnd() {
-                    set_titlebar_icon(hwnd.0 as isize);
-                }
+            if let Ok(Some(monitor)) = window.current_monitor() {
+                let scale = monitor.scale_factor();
+                let size = monitor.size().to_logical::<f64>(scale);
+                let _ = window.set_min_size(Some(tauri::LogicalSize::new(
+                    (size.width * 0.5).floor(),
+                    (size.height * 0.5).floor(),
+                )));
             }
-
+            // Tal como se cerró (1.7.3): tamaño, posición, maximizada o
+            // pantalla completa. Nace oculta y aquí se muestra ya colocada.
+            window_state::restore(&window);
+            if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/taskbar.png")) {
+                let _ = window.set_icon(icon);
+            }
+            if let Ok(hwnd) = window.hwnd() {
+                set_titlebar_icon(hwnd.0 as isize);
+            }
 
             // Vigilante del borde izquierdo para el vistazo al horario. Nace
             // apagado: lo enciende el frontend cuando hay imagen guardada.

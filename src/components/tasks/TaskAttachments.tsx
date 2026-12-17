@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
+import { publishMedia } from '@/lib/now-playing/players';
 import { formatDuration } from '@/lib/recordings';
 import { useToast } from '@/hooks/use-toast';
 import { useSaveCopy } from '@/hooks/use-save-copy';
@@ -193,7 +194,7 @@ function AttachmentViewer({
               {isAudio(mime) && objectUrl && (
                 <div className="flex flex-col items-center gap-4 p-10">
                   <Music2 className="h-10 w-10 text-primary" />
-                  <AudioPreview src={objectUrl} />
+                  <AudioPreview src={objectUrl} title={attachment?.label ?? ''} />
                 </div>
               )}
               {text !== null && (
@@ -537,8 +538,12 @@ export function AttachmentChips({
  * Audio adjunto con controles propios: los del navegador hablan en el idioma
  * de Windows, no en el de Frame (1.6.7).
  */
-function AudioPreview({ src }: { src: string }) {
+function AudioPreview({ src, title }: { src: string; title: string }) {
   const audioRef = useRef<HTMLAudioElement>(null);
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (audio) return publishMedia(audio, () => ({ title }));
+  }, [src, title]);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);

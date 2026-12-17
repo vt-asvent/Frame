@@ -5,6 +5,8 @@ import {
   setStudyVideoTheater,
   useStudyVideoPlayer,
 } from '@/lib/study-video-player';
+import { publishYouTube } from '@/lib/now-playing/players';
+import { cachedVideoThumbnail } from '@/lib/study-videos';
 import { cn } from '@/lib/utils';
 import { tr } from '@/lib/i18n';
 
@@ -98,6 +100,26 @@ export default function StudyVideoHost() {
     };
   }, [video]);
 
+  // En los controles del sistema (2.0.3), con su título, su canal y su miniatura.
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!video || !frame) return;
+    let stop: (() => void) | null = null;
+    let alive = true;
+    // La miniatura casi siempre está guardada; si tarda, el vídeo sale sin ella.
+    const patience = new Promise<null>((resolve) => setTimeout(resolve, 1500, null));
+    void Promise.race([cachedVideoThumbnail(video.id).catch(() => null), patience]).then((image) => {
+      if (alive) stop = publishYouTube(frame, () => ({ title: video.title, artist: video.uploader, cover: image ?? undefined }));
+    });
+    return () => {
+      alive = false;
+      stop?.();
+    };
+    // Por id: la ficha se vuelve a leer y el vídeo sigue siendo el mismo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [video?.id]);
+
   // Esc sale del modo ampliado.
   useEffect(() => {
     if (!theater) return;
@@ -135,8 +157,9 @@ export default function StudyVideoHost() {
       aria-hidden={hidden}
     >
       <iframe
+        ref={frameRef}
         key={video.id}
-        src={`https://www.youtube.com/embed/${video.id}?autoplay=1&rel=0&modestbranding=1&fs=0`}
+        src={`https://www.youtube.com/embed/${video.id}?autoplay=1&rel=0&modestbranding=1&fs=0&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}`}
         title={video.title}
         allow="autoplay; encrypted-media"
         className="h-full w-full"
