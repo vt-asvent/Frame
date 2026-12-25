@@ -406,9 +406,11 @@ export interface InterruptedSession {
    *   'unload'  — red de seguridad del cierre del webview, sin reloj.
    *   'notes'   — no quedó rastro de la sesión, solo sus anotaciones; el
    *               tiempo se deduce del minuto de la última.
-   *   'asleep'  — el equipo se durmió con la sesión en marcha.
+   *   'away'    — Android cerró Frame y la sesión siguió contando.
    */
-  origin?: 'suspend' | 'live' | 'unload' | 'notes' | 'asleep';
+  origin?: 'suspend' | 'live' | 'unload' | 'notes' | 'away';
+  /** Con 'away': lo que llevaba cuando se cerró Frame, y cuándo fue. `duration` cuenta también lo de después. */
+  closed?: { duration: number; at?: string };
   /** Último instante (ISO) en que se supo algo de la sesión. */
   updatedAt?: string;
   /** El reloj corría cuando se perdió (frente a estar en pausa). */

@@ -135,7 +135,7 @@ export default function SessionNoteDialog({
     if (empty) return;
     const course = courses.find((c) => c.id === courseId);
     const task = availableTasks.find((t) => t.id === taskId);
-    addSessionNote({
+    const id = addSessionNote({
       text: text.trim(),
       elapsedSec: Math.max(0, Math.round(elapsedSec)),
       courseId: course?.id,
@@ -144,6 +144,7 @@ export default function SessionNoteDialog({
       taskName: task?.name,
       focus: focus ?? undefined,
     });
+    if (!id) return; // no se guardó, y ya se dijo
     toast({
       title: tr('Avance anotado'),
       description: tr('Queda registrado en el minuto {minute} de la sesión.', { minute }),

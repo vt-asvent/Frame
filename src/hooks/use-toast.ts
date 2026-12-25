@@ -238,8 +238,14 @@ function armAutoDismiss(duration: number, dismiss: () => void) {
   document.addEventListener('visibilitychange', onVisible)
 }
 
+/** No se pudo guardar algo. Un «hecho» que llega pegado es de la misma acción, y no se hizo: taparía el aviso que sí es verdad. */
+let failedAt = -Infinity
+const SAME_ACTION_MS = 500
+export const noteSaveFailure = (): void => void (failedAt = performance.now())
+
 function toast({ ...props }: Toast) {
   const id = genId()
+  if (props.variant !== "destructive" && performance.now() - failedAt < SAME_ACTION_MS) return { id, dismiss: () => undefined, update: () => undefined }
 
   const update = (props: ToasterToast) =>
     dispatch({

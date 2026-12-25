@@ -3085,7 +3085,6 @@ const DICT: Record<string, string> = {
   "Se eliminará «{name}» con sus tareas y recursos. Puedes deshacerlo unos segundos.": "「{name}」とそのタスク・リソースを削除します。数秒間は元に戻せます。",
   "Se borran de tu biblioteca en este dispositivo y salen de tus playlists. Puedes deshacerlo durante unos segundos.": "この端末のライブラリから削除され、プレイリストからも外れます。数秒間は元に戻せます。",
   "Deshacer": "元に戻す",
-  "El equipo se durmió con la sesión en marcha. Este es el tiempo que llevabas.": "セッション中にパソコンがスリープしました。これがそれまでの時間です。",
   "No se pudo abrir tu música": "音楽を開けませんでした",
   "Tus canciones siguen en el equipo. Cierra Frame y vuelve a abrirla.": "曲はこの端末に残っています。Frame を閉じて、もう一度開いてください。",
   "Hábito eliminado": "習慣を削除しました",
@@ -3098,6 +3097,17 @@ const DICT: Record<string, string> = {
   "Los archivos que abriste desde Frame con otro programa están en Documentos\\Frame\\Corregidos.": "Frame から別のプログラムで開いたファイルは「ドキュメント\\Frame\\Corregidos」にあります。",
   "Avisos": "お知らせ",
   "sin sonido": "音なし",
+  "El disco no dejó escribir y lo último no se guardó. Vuelve a intentarlo.": "ディスクに書き込めず、直前の変更は保存されませんでした。もう一度お試しください。",
+  "No se pudo leer parte de tus datos": "データの一部を読み込めませんでした",
+  "Un archivo de Frame está dañado. Si tienes una cuenta, lo que falte vuelve solo de la nube.": "Frameのファイルが破損しています。アカウントがあれば、足りない分はクラウドから自動で戻ります。",
+  "Un archivo tuyo sigue abierto en otro programa: ciérralo y Frame terminará de borrarlo sola.": "あなたのファイルがまだ別のプログラムで開かれています。閉じると、Frameが自動で削除を完了します。",
+  "No se pudo traer tu cuenta de la nube.": "クラウドからアカウントを取得できませんでした。",
+  "No hay ninguna app para abrir este archivo. Instala un lector de PDF o de Word.": "このファイルを開けるアプリがありません。PDFまたはWordのリーダーをインストールしてください。",
+  "Sesión en pausa": "セッションを一時停止しました",
+  "El equipo se durmió: tu sesión se quedó en pausa con lo que llevabas.": "パソコンがスリープしたため、それまでの時間でセッションを一時停止しました。",
+  "Frame se cerró con la sesión en marcha y siguió contando. Elige el tiempo que estudiaste.": "セッションの途中でFrameが閉じ、計測は続いていました。勉強した時間を選んでください。",
+  "Seguí estudiando: {time}": "勉強を続けた：{time}",
+  "Lo dejé al cerrarse Frame: {time}": "Frameが閉じたときにやめた：{time}",
 };
 
 export default DICT;

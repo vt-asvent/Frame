@@ -109,6 +109,10 @@ export function reloadFrame(): void {
   window.location.reload();
 }
 
+/** Cuántas veces no se pudo guardar algo desde que se abrió Frame. Quien pide varios cambios seguidos (la IA) lo compara al acabar. */
+let failures = 0;
+export const saveFailures = (): number => failures;
+
 /** Lo que decía cada clave antes de la tanda en curso: si no cabe, vuelve todo. */
 let batch: Map<string, string | null> | null = null;
 
@@ -140,6 +144,7 @@ export function together(change: () => void, asked = true): boolean {
   const native = nativeStore();
   if (!why && !broken && native && !native.confirmar([...before.keys()])) why = nativeFailure();
   if (why || broken) {
+    failures++;
     for (const [key, raw] of before) put(key, raw);
     native?.confirmar();
   }

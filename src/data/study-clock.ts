@@ -20,10 +20,11 @@ import type { InterruptedSession } from '@/types';
 //
 // Cada segundo queda en el disco. Si Frame se cierra:
 // - en la computadora, al abrir se ofrece retomarla, registrarla o tirarla con
-//   el tiempo que llevaba: nadie sabe si se siguió estudiando;
-// - en Android quien cierra es el sistema, a mitad de una sesión con el teléfono
-//   bloqueado: la sesión sigue donde iría, igual que si no la hubiera cerrado.
-// Si el equipo se duerme (tapa cerrada), es como cerrarse: se ofrece lo mismo.
+//   el tiempo que llevaba;
+// - en Android puede haberla cerrado el sistema, a mitad de una sesión con el
+//   teléfono bloqueado. Si fue hace un momento, sigue como si nada; si no, se
+//   ofrece contando también ese rato, y la persona dice si siguió estudiando.
+// Si la computadora se duerme (tapa cerrada), se queda en pausa con lo que llevaba.
 // ============================================================
 
 export type TimerMode = 'focus' | 'stopwatch';
@@ -38,12 +39,12 @@ export interface StudyState {
   finish: 'auto' | 'asked' | null;
 }
 
-/** En la computadora, con más de esto entre dos segundos, el equipo durmió (minimizada, Frame cuenta cada minuto): corta la sesión. */
+/** En la computadora, con más de esto entre dos segundos, el equipo durmió (minimizada, Frame cuenta cada minuto). */
 const NAP_MS = 5 * 60_000;
+/** Android cerró Frame hace menos de esto: la sesión sigue sin preguntar. */
+const JUST_NOW_MS = 3 * 60_000;
 /** Un cronómetro que Android cerró hace más de esto ya no se da por bueno. */
 const TOO_LONG_MS = 6 * 3_600_000;
-/** Aviso para MainApp: la sesión se cortó con Frame abierta y hay que ofrecer qué hacer con ella. */
-export const SESSION_CUT_EVENT = 'frame:session-cut';
 
 let uid = '';
 let selection: 'rendimiento' | 'tiempo' = 'tiempo';
@@ -54,8 +55,8 @@ let since: number | null = null;
 /** Cuándo se paró por última vez (hora): es el final de lo estudiado. */
 let stoppedAt: number | null = null;
 let ticker: ReturnType<typeof setInterval> | null = null;
-/** El último segundo que se vio, y cuándo. */
-let seen: { at: number; session: InterruptedSession } | null = null;
+/** El último segundo que se vio: cuándo (en los dos relojes) y cuánto llevaba. */
+let seen: { at: number; wall: number; ms: number } | null = null;
 
 const listeners = new Set<() => void>();
 const set = (next: Partial<StudyState>): void => {
@@ -101,28 +102,40 @@ function keep(session: InterruptedSession): boolean {
 }
 
 function beat(): void {
-  if (!uid || !state.open || studied() <= 0) return;
-  seen = { at: steady(), session: record() };
-  keep(seen.session);
+  if (!uid || !state.open) return;
+  seen = { at: steady(), wall: Date.now(), ms: studiedMs() };
+  if (studied() > 0) keep(record());
+}
+
+/** Se para con lo que llevaba en un instante. */
+function stopAt(ms: number, wall: number): void {
+  halt();
+  done = ms;
+  stoppedAt = wall;
+  sessionEndsIn(null);
+  set({ running: false });
+  show();
+  beat();
+}
+
+/**
+ * ¿Durmió el equipo con la sesión en marcha? Se queda en pausa con lo que llevaba, y se dice. Se mira antes que nada, también
+ * antes de «Pausar» o «Finalizar»: al despertar, la orden puede llegar antes que el siguiente segundo.
+ */
+function slept(): boolean {
+  if (IS_ANDROID || !state.running || !seen || steady() - seen.at <= NAP_MS) return false;
+  stopAt(seen.ms, seen.wall);
+  void notify({ text: () => ({ title: tr('Sesión en pausa'), body: tr('El equipo se durmió: tu sesión se quedó en pausa con lo que llevabas.') }), kind: 'sesion', route: '/temporizador' });
+  return true;
 }
 
 /** Cada segundo (o cuando el sistema deje): lo que marca el reloj sale de cuándo se empezó. */
 async function tick(): Promise<void> {
   if (steadyDrifted()) await syncSteady();
-  if (!state.running) return;
-  if (!IS_ANDROID && seen && steady() - seen.at > NAP_MS) return cut(seen.session);
+  if (!state.running || slept()) return;
   show();
   beat();
   if (state.mode === 'focus' && studiedMs() >= state.goal * 1000) finished();
-}
-
-/** El equipo durmió: lo estudiado es lo que llevaba, y qué hacer con ello lo decide la persona. */
-function cut(session: InterruptedSession): void {
-  halt();
-  sessionEndsIn(null);
-  keep({ ...session, since: undefined, origin: 'asleep' });
-  clean();
-  window.dispatchEvent(new Event(SESSION_CUT_EVENT));
 }
 
 /** El temporizador llegó a cero, quizá hace rato. */
@@ -154,7 +167,6 @@ function clean(): void {
 function run(from = steady()): void {
   since = from;
   stoppedAt = null;
-  seen = null;
   ticker ??= setInterval(() => void tick(), 1000);
   set({ open: true, running: true, finish: null });
   show();
@@ -164,7 +176,7 @@ function run(from = steady()): void {
   // no está delante cuando toque, el aviso queda encargado a Android.
   const left = Math.max(0, Math.round(state.goal * 1000 - studiedMs()));
   if (isTauri()) void invoke('schedule_wake', { ms: left + 250 }).catch(() => undefined);
-  sessionEndsIn(left);
+  if (left > 0) sessionEndsIn(left); // si ya terminó, Android ya lo dijo
 }
 
 export const study = {
@@ -208,14 +220,7 @@ export const study = {
     run();
   },
   pause(): void {
-    if (!state.running) return;
-    done = studiedMs();
-    halt();
-    stoppedAt = Date.now();
-    sessionEndsIn(null);
-    set({ running: false });
-    show();
-    beat();
+    if (state.running && !slept()) stopAt(studiedMs(), Date.now());
   },
   toggle: (): void => (state.running ? study.pause() : study.start()),
 
@@ -256,23 +261,37 @@ export const study = {
   },
 
   /**
-   * Android cerró Frame a mitad de una sesión que corría: sigue donde iría. Hace falta que el equipo no se haya
-   * reiniciado (el reloj que solo avanza y la hora cuentan lo mismo) y que no haya pasado una eternidad.
+   * Lo que quedó de una sesión, al abrir. Devuelve lo que hay que ofrecer, o `null` si ya sigue en marcha.
+   *
+   * Si corría y Android cerró Frame, siguió corriendo: lo dice el reloj que solo avanza, siempre que el teléfono no se
+   * reiniciara (él y la hora cuentan lo mismo) y no haya pasado una eternidad. De hace un momento, se sigue sin más. De
+   * hace más, solo la persona sabe si siguió estudiando: se ofrece con las dos cuentas.
    */
-  async carryOn(session: InterruptedSession): Promise<boolean> {
-    if (!IS_ANDROID || !session.wasRunning || !session.since) return false;
+  async takeUp(session: InterruptedSession): Promise<InterruptedSession | null> {
+    if (!IS_ANDROID || !session.wasRunning || !session.since) return session;
     await syncSteady();
     const now = sinceBoot(steady());
-    if (now === null) return false;
+    if (now === null) return session;
     const passed = now - session.since.boot;
-    const extra = passed - session.duration * 1000;
-    if (extra < -NAP_MS || Math.abs(Date.now() - session.since.wall - passed) > NAP_MS) return false;
-    if (session.timerMode === 'stopwatch' && extra > TOO_LONG_MS) return false;
-    set({ mode: session.timerMode, goal: session.timerMode === 'focus' ? (session.sessionStartTime ?? 0) : 0 });
-    done = 0;
-    run(steady() - passed);
-    void tick();
-    return true;
+    const away = passed - session.duration * 1000;
+    if (away < -NAP_MS || Math.abs(Date.now() - session.since.wall - passed) > NAP_MS) return session;
+    if (session.timerMode === 'stopwatch' && away > TOO_LONG_MS) return session;
+    const goal = session.timerMode === 'focus' ? (session.sessionStartTime ?? 0) * 1000 : Infinity;
+    if (away <= JUST_NOW_MS) {
+      set({ mode: session.timerMode, goal: session.timerMode === 'focus' ? goal / 1000 : 0 });
+      done = 0;
+      run(steady() - passed);
+      void tick();
+      return null;
+    }
+    const whole = Math.min(passed, goal);
+    return {
+      ...session,
+      duration: Math.floor(whole / 1000),
+      updatedAt: new Date(Date.now() - (passed - whole)).toISOString(),
+      origin: 'away',
+      closed: { duration: session.duration, at: session.updatedAt },
+    };
   },
 };
 

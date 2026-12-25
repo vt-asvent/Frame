@@ -73,21 +73,18 @@ export default function CourseSpaceDialog() {
   const handleCreateCourse = () => {
     if (batch) {
       if (freshPicked.length === 0) return;
-      freshPicked.forEach((subject) => addCourse(subject, newTeacherName));
-      setCreateCourseOpen(false);
+      if (freshPicked.map((subject) => addCourse(subject, newTeacherName)).every(Boolean)) setCreateCourseOpen(false);
       return;
     }
     if (newCourseName.trim()) {
-      addCourse(newCourseName, newTeacherName);
-      setCreateCourseOpen(false);
+      if (addCourse(newCourseName, newTeacherName)) setCreateCourseOpen(false);
     }
   };
 
   const handleCreateSpace = () => {
     // Una colección requiere 2 o más asignaturas.
     if (newSpaceName.trim() && selectedCourseIdsForSpace.length >= 2) {
-      addSpace(newSpaceName, selectedCourseIdsForSpace);
-      setCreateCourseOpen(false);
+      if (addSpace(newSpaceName, selectedCourseIdsForSpace)) setCreateCourseOpen(false);
     }
   };
 

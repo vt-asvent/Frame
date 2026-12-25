@@ -91,7 +91,8 @@ export default function TaskComposer({
   disabledReason,
   submitLabel = tr('Añadir Tarea'),
 }: {
-  onCreate: (draft: TaskDraft) => void;
+  /** `false`: no se guardó, y lo escrito se queda. */
+  onCreate: (draft: TaskDraft) => boolean;
   className?: string;
   disabled?: boolean;
   disabledReason?: string;
@@ -126,7 +127,7 @@ export default function TaskComposer({
 
   const submit = () => {
     if (!name.trim() || disabled) return;
-    onCreate({
+    const saved = onCreate({
       name: name.trim(),
       description,
       dueDate: dueDate ? dueDate.toISOString() : null,
@@ -137,6 +138,7 @@ export default function TaskComposer({
       estimatedMinutes: estimate > 0 ? estimate : undefined,
       attachments: attachments.length > 0 ? attachments : undefined,
     });
+    if (!saved) return;
 
     setName('');
     setDescription('');

@@ -50,7 +50,8 @@ export default function NewHabitDialog({
   onOpenChange: (open: boolean) => void;
   /** Hábitos activos, para saber qué fases están llenas. */
   habits: Habit[];
-  onCreate: (name: string, phase: HabitPhase, days: number[] | undefined) => void;
+  /** `false`: no se guardó, y lo escrito sigue aquí. */
+  onCreate: (name: string, phase: HabitPhase, days: number[] | undefined) => boolean;
 }) {
   const [name, setName] = useState('');
   const [phase, setPhase] = useState<HabitPhase | null>(null);
@@ -86,8 +87,7 @@ export default function NewHabitDialog({
 
   const create = () => {
     if (!canCreate || !phase) return;
-    onCreate(name.trim(), phase, frequency === 'custom' ? days : undefined);
-    onOpenChange(false);
+    if (onCreate(name.trim(), phase, frequency === 'custom' ? days : undefined)) onOpenChange(false);
   };
 
   const optionCard =

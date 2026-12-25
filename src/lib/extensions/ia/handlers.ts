@@ -24,6 +24,7 @@ import { renderDocMarkdown } from '@/lib/report-doc';
 import { exportReport } from '@/lib/report-export';
 import { usernameLabel } from '@/lib/enum-labels';
 import { tr } from '@/lib/i18n';
+import { saveFailures } from '@/lib/safe-storage';
 
 export type IaCtx = ReturnType<typeof useCourse>;
 
@@ -771,7 +772,7 @@ const HANDLERS: Record<string, Handler> = {
   borrar_evento: async (args, env) => {
     const event = byId(env.ctx().localEvents, required(args, 'id'), 'ningún evento');
     if (!(await env.confirm(tr('el evento «{name}» del {date}', { name: event.title, date: event.date })))) fail('El usuario no lo permitió.');
-    env.ctx().deleteLocalEvent(event.id);
+    env.ctx().changeEvents({ remove: [event.id] });
     return 'Borrado.';
   },
 
@@ -1016,8 +1017,10 @@ export async function runIaTool(name: string, args: unknown, env: IaEnv): Promis
   const handler = HANDLERS[name];
   if (!handler) return { ok: false, error: `Frame no tiene la herramienta «${name}».` };
   if (!env.ctx().userProfile) return { ok: false, error: 'No hay ninguna sesión abierta en Frame.' };
+  const before = saveFailures();
   try {
     const text = await handler(args && typeof args === 'object' && !Array.isArray(args) ? (args as Args) : {}, env);
+    if (saveFailures() > before) return { ok: false, error: 'No se guardó: no hay espacio en el disco, o no deja escribir. No lo des por hecho.' };
     return { ok: true, text };
   } catch (error) {
     if (error instanceof IaError) return { ok: false, error: error.message };

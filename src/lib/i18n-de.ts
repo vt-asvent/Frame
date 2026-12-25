@@ -3085,7 +3085,6 @@ const DICT: Record<string, string> = {
   "Se eliminará «{name}» con sus tareas y recursos. Puedes deshacerlo unos segundos.": "„{name}“ wird samt Aufgaben und Ressourcen gelöscht. Du kannst das einige Sekunden lang rückgängig machen.",
   "Se borran de tu biblioteca en este dispositivo y salen de tus playlists. Puedes deshacerlo durante unos segundos.": "Sie werden auf diesem Gerät aus deiner Bibliothek gelöscht und verlassen deine Playlists. Du kannst es einige Sekunden lang rückgängig machen.",
   "Deshacer": "Rückgängig",
-  "El equipo se durmió con la sesión en marcha. Este es el tiempo que llevabas.": "Der Computer ist während der Sitzung eingeschlafen. Das ist die Zeit, die du hattest.",
   "No se pudo abrir tu música": "Deine Musik konnte nicht geöffnet werden",
   "Tus canciones siguen en el equipo. Cierra Frame y vuelve a abrirla.": "Deine Songs sind noch auf dem Gerät. Schließe Frame und öffne es wieder.",
   "Hábito eliminado": "Gewohnheit gelöscht",
@@ -3098,6 +3097,17 @@ const DICT: Record<string, string> = {
   "Los archivos que abriste desde Frame con otro programa están en Documentos\\Frame\\Corregidos.": "Die Dateien, die du aus Frame mit einem anderen Programm geöffnet hast, liegen in Dokumente\\Frame\\Corregidos.",
   "Avisos": "Hinweise",
   "sin sonido": "ohne Ton",
+  "El disco no dejó escribir y lo último no se guardó. Vuelve a intentarlo.": "Der Datenträger ließ sich nicht beschreiben, deine letzte Änderung wurde nicht gespeichert. Versuch es noch einmal.",
+  "No se pudo leer parte de tus datos": "Ein Teil deiner Daten konnte nicht gelesen werden",
+  "Un archivo de Frame está dañado. Si tienes una cuenta, lo que falte vuelve solo de la nube.": "Eine Frame-Datei ist beschädigt. Wenn du ein Konto hast, kommt das Fehlende von selbst aus der Cloud zurück.",
+  "Un archivo tuyo sigue abierto en otro programa: ciérralo y Frame terminará de borrarlo sola.": "Eine deiner Dateien ist noch in einem anderen Programm geöffnet: Schließe sie, dann löscht Frame sie von selbst fertig.",
+  "No se pudo traer tu cuenta de la nube.": "Dein Konto konnte nicht aus der Cloud geladen werden.",
+  "No hay ninguna app para abrir este archivo. Instala un lector de PDF o de Word.": "Keine App kann diese Datei öffnen. Installiere einen PDF- oder Word-Reader.",
+  "Sesión en pausa": "Sitzung pausiert",
+  "El equipo se durmió: tu sesión se quedó en pausa con lo que llevabas.": "Der Computer ist in den Ruhezustand gegangen: Deine Sitzung wurde mit der bisherigen Zeit pausiert.",
+  "Frame se cerró con la sesión en marcha y siguió contando. Elige el tiempo que estudiaste.": "Frame wurde während der laufenden Sitzung geschlossen und hat weitergezählt. Wähle, wie lange du gelernt hast.",
+  "Seguí estudiando: {time}": "Ich habe weitergelernt: {time}",
+  "Lo dejé al cerrarse Frame: {time}": "Ich habe aufgehört, als Frame geschlossen wurde: {time}",
 };
 
 export default DICT;

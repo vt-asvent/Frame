@@ -9,7 +9,7 @@ import PageLoader from '@/components/layout/PageLoader';
 import { Toaster } from '@/components/ui/toaster';
 import InterruptedSessionManager from '@/components/auth/InterruptedSessionManager';
 import { clearRecoverableSession, readRecoverableSession } from '@/lib/session-recovery';
-import { SESSION_CUT_EVENT, study } from '@/data/study-clock';
+import { study } from '@/data/study-clock';
 import { flushEvents, hookTelemetryFlushOnOnline, pruneTelemetryStamps, trackDaily, trackEvent } from '@/lib/telemetry';
 import { usePathname } from '@/lib/navigation';
 import { APP_VERSION } from '@/lib/version';
@@ -76,18 +76,14 @@ function MainApp({ children, userProfile }: { children: ReactNode; userProfile: 
     // reabriría el rescate sobre la sesión viva.
     void (async () => {
       const left = readRecoverableSession(uid);
-      const going = left ? await study.carryOn(left) : false;
+      const offer = left && (await study.takeUp(left));
       if (!alive) return;
-      setInterruptedSession(going ? null : left);
+      setInterruptedSession(offer);
       setIsCheckingSession(false);
     })();
-    // El equipo se durmió con una en marcha: se ofrece lo mismo que si Frame se hubiera cerrado.
-    const onCut = () => setInterruptedSession(readRecoverableSession(uid));
-    window.addEventListener(SESSION_CUT_EVENT, onCut);
     return () => {
       alive = false;
       unbind();
-      window.removeEventListener(SESSION_CUT_EVENT, onCut);
     };
   }, [uid]);
 
@@ -153,8 +149,9 @@ function MainApp({ children, userProfile }: { children: ReactNode; userProfile: 
     };
   }, [syncUid]);
 
-  const handleSessionHandled = () => {
-    clearRecoverableSession(uid);
+  /** `resumed`: sigue abierta, y su rastro en el disco es el de ahora. */
+  const handleSessionHandled = (resumed: boolean) => {
+    if (!resumed) clearRecoverableSession(uid);
     setInterruptedSession(null);
   };
 

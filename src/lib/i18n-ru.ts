@@ -3085,7 +3085,6 @@ const DICT: Record<string, string> = {
   "Se eliminará «{name}» con sus tareas y recursos. Puedes deshacerlo unos segundos.": "«{name}» удалится вместе со всеми задачами и материалами. Отменить можно в течение нескольких секунд.",
   "Se borran de tu biblioteca en este dispositivo y salen de tus playlists. Puedes deshacerlo durante unos segundos.": "Они удалятся из библиотеки на этом устройстве и из плейлистов. Отменить можно в течение нескольких секунд.",
   "Deshacer": "Отменить",
-  "El equipo se durmió con la sesión en marcha. Este es el tiempo que llevabas.": "Компьютер уснул во время сессии. Вот время, которое у тебя накопилось.",
   "No se pudo abrir tu música": "Не удалось открыть твою музыку",
   "Tus canciones siguen en el equipo. Cierra Frame y vuelve a abrirla.": "Твои песни остались на устройстве. Закрой Frame и открой снова.",
   "Hábito eliminado": "Привычка удалена",
@@ -3098,6 +3097,17 @@ const DICT: Record<string, string> = {
   "Los archivos que abriste desde Frame con otro programa están en Documentos\\Frame\\Corregidos.": "Файлы, которые ты открывал(а) из Frame в другой программе, лежат в папке «Документы\\Frame\\Corregidos».",
   "Avisos": "Уведомления",
   "sin sonido": "без звука",
+  "El disco no dejó escribir y lo último no se guardó. Vuelve a intentarlo.": "Диск не дал выполнить запись, и последнее изменение не сохранилось. Попробуй ещё раз.",
+  "No se pudo leer parte de tus datos": "Не удалось прочитать часть твоих данных",
+  "Un archivo de Frame está dañado. Si tienes una cuenta, lo que falte vuelve solo de la nube.": "Файл Frame повреждён. Если у тебя есть аккаунт, недостающее само вернётся из облака.",
+  "Un archivo tuyo sigue abierto en otro programa: ciérralo y Frame terminará de borrarlo sola.": "Один из твоих файлов ещё открыт в другой программе: закрой его, и Frame сама закончит удаление.",
+  "No se pudo traer tu cuenta de la nube.": "Не удалось загрузить твой аккаунт из облака.",
+  "No hay ninguna app para abrir este archivo. Instala un lector de PDF o de Word.": "Нет приложения, чтобы открыть этот файл. Установи программу для чтения PDF или Word.",
+  "Sesión en pausa": "Сессия на паузе",
+  "El equipo se durmió: tu sesión se quedó en pausa con lo que llevabas.": "Компьютер уснул: сессия поставлена на паузу с уже накопленным временем.",
+  "Frame se cerró con la sesión en marcha y siguió contando. Elige el tiempo que estudiaste.": "Frame закрылась во время сессии, а время продолжало идти. Выбери, сколько ты занимался.",
+  "Seguí estudiando: {time}": "Занятие продолжалось: {time}",
+  "Lo dejé al cerrarse Frame: {time}": "До закрытия Frame: {time}",
 };
 
 export default DICT;

@@ -3085,7 +3085,6 @@ const DICT: Record<string, string> = {
   "Se eliminará «{name}» con sus tareas y recursos. Puedes deshacerlo unos segundos.": "Verranno eliminati «{name}», le sue attività e le sue risorse. Puoi annullare per qualche secondo.",
   "Se borran de tu biblioteca en este dispositivo y salen de tus playlists. Puedes deshacerlo durante unos segundos.": "Vengono eliminati dalla libreria su questo dispositivo ed escono dalle tue playlist. Puoi annullare per qualche secondo.",
   "Deshacer": "Annulla",
-  "El equipo se durmió con la sesión en marcha. Este es el tiempo que llevabas.": "Il computer è andato in sospensione con la sessione in corso. Questo è il tempo che avevi.",
   "No se pudo abrir tu música": "Impossibile aprire la tua musica",
   "Tus canciones siguen en el equipo. Cierra Frame y vuelve a abrirla.": "Le tue canzoni sono ancora sul dispositivo. Chiudi Frame e riaprila.",
   "Hábito eliminado": "Abitudine eliminata",
@@ -3098,6 +3097,17 @@ const DICT: Record<string, string> = {
   "Los archivos que abriste desde Frame con otro programa están en Documentos\\Frame\\Corregidos.": "I file che hai aperto da Frame con un altro programma sono in Documenti\\Frame\\Corregidos.",
   "Avisos": "Avvisi",
   "sin sonido": "senza suono",
+  "El disco no dejó escribir y lo último no se guardó. Vuelve a intentarlo.": "Il disco non ha permesso di scrivere e l’ultima modifica non è stata salvata. Riprova.",
+  "No se pudo leer parte de tus datos": "Una parte dei tuoi dati non è leggibile",
+  "Un archivo de Frame está dañado. Si tienes una cuenta, lo que falte vuelve solo de la nube.": "Un file di Frame è danneggiato. Se hai un account, ciò che manca torna da solo dal cloud.",
+  "Un archivo tuyo sigue abierto en otro programa: ciérralo y Frame terminará de borrarlo sola.": "Un tuo file è ancora aperto in un altro programma: chiudilo e Frame finirà di eliminarlo da sola.",
+  "No se pudo traer tu cuenta de la nube.": "Non è stato possibile recuperare il tuo account dal cloud.",
+  "No hay ninguna app para abrir este archivo. Instala un lector de PDF o de Word.": "Non c’è nessuna app per aprire questo file. Installa un lettore PDF o Word.",
+  "Sesión en pausa": "Sessione in pausa",
+  "El equipo se durmió: tu sesión se quedó en pausa con lo que llevabas.": "Il computer è andato in sospensione: la tua sessione è in pausa con il tempo accumulato.",
+  "Frame se cerró con la sesión en marcha y siguió contando. Elige el tiempo que estudiaste.": "Frame si è chiusa con la sessione in corso, che ha continuato a contare. Scegli quanto hai studiato.",
+  "Seguí estudiando: {time}": "Ho continuato a studiare: {time}",
+  "Lo dejé al cerrarse Frame: {time}": "Ho smesso quando Frame si è chiusa: {time}",
 };
 
 export default DICT;

@@ -205,10 +205,11 @@ export default function TasksPage() {
 
     return (
     <div className="flex flex-col h-full pt-10">
-        {/* Tres columnas con el título en medio. En un teléfono en vertical
-            (1.1.8) el título pasa arriba, a todo el ancho, y debajo quedan los
-            filtros a la izquierda y las vistas a la derecha. */}
-        <div className="mb-8 grid grid-cols-2 items-start gap-y-4 px-6 phone:px-4 md:grid-cols-3 md:gap-y-0 md:px-8">
+        {/* Tres columnas con el título en medio, también con la ventana a media
+            pantalla. En un teléfono en vertical (1.1.8) el título pasa arriba, a
+            todo el ancho, y debajo quedan los filtros a la izquierda y las
+            vistas a la derecha. */}
+        <div className="mb-8 grid grid-cols-3 items-start px-6 android:grid-cols-2 android:gap-y-4 phone:px-4 md:px-8 android:md:grid-cols-3 android:md:gap-y-0">
             <div className="flex justify-start items-center gap-2.5 h-9">
               {!showArchived && (
                 <>

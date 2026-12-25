@@ -54,7 +54,7 @@ const READ = {
   recordings: list<Recording>(),
   habits: list<Habit>(completeHabit),
   studySessions: list<StudySession>(completeSession),
-  dailyPerformances: list<DailyPerformance>(),
+  dailyPerformances: list<DailyPerformance>((p) => (p.id ? p : null)),
   sessionNotes: list<SessionNote>(),
   spaces: list<Space>(),
   playlists: (key: string) => byOrder(safeReadArray<Playlist>(key)),

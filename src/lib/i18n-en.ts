@@ -3087,7 +3087,6 @@ const EN: Record<string, string> = {
   "Se eliminará «{name}» con sus tareas y recursos. Puedes deshacerlo unos segundos.": "“{name}” will be deleted along with its tasks and resources. You can undo it for a few seconds.",
   "Se borran de tu biblioteca en este dispositivo y salen de tus playlists. Puedes deshacerlo durante unos segundos.": "They are deleted from your library on this device and leave your playlists. You can undo it for a few seconds.",
   "Deshacer": "Undo",
-  "El equipo se durmió con la sesión en marcha. Este es el tiempo que llevabas.": "The computer went to sleep with the session running. This is the time you had.",
   "No se pudo abrir tu música": "Your music couldn’t be opened",
   "Tus canciones siguen en el equipo. Cierra Frame y vuelve a abrirla.": "Your songs are still on this device. Close Frame and open it again.",
   "Hábito eliminado": "Habit deleted",
@@ -3100,6 +3099,17 @@ const EN: Record<string, string> = {
   "Los archivos que abriste desde Frame con otro programa están en Documentos\\Frame\\Corregidos.": "The files you opened from Frame with another program are in Documents\\Frame\\Corregidos.",
   "Avisos": "Alerts",
   "sin sonido": "no sound",
+  "El disco no dejó escribir y lo último no se guardó. Vuelve a intentarlo.": "The disk wouldn’t allow writing, so your last change wasn’t saved. Try again.",
+  "No se pudo leer parte de tus datos": "Part of your data couldn’t be read",
+  "Un archivo de Frame está dañado. Si tienes una cuenta, lo que falte vuelve solo de la nube.": "A Frame file is damaged. If you have an account, whatever is missing comes back from the cloud on its own.",
+  "Un archivo tuyo sigue abierto en otro programa: ciérralo y Frame terminará de borrarlo sola.": "One of your files is still open in another program: close it and Frame will finish deleting it on its own.",
+  "No se pudo traer tu cuenta de la nube.": "Your account couldn’t be fetched from the cloud.",
+  "No hay ninguna app para abrir este archivo. Instala un lector de PDF o de Word.": "There’s no app to open this file. Install a PDF or Word reader.",
+  "Sesión en pausa": "Session paused",
+  "El equipo se durmió: tu sesión se quedó en pausa con lo que llevabas.": "The computer went to sleep: your session was paused with the time you had.",
+  "Frame se cerró con la sesión en marcha y siguió contando. Elige el tiempo que estudiaste.": "Frame closed while the session was running, and it kept counting. Choose how long you studied.",
+  "Seguí estudiando: {time}": "I kept studying: {time}",
+  "Lo dejé al cerrarse Frame: {time}": "I stopped when Frame closed: {time}",
 };
 
 export default EN;

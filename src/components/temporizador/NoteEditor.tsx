@@ -9,6 +9,7 @@ import {
   type RichRun,
 } from '@/lib/rich-note';
 import { tr } from '@/lib/i18n';
+import { IS_ANDROID } from '@/lib/platform';
 
 // ============================================================
 // Editor de anotaciones: un Word en miniatura.
@@ -659,10 +660,10 @@ export default function NoteEditor({
   };
 
   // Alto de `rows` líneas (como el textarea de antes) y, como mucho, algo más
-  // del doble: a partir de ahí, scroll dentro del recuadro. En la variante
-  // compacta la letra es de 12 px (no 11 como en la laptop): en el teléfono
-  // la interfaz entera se reduce y 11 px quedaba ilegible al escribir.
-  const minHeight = Math.round(rows * (dense ? 16.5 : 22.75) + (dense ? 14 : 18));
+  // del doble: a partir de ahí, scroll dentro del recuadro. En el teléfono, la
+  // letra de la variante compacta es de 12 px y no de 11: la interfaz entera se
+  // reduce y 11 px quedaba ilegible al escribir.
+  const minHeight = Math.round(rows * (dense ? (IS_ANDROID ? 16.5 : 15) : 22.75) + (dense ? 14 : 18));
 
   const tool = (
     command: Command | 'undo' | 'redo',
@@ -683,8 +684,8 @@ export default function NoteEditor({
       onClick={() => exec(command)}
       className={cn(
         'flex shrink-0 items-center justify-center rounded transition-colors disabled:pointer-events-none disabled:opacity-40',
-        // Al alcance del dedo (en la laptop eran de 20-24 px).
-        dense ? 'h-8 w-8' : 'h-9 w-9',
+        // En Android, al alcance del dedo.
+        dense ? 'h-5 w-5 android:h-8 android:w-8' : 'h-6 w-6 android:h-9 android:w-9',
         pressed
           ? 'bg-primary text-primary-foreground'
           : 'text-muted-foreground hover:bg-background hover:text-foreground active:bg-background'

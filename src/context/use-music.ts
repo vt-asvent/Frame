@@ -169,7 +169,7 @@ export function useMusic(uid: string) {
       IS_ANDROID ? undefined : tr('Presiona Ctrl+Z para deshacer.'),
       {
         undo: () => {
-          together(() => {
+          const back = together(() => {
             cancelPurge(uid, left);
             edit(uid, 'songs', (list) => [...list, ...doomed.filter((s) => !list.some((o) => o.id === s.id))].sort(songOrder));
             edit(uid, 'playlists', (list) => list.map((p) => {
@@ -180,8 +180,10 @@ export function useMusic(uid: string) {
               return { ...p, songIds: restoreIds(p.songIds.filter((id) => !keys.has(id)), was, back) };
             }));
           });
+          if (!back) return false;
           forgetRemovedSongs(uid, gone);
           toast({ title: tr('Acción deshecha'), description: one ? tr('Canción "{songTitle}" restaurada.', one) : tr('{n} canciones restauradas.', { n: doomed.length }) });
+          return true;
         },
         commit: () => void runPurge(uid, left),
       }

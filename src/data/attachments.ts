@@ -95,6 +95,9 @@ export async function pickAndStoreFiles(): Promise<StoredPick[]> {
     };
     input.onchange = () => finish([...(input.files ?? [])]);
     input.addEventListener('cancel', () => finish([]));
+    // Un motor web de antes de 2023 (un teléfono sin poner al día) no dice que se canceló: se sabe porque Frame vuelve a estar
+    // delante y no llega nada.
+    if (Number(/Chrome\/(\d+)/.exec(navigator.userAgent)?.[1]) < 113) window.addEventListener('focus', () => setTimeout(() => input.files?.length || finish([]), 800), { once: true });
     input.click();
   });
   return keep(picked);

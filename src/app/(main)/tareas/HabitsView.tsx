@@ -360,9 +360,7 @@ export default function HabitsView({ weekOffset }: { weekOffset: number }) {
     if (isEditing) setIsAdding(false);
   }, [isEditing]);
 
-  const handleCreate = (name: string, phase: HabitPhase, days: number[] | undefined) => {
-    if (!isLimitReached) addHabit(name, phase, days);
-  };
+  const handleCreate = (name: string, phase: HabitPhase, days: number[] | undefined) => isLimitReached || addHabit(name, phase, days) !== null;
 
   const weeklyDailySuccessRates = useMemo(() => {
     if (activeHabits.length === 0) {

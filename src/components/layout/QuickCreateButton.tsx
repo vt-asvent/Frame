@@ -64,8 +64,8 @@ export default function QuickCreateButton() {
   };
 
   const saveTask = (draft: TaskDraft) => {
-    if (!userProfile) return;
-    addTask({
+    if (!userProfile) return false;
+    const id = addTask({
       ...draft,
       progress: 0,
       order: -Date.now(),
@@ -75,6 +75,7 @@ export default function QuickCreateButton() {
       courseName: course?.name ?? '',
       uid: userProfile.id,
     });
+    if (!id) return false; // no se guardó, y ya se dijo: lo escrito sigue aquí
     toast({
       title: tr('Tarea creada'),
       description: course
@@ -82,13 +83,14 @@ export default function QuickCreateButton() {
         : tr('{name} · sin asignatura, la tienes al final de Inicio', { name: draft.name }),
     });
     setOpen(false);
+    return true;
   };
 
-  const saveNote = () => {
+  const saveNote = async () => {
     if (isRichNoteEmpty(noteText)) return;
     const text = noteText.trim();
     if (course) {
-      addNote(course.id, text, { kind: 'text' });
+      if (!(await addNote(course.id, text, { kind: 'text' }))) return; // no se guardó, y ya se dijo
       toast({
         title: tr('Anotación guardada'),
         description: tr('Queda en los recursos de {name}.', { name: course.name }),

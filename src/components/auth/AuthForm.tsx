@@ -111,6 +111,7 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
   useEffect(() => {
     const onFailed = () => {
       setIsLoading(false);
+      setGoogleStage(null);
       toast({ variant: 'destructive', title: tr('No se pudo iniciar sesión'), description: describeAuthError(null) });
     };
     window.addEventListener(SESSION_OPEN_FAILED_EVENT, onFailed);
@@ -239,7 +240,7 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
         // en la nube (el AppController hidrata el perfil desde esa sesión).
         if (isSupabaseConfigured && identity.idToken) {
           await prepareGuestLink({ picture: identity.picture, firstNames: identity.givenName, lastNames: identity.familyName });
-          setGoogleStage('finishing');
+          if (IS_ANDROID) setGoogleStage('finishing');
           const { user, error } = await signInWithGoogleIdToken(identity.idToken);
           if (error) {
             abortGuestLink();

@@ -60,14 +60,14 @@ import { tr } from '@/lib/i18n';
 
 interface InterruptedSessionManagerProps {
   session: InterruptedSession;
-  onDone: () => void;
+  onDone: (resumed: boolean) => void;
 }
 
 /** Qué se le cuenta al usuario según cómo se perdió la sesión. */
 const EXPLANATION: Record<NonNullable<InterruptedSession['origin']> | 'default', string> = {
   get suspend() { return tr('Aparcaste esta sesión al cerrar Frame. Sigue tal cual la dejaste.'); },
   get live() { return tr('Frame se cerró con la sesión en marcha. Este es el tiempo guardado hasta el último segundo.'); },
-  get asleep() { return tr('El equipo se durmió con la sesión en marcha. Este es el tiempo que llevabas.'); },
+  get away() { return tr('Frame se cerró con la sesión en marcha y siguió contando. Elige el tiempo que estudiaste.'); },
   get unload() { return tr('La última vez cerraste Frame sin registrar tu sesión de estudio.'); },
   get notes() { return tr('Quedaron anotaciones de una sesión sin registrar. El tiempo sale de la última: duró al menos eso.'); },
   get default() { return tr('La última vez culminaste tu sesión de estudio sin registrarla.'); },
@@ -93,8 +93,11 @@ export default function InterruptedSessionManager({ session, onDone }: Interrupt
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [notes, setNotes] = useState('');
 
+  /** Solo cuenta lo de antes de que Frame se cerrara: la persona lo dejó ahí. */
+  const [untilClosed, setUntilClosed] = useState(false);
+  const counted = untilClosed && session.closed ? { ...session, duration: session.closed.duration, updatedAt: session.closed.at } : session;
   /** `InterruptedSession.duration` ya viene en segundos. */
-  const studiedSeconds = Math.max(0, Math.round(session.duration));
+  const studiedSeconds = Math.max(0, Math.round(counted.duration));
   // Sin modo Avanzado (1.7.3), siempre como modo Tiempo: sin enfoque.
   const isRendimiento = advancedMode && session.selectionMode === 'rendimiento';
   const origin = session.origin ?? 'default';
@@ -102,8 +105,10 @@ export default function InterruptedSessionManager({ session, onDone }: Interrupt
   // Retomar exige tres cosas: que haya reloj guardado, que la sesión no sea
   // un puñado de anotaciones sueltas y que siga siendo el MISMO día. Una
   // sesión de ayer ya no es la misma jornada de estudio.
+  // Y a un temporizador que ya llegó a cero no le queda nada que retomar.
+  const over = session.timerMode === 'focus' && !!session.sessionStartTime && studiedSeconds >= session.sessionStartTime;
   const canResume = useMemo(() => {
-    if (origin === 'notes' || session.timerTime === undefined) return false;
+    if (origin === 'notes' || session.timerTime === undefined || over) return false;
     const stamp = session.suspendedAt ?? session.updatedAt;
     if (!stamp) return false;
     try {
@@ -112,20 +117,20 @@ export default function InterruptedSessionManager({ session, onDone }: Interrupt
     } catch {
       return false;
     }
-  }, [origin, session]);
+  }, [origin, session, over]);
 
   const needsFocus = isRendimiento && perception === 0;
   // Sin asignaturas creadas no hay nada que marcar: no se bloquea el registro.
   const needsSubject = (courses?.length ?? 0) > 0 && selectedSubjectIds.length === 0;
 
-  const close = () => {
+  const close = (resumed = false) => {
     setIsDialogOpen(false);
-    onDone();
+    onDone(resumed);
   };
 
   const handleResume = () => {
-    study.resume(session);
-    close();
+    study.resume(counted);
+    close(true);
     router.push('/temporizador');
   };
 
@@ -153,7 +158,7 @@ export default function InterruptedSessionManager({ session, onDone }: Interrupt
       notes: isRichNoteEmpty(notes) ? undefined : notes.trim(),
       // Cuándo ocurrió de verdad, no cuándo se rescata: así cuenta para el día
       // en que se estudió y no para hoy.
-      endedAt: session.suspendedAt ?? session.updatedAt,
+      endedAt: counted.suspendedAt ?? counted.updatedAt,
     });
     if (!saved) return; // no cabía: el rescate sigue abierto
     // Igual que al cerrar una sesión en Estudio: las tareas marcadas suben en
@@ -212,6 +217,13 @@ export default function InterruptedSessionManager({ session, onDone }: Interrupt
                   <p className="font-headline text-2xl font-bold tabular-nums text-primary">
                     {formatHMS(studiedSeconds)}
                   </p>
+                  {session.closed && (
+                    <button type="button" onClick={() => setUntilClosed((v) => !v)} className="text-[11px] text-muted-foreground underline underline-offset-2 hover:text-primary android:py-1.5 android:text-xs">
+                      {untilClosed
+                        ? tr('Seguí estudiando: {time}', { time: formatHMS(session.duration) })
+                        : tr('Lo dejé al cerrarse Frame: {time}', { time: formatHMS(session.closed.duration) })}
+                    </button>
+                  )}
                 </div>
 
                 {view === 'registering' && isRendimiento && (

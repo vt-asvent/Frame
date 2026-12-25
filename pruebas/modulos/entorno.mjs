@@ -3,19 +3,13 @@
 // archivo, que un guardado falle una sola vez, que dos personas compartan equipo.
 //
 //   node pruebas/modulos/<prueba>.mjs          CAPA=<carpeta de Frame Movil>, para probar los de Android
-import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { transformSync } from 'esbuild';
+import { existsSync, readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import { crearDisco, puente } from '../disco.mjs';
-
-// TypeScript tal cual: Node lo entiende con esta opción.
-if (!process.execArgv.includes('--experimental-transform-types')) {
-  const { status } = spawnSync(process.execPath, ['--experimental-transform-types', '--no-warnings', ...process.argv.slice(1)], { stdio: 'inherit' });
-  process.exit(status ?? 1);
-}
 
 const SRC = fileURLToPath(new URL('../../src', import.meta.url));
 const CAPA = process.env.CAPA && path.join(process.env.CAPA, 'src');
@@ -32,7 +26,12 @@ const FALSOS = {
   '@/lib/native-pictures': `export const nativePictureToDataUrl = async () => null;`,
   '@/lib/notification-log': `export const logNotification = () => {};`,
   '@/lib/audio-probe': `export const probeAudio = async (file) => ({ playable: true, duration: file.size });`,
-  '@/lib/reminder-voice': `export const silenceReminders = async () => {}; export const speakReminders = () => () => {};`,
+  '@/lib/reminder-voice': `export const silenceReminders = async () => {}; export const sessionEndsIn = (ms) => { globalThis.__finDeSesion?.push(ms); }; export const systemSaysSessionEnd = () => ${!!CAPA};`,
+  '@/lib/notify': `export const notify = async ({ text }) => { globalThis.__avisos?.push(text().title); }; export const ensureNotificationPermission = async () => true;`,
+  '@/hooks/use-toast': `export const toast = (t) => { globalThis.__avisos?.push(t.title); }; export const useToast = () => ({ toast }); export const noteSaveFailure = () => {};`,
+  '@/components/ui/toast': `export const ToastAction = () => null;`,
+  '@/lib/telemetry': `export const trackEvent = () => {};`,
+  'react/jsx-runtime': `export const jsx = () => null; export const jsxs = jsx; export const Fragment = null;`,
   '@/lib/supabase/sync': `export const CLOUD_APPLIED_EVENT = 'frame:cloud-applied';`,
 };
 const enCarpeta = (raiz, nombre) => ['.ts', '.tsx', '/index.ts'].map((fin) => path.join(raiz, nombre + fin)).find(existsSync);
@@ -44,6 +43,13 @@ registerHooks({
     const archivo = (CAPA && enCarpeta(CAPA, pedido.slice(2))) || enCarpeta(SRC, pedido.slice(2));
     if (!archivo) throw new Error(`no existe ${pedido}`);
     return { url: pathToFileURL(archivo).href + vuelta, shortCircuit: true };
+  },
+  // Con el mismo compilador que usa Vite.
+  load(direccion, contexto, sigue) {
+    const fin = /^file:.*\.(tsx?)(\?|$)/.exec(direccion)?.[1];
+    if (!fin) return sigue(direccion, contexto);
+    const { code } = transformSync(readFileSync(fileURLToPath(direccion.split('?')[0]), 'utf8'), { loader: fin, jsx: 'automatic', format: 'esm', target: 'es2022', define: { __ANDROID__: String(!!CAPA), 'import.meta.env': '{}' } });
+    return { format: 'module', source: code, shortCircuit: true };
   },
 });
 
@@ -148,7 +154,7 @@ export async function abrir() {
   g.document.getElementById = () => nodo;
   puente.runInThisContext();
   const de = (nombre) => import(pathToFileURL((CAPA && enCarpeta(CAPA, nombre)) || enCarpeta(SRC, nombre)).href + `?v=${vuelta}`);
-  const nombres = { archivos: 'data/files', mudanza: 'data/move-files', guardado: 'data/stored', adjuntos: 'data/attachments', imagenes: 'data/images', cuenta: 'lib/account', invitado: 'lib/guest-link', ofrecer: 'lib/guest-migration', borradores: 'lib/recording-draft', antes: 'lib/old-version', musica: 'lib/old-music', escucha: 'lib/listening', grabadora: 'data/recorder', importar: 'lib/music-import', canciones: 'lib/music-store', letras: 'lib/lyrics', corazones: 'lib/song-favorites', nativo: 'lib/extensions/native' };
+  const nombres = { archivos: 'data/files', mudanza: 'data/move-files', guardado: 'data/stored', adjuntos: 'data/attachments', imagenes: 'data/images', cuenta: 'lib/account', invitado: 'lib/guest-link', ofrecer: 'lib/guest-migration', borradores: 'lib/recording-draft', antes: 'lib/old-version', musica: 'lib/old-music', escucha: 'lib/listening', grabadora: 'data/recorder', importar: 'lib/music-import', canciones: 'lib/music-store', letras: 'lib/lyrics', corazones: 'lib/song-favorites', nativo: 'lib/extensions/native', reloj: 'data/study-clock', rescate: 'lib/session-recovery', notas: 'data/grades' };
   const app = { de };
   for (const [corto, nombre] of Object.entries(nombres)) app[corto] = await de(nombre);
   /** Lo que hace use-music.ts al entrar una persona. */

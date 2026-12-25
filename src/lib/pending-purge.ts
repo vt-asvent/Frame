@@ -1,6 +1,7 @@
 import { dropFile } from '@/data/files';
 import { deleteImage } from '@/data/images';
 import { dropSongFiles } from '@/lib/music-store';
+import { attachmentsOf } from '@/lib/profile-scope';
 import { safeRemove, safeWrite } from '@/lib/safe-storage';
 
 // ============================================================
@@ -48,7 +49,7 @@ export const cancelPurge = (uid: string, back: Leftovers): void =>
 export async function runPurge(uid: string, what: Leftovers = read(uid)): Promise<void> {
   const done: Required<Leftovers> = { files: [], images: [], songs: [] };
   const remove: Record<Kind, (id: string) => Promise<unknown>> = {
-    files: (id) => dropFile('adjunto', id, uid),
+    files: async (id) => (attachmentsOf(uid).has(id) ? undefined : dropFile('adjunto', id, uid)), // otro lo sigue nombrando
     // El archivo de un recurso iba con las imágenes, y así se anota.
     images: (key) => (key.startsWith('noteFile_') ? dropFile('documento', key.slice(9), uid) : deleteImage(key, { who: uid })),
     songs: (id) => dropSongFiles(id, uid),

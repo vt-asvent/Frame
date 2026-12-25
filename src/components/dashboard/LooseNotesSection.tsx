@@ -67,10 +67,10 @@ function LooseNoteDialog({ note, onClose }: { note: LooseNote | null; onClose: (
     onClose();
   };
 
-  const place = () => {
+  const place = async () => {
     if (!note || !course || !userProfile) return;
-    // Pasa a los recursos de la asignatura y deja de estar suelta.
-    addNote(course.id, note.content, { kind: 'text' });
+    // Pasa a los recursos de la asignatura y deja de estar suelta. Si no se pudo guardar allí, se queda aquí.
+    if (!(await addNote(course.id, note.content, { kind: 'text' }))) return;
     deleteLooseNote(userProfile.id, note.id);
     toast({
       title: tr('Anotación colocada'),

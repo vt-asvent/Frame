@@ -468,8 +468,13 @@ export async function startUpdateInstall(): Promise<void> {
     if (!verified) {
       // Un sondeo a medias cambiaría la versión en plena descarga: se espera.
       if (checkInFlight) await checkInFlight;
-      if (!release) await runCheck({ silent: true });
       if (!release) {
+        setState({ phase: 'downloading', progress: 0, downloaded: 0, speed: null, stepStartedAt: performance.now(), error: null });
+        release = await findRelease(); // sin red falla, y se dice abajo: no es lo mismo que no haber versión nueva
+      }
+      if (!release) {
+        rememberKnown(null);
+        setState({ phase: 'idle', version: null, progress: null, size: null, stepStartedAt: null, dialogOpen: false, error: null, required: false });
         toast({ title: tr('Frame está actualizado'), description: tr('No hay nada que instalar.') });
         return;
       }

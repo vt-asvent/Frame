@@ -294,8 +294,8 @@ export default function StudyVideosPanel({
                     variant="ghost"
                     className={
                       IS_ANDROID
-                        ? 'absolute right-1 top-1 h-8 w-8 rounded bg-black/70 text-white active:bg-destructive [&_svg]:size-4'
-                        : 'absolute right-1 top-1 h-6 w-6 rounded bg-black/70 text-white opacity-0 transition-opacity hover:bg-destructive hover:text-white group-hover:opacity-100 [&_svg]:size-3'
+                        ? 'absolute right-1 top-1 h-8 w-8 rounded bg-black/70 text-white active:bg-destructive'
+                        : 'absolute right-1 top-1 h-6 w-6 rounded bg-black/70 text-white opacity-0 transition-opacity hover:bg-destructive hover:text-white group-hover:opacity-100'
                     }
                     onClick={() => remove(video)}
                     title={tr('Quitar de la lista')}

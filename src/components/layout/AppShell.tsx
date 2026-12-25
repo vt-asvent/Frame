@@ -19,7 +19,7 @@ import StudyVideoHost from '@/components/temporizador/StudyVideoHost';
 import { Button } from '@/components/ui/button';
 import { useCourse } from '@/context/CourseContext';
 import { useKeepAwake } from '@/hooks/use-keep-awake';
-import { useToast } from '@/hooks/use-toast';
+import { noteSaveFailure, useToast } from '@/hooks/use-toast';
 import { reportError } from '@/lib/error-report';
 import { tr } from '@/lib/i18n';
 import { hasFile, onFiles } from '@/data/files';
@@ -78,6 +78,7 @@ function useWatchers(userProfile: UserProfile | null) {
                 : tr('El disco no deja escribir. Frame lo sigue intentando: no la cierres todavía.')
               : tr('Lo último no se guardó: el almacén de tareas y sesiones está lleno. Vacía la cola de «Añadir música» o desactiva la Biblioteca.'),
       });
+      noteSaveFailure();
     });
     // Un archivo de Frame estaba roto y se abrió una copia: se dice, y queda anotado.
     const broken = nativeStore()?.avisos.splice(0) ?? [];

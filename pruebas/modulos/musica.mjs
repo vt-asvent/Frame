@@ -8,7 +8,9 @@ const contenido = new Map();
 const programa = (elegido) => ({
   ext_music_folder_scan: () => elegido,
   music_read: ({ path }) => contenido.get(path) ?? Buffer.from(`audio de ${path}`),
-  music_import: ({ path, to }) => {
+  music_picker: ({ method, args }) => (method === 'readBase64' ? { data: Buffer.from(contenido.get(args.uri) ?? `audio de ${args.uri}`).toString('base64') } : {}), // el de Android
+  music_import: ({ path = undefined, uri, to }) => {
+    path ??= uri; // en Android, una dirección
     if (!elegido.files.some((f) => f.path === path)) throw new Error('Ese archivo no se eligió para importar.');
     if (disco.falla?.('music_import', to)) throw 'No hay espacio libre.';
     const bytes = Buffer.from(`audio de ${path}`);

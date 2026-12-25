@@ -286,7 +286,8 @@ export default function DayEventsDialog({
   tasksOfDay: (day: string) => Task[];
   /** Color con que se ve la casilla ('' = ninguno). */
   fillOf: (day: string) => string;
-  onSave: (payload: Omit<LocalCalendarEvent, 'id'>, existing?: LocalCalendarEvent) => void;
+  /** `false`: no se guardó, y el formulario sigue como estaba. */
+  onSave: (payload: Omit<LocalCalendarEvent, 'id'>, existing?: LocalCalendarEvent) => boolean;
   onDelete: (event: LocalCalendarEvent) => void;
   onPaint: (days: string[], color: string | null) => void;
 }) {
@@ -342,8 +343,7 @@ export default function DayEventsDialog({
             onBack={shown.back ? () => onPanelChange(backTo(shown.back)) : undefined}
             onCancel={() => onPanelChange(backTo(shown.back))}
             onSubmit={(payload) => {
-              onSave(payload, shown.event);
-              onPanelChange(backTo(shown.back));
+              if (onSave(payload, shown.event)) onPanelChange(backTo(shown.back));
             }}
             onDelete={
               shown.event

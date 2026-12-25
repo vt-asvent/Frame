@@ -26,6 +26,7 @@ import { DEFAULT_EVENT_COLOR } from '@/lib/calendar-events';
 import { extRead, extWrite } from '@/lib/extensions/store';
 import { cn } from '@/lib/utils';
 import { dateLocale, tr } from '@/lib/i18n';
+import { together } from '@/lib/safe-storage';
 
 // ============================================================
 // Importador de Notion: tareas y fechas. Es la extensión Notion: se abre
@@ -226,35 +227,39 @@ export default function NotionImportDialog({
     if (!userProfile) return;
     const chosen = visibleItems.filter((i) => selected.has(i.key));
     if (chosen.length === 0) return;
+    // De una vez: o entra todo o nada, y si no cabe el recuadro sigue como estaba (el aviso ya salió).
     if (importAs === 'tasks') {
       const now = Date.now();
       // Las asignaturas que faltan, una vez cada una (si se pidió).
       const created = new Map<string, NonNullable<ReturnType<typeof addCourse>>>();
-      if (createCourses) {
-        for (const name of missingCourses) {
-          const course = addCourse(name);
-          if (course) created.set(plain(name), course);
+      const saved = together(() => {
+        if (createCourses) {
+          for (const name of missingCourses) {
+            const course = addCourse(name);
+            if (course) created.set(plain(name), course);
+          }
         }
-      }
-      chosen.forEach((item, n) => {
-        const label = item.courseLabel ? plain(item.courseLabel.split(',')[0].trim().slice(0, 60)) : '';
-        const course = (courses ?? []).find((c) => c.id === item.courseId) ?? created.get(label) ?? null;
-        const notes = [item.description, item.time ? tr('Hora: {time}', { time: item.time }) : '', !course && item.courseLabel ? tr('Notion: {courseLabel}', { courseLabel: item.courseLabel }) : '']
-          .filter(Boolean)
-          .join('\n');
-        addTask({
-          name: item.title,
-          description: notes,
-          dueDate: item.date ? dueIso(item.date) : null,
-          priority: item.priority ?? 'Media',
-          ...(item.kind ? { kind: item.kind } : {}),
-          progress: item.done ? 100 : 0,
-          order: -(now + n),
-          courseId: course?.id ?? '',
-          courseName: course?.name ?? '',
-          uid: userProfile.id,
+        chosen.forEach((item, n) => {
+          const label = item.courseLabel ? plain(item.courseLabel.split(',')[0].trim().slice(0, 60)) : '';
+          const course = (courses ?? []).find((c) => c.id === item.courseId) ?? created.get(label) ?? null;
+          const notes = [item.description, item.time ? tr('Hora: {time}', { time: item.time }) : '', !course && item.courseLabel ? tr('Notion: {courseLabel}', { courseLabel: item.courseLabel }) : '']
+            .filter(Boolean)
+            .join('\n');
+          addTask({
+            name: item.title,
+            description: notes,
+            dueDate: item.date ? dueIso(item.date) : null,
+            priority: item.priority ?? 'Media',
+            ...(item.kind ? { kind: item.kind } : {}),
+            progress: item.done ? 100 : 0,
+            order: -(now + n),
+            courseId: course?.id ?? '',
+            courseName: course?.name ?? '',
+            uid: userProfile.id,
+          });
         });
       });
+      if (!saved) return;
       toast({
         title: tr('{length} {p} de Notion', { length: chosen.length, p: chosen.length === 1 ? tr('tarea importada') : tr('tareas importadas') }),
         description:
@@ -263,18 +268,21 @@ export default function NotionImportDialog({
             : tr('Las que no tenían asignatura están al final de Inicio, para colocarlas.'),
       });
     } else {
-      for (const item of chosen) {
-        if (!item.date) continue;
-        addLocalEvent({
-          title: item.title,
-          date: item.startDate ?? item.date,
-          ...(item.startDate ? { endDate: item.date } : {}),
-          kind: item.kind === 'Examen' ? 'examen' : 'personal',
-          color: DEFAULT_EVENT_COLOR,
-          display: 'actividad',
-          ...(item.description ? { description: item.description } : {}),
-        });
-      }
+      const saved = together(() =>
+        chosen.forEach((item) => {
+          if (!item.date) return;
+          addLocalEvent({
+            title: item.title,
+            date: item.startDate ?? item.date,
+            ...(item.startDate ? { endDate: item.date } : {}),
+            kind: item.kind === 'Examen' ? 'examen' : 'personal',
+            color: DEFAULT_EVENT_COLOR,
+            display: 'actividad',
+            ...(item.description ? { description: item.description } : {}),
+          });
+        })
+      );
+      if (!saved) return;
       toast({
         title: tr('{length} {p} al calendario', { length: chosen.length, p: chosen.length === 1 ? tr('fecha importada') : tr('fechas importadas') }),
         description: tr('Las verás en Calendario.'),

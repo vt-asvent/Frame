@@ -13,7 +13,8 @@ import { IS_ANDROID } from '@/lib/platform';
 // ============================================================
 
 export interface Undoable {
-  undo: () => void;
+  /** `false`: no se pudo guardar, y todo sigue como estaba. */
+  undo: () => boolean;
   commit?: () => void;
 }
 
@@ -41,8 +42,9 @@ export function undoLast(action?: Undoable): boolean {
   const { action: it, timer } = last;
   clearTimeout(timer);
   last = null;
-  it.undo();
-  return true;
+  if (it.undo()) return true;
+  last = { action: it, timer: setTimeout(settleUndo, UNDO_MS) };
+  return false;
 }
 
 /** Avisa de lo que se acaba de quitar y deja deshacerlo. */

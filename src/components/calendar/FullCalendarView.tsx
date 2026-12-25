@@ -125,7 +125,7 @@ export default function FullCalendarView({
     localEvents,
     addLocalEvent,
     updateLocalEvent,
-    deleteLocalEvent,
+    changeEvents,
     dayColors,
     setDayColors,
   } = useCourse();
@@ -188,9 +188,8 @@ export default function FullCalendarView({
   );
 
   const saveEvent = useCallback(
-    (payload: Omit<LocalCalendarEvent, 'id'>, existing?: LocalCalendarEvent) => {
-      if (existing) updateLocalEvent(existing.id, payload);
-      else addLocalEvent(payload);
+    (payload: Omit<LocalCalendarEvent, 'id'>, existing?: LocalCalendarEvent): boolean => {
+      if (!(existing ? updateLocalEvent(existing.id, payload) : addLocalEvent(payload))) return false;
 
       // «Pintar las casillas» manda sobre los días que se dejaron sin color, pero
       // solo en los que el evento empieza a pintar ahora: los que ya pintaba y se
@@ -210,22 +209,22 @@ export default function FullCalendarView({
         if (!existing) toast({ title: tr('Recordatorio programado'), description: reminder });
       }
       if (!existing) setSelection(null);
+      return true;
     },
     [addLocalEvent, updateLocalEvent, dayColors, setDayColors, toast]
   );
 
   const deleteEvent = useCallback(
     (event: LocalCalendarEvent) => {
-      deleteLocalEvent(event.id);
       // Las marcas «sin color» que solo tapaban a este evento ya no hacen falta.
       const others = localEvents.filter((e) => e.id !== event.id);
       const end = eventEnd(event);
       const stale = dayColors
         .filter((c) => !c.color && c.id >= event.date && c.id <= end && !paintedByEvent(others, c.id))
         .map((c) => c.id);
-      if (stale.length) setDayColors(stale, null);
+      changeEvents({ remove: [event.id], forget: stale });
     },
-    [deleteLocalEvent, localEvents, dayColors, setDayColors]
+    [changeEvents, localEvents, dayColors]
   );
 
   const requestClear = useCallback(
@@ -248,11 +247,8 @@ export default function FullCalendarView({
   );
 
   const runPlan = (plan: ClearPlan) => {
-    plan.remove.forEach(deleteLocalEvent);
-    plan.update.forEach(({ id, changes }) => updateLocalEvent(id, changes));
-    plan.add.forEach(addLocalEvent);
-    if (plan.colorDays.length) setDayColors(plan.colorDays, null);
-    setSelection(null);
+    // De una vez: un evento partido a medias perdería una de sus mitades.
+    if (changeEvents({ remove: plan.remove, update: plan.update, add: plan.add, forget: plan.colorDays })) setSelection(null);
   };
 
   const applyClear = () => {

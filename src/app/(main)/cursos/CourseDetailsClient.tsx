@@ -88,15 +88,6 @@ import { EchoHeader } from '@/components/shared/EchoWord';
 import { dateLocale, errorText, tr } from '@/lib/i18n';
 import { parseIsoSafe } from '@/lib/dates';
 
-function fileToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-}
-
 function fileIconFor(mime?: string, fileName?: string) {
   const ext = (fileName ?? '').split('.').pop()?.toLowerCase();
   if (mime?.startsWith('image/') || ['png', 'jpg', 'jpeg'].includes(ext ?? '')) return FileImage;
@@ -677,7 +668,7 @@ export default function CourseDetailsClient({ id }: { id: string }) {
   const {
     courses,
     tasks: allTasks,
-    getNotesForCourse,
+    notes: allNotes,
     updateCourse,
     deleteCourse,
     archivedTasks,
@@ -737,11 +728,10 @@ export default function CourseDetailsClient({ id }: { id: string }) {
     if (foundCourse) {
       const courseTasks = allTasks.filter(t => t.courseId === id).sort((a,b) => (a.order || 0) - (b.order || 0));
       setTasks(courseTasks);
-      const courseNotes = getNotesForCourse(id).sort((a,b) => (a.order || 0) - (b.order || 0));
-      setNotes(courseNotes);
+      setNotes(allNotes.filter((n) => n.courseId === id).sort((a, b) => (a.order || 0) - (b.order || 0)));
     }
     setIsLoading(false);
-  }, [id, courses, getNotesForCourse, allTasks]);
+  }, [id, courses, allNotes, allTasks]);
 
 
   const [isEditing, setIsEditing] = useState(false);
@@ -821,15 +811,15 @@ export default function CourseDetailsClient({ id }: { id: string }) {
   };
 
   const handleAddTask = (draft: TaskDraft) => {
-    if (!userProfile || !course) return;
-    addTask({
+    if (!userProfile || !course) return false;
+    return addTask({
       ...draft,
       progress: 0,
       order: -Date.now(),
       courseId: id,
       courseName: course.name,
       uid: userProfile.id,
-    });
+    }) !== null;
   };
 
   const resetNoteForm = () => {
@@ -853,20 +843,12 @@ export default function CourseDetailsClient({ id }: { id: string }) {
     if (!canSaveNote || isSavingNote) return;
     setIsSavingNote(true);
     try {
-      if (newNoteKind === 'text') {
-        addNote(id, newNoteContent.trim());
-      } else if (newNoteKind === 'url') {
-        addNote(id, newNoteContent.trim(), { kind: 'url', url: newNoteUrl.trim() });
-      } else if (newNoteFile) {
-        const dataUrl = await fileToDataUrl(newNoteFile);
-        addNote(id, newNoteContent.trim(), {
-          kind: 'file',
-          fileName: newNoteFile.name,
-          fileMime: newNoteFile.type,
-          fileDataUrl: dataUrl,
-        });
-      }
-      resetNoteForm();
+      const text = newNoteContent.trim();
+      const saved =
+        newNoteKind === 'text' ? await addNote(id, text)
+        : newNoteKind === 'url' ? await addNote(id, text, { kind: 'url', url: newNoteUrl.trim() })
+        : newNoteFile && (await addNote(id, text, { kind: 'file', fileName: newNoteFile.name, fileMime: newNoteFile.type, file: newNoteFile }));
+      if (saved) resetNoteForm(); // si no cabía, lo escrito sigue aquí
     } finally {
       setIsSavingNote(false);
     }

@@ -12,6 +12,7 @@ import { describeAuthError, signInMethodsOf, signInWithEmail, signInWithGoogleId
 import { sessionRestored } from '@/lib/supabase/session-guard';
 import { SYNC_NOW_EVENT } from '@/lib/sync-status';
 import { tr } from '@/lib/i18n';
+import { IS_ANDROID } from '@/lib/platform';
 import type { UserProfile } from '@/types';
 
 // ============================================================
@@ -84,7 +85,7 @@ export default function ReconnectDialog({ userProfile }: { userProfile: UserProf
         return;
       }
       if (!identity.idToken) throw new Error('id token');
-      setStage('finishing');
+      if (IS_ANDROID) setStage('finishing');
       const { user, error: failed } = await signInWithGoogleIdToken(identity.idToken);
       if (failed) throw new Error(failed);
       finish(user?.id);
@@ -160,7 +161,7 @@ export default function ReconnectDialog({ userProfile }: { userProfile: UserProf
                 autoComplete="current-password"
                 placeholder={tr('Contraseña')}
                 aria-label={tr('Contraseña')}
-                className="h-11"
+                className="android:h-11"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 disabled={!!busy}

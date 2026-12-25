@@ -256,7 +256,18 @@ function SpaceCard({
 // las COLECCIONES (tarjetas que agrupan 2+ asignaturas) y las asignaturas
 // independientes; al abrir una colección se ven sus asignaturas.
 export default function CoursesGrid() {
-  const { courses, spaces, getTasksForCourse, getNotesForCourse, updateSpace } = useCourse();
+  const { courses, spaces, tasks, notes, updateSpace } = useCourse();
+  // Lo de cada asignatura, contado una vez: cada tarjeta lo enseña y cambia en cuanto cambia.
+  const pendingOf = useMemo(() => {
+    const each = new Map<string, Task[]>();
+    for (const task of [...tasks].sort((a, b) => (a.order || 0) - (b.order || 0))) if (task.progress < 100) each.set(task.courseId, [...(each.get(task.courseId) ?? []), task]);
+    return (id: string) => each.get(id) ?? [];
+  }, [tasks]);
+  const notesOf = useMemo(() => {
+    const each = new Map<string, number>();
+    for (const note of notes) each.set(note.courseId, (each.get(note.courseId) ?? 0) + 1);
+    return (id: string) => each.get(id) ?? 0;
+  }, [notes]);
   const router = useRouter();
   // La colección abierta vive en la URL (?space=<id>) además de en el estado:
   // así el botón de retroceso de una asignatura puede devolver AQUÍ dentro y
@@ -290,18 +301,14 @@ export default function CoursesGrid() {
     [openSpace, courses]
   );
 
-  const pendingCountFor = (courseIds: string[]) =>
-    courseIds.reduce(
-      (acc, id) => acc + getTasksForCourse(id).filter((t) => t.progress < 100).length,
-      0
-    );
+  const pendingCountFor = (courseIds: string[]) => courseIds.reduce((acc, id) => acc + pendingOf(id).length, 0);
 
   const renderCourseCard = (course: (typeof courses)[number]) => (
     <CourseCard
       key={course.id}
       course={course}
-      pendingTasks={getTasksForCourse(course.id).filter((t) => t.progress < 100)}
-      noteCount={getNotesForCourse(course.id).length}
+      pendingTasks={pendingOf(course.id)}
+      noteCount={notesOf(course.id)}
       onOpen={() =>
         router.push(
           openSpaceId
