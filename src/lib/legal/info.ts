@@ -159,6 +159,10 @@ Se ofrece soporte para la versión estable vigente y para la inmediatamente ante
 
 **${appVersion} — ${releaseDate}**
 
+*2.0.4:* **nada se pierde**: cada cambio queda guardado en el acto en una carpeta propia de Frame, con una copia por día durante siete días; ni un apagón ni un cierre brusco se llevan lo que hiciste, ya no hay tope de espacio y, si algo no se pudo guardar, Frame lo dice · **deshacer, de verdad**: lo que vuelve a la pantalla vuelve también al equipo, y pregunta antes de eliminar un hábito con días marcados · **la sesión de estudio** cuenta bien aunque cambies la hora del equipo o se duerma · **la nota del día y la racha** salen de una sola regla · eliminar una asignatura conserva sus tareas culminadas · el aleatorio no repite una canción hasta que suenan todas.
+
+*2.0.3:* **gasta mucho menos**: con una sesión de estudio o con música, Frame ya no ocupa el procesador · **las grabaciones** se guardan mientras grabas: si Frame se cierra antes, al volver te las ofrece · **los controles multimedia de Windows** muestran lo que suena en Frame · no se abre dos veces · la nube aguanta mejor los días de mucho uso y dice a qué hora vuelve.
+
 *2.0.2:* **varias tarjetas a la vez**: en Música, en cada playlist y en la Biblioteca, Ctrl+clic marca varias canciones o archivos (Mayús+clic, un tramo) para añadirlos a una playlist —también a una nueva—, quitarlos, eliminarlos, marcarlos como favoritos o descargarlos juntos · **SongVerse más seguro**: si su programa no se pudo instalar solo, el botón «Descargar» lo baja, comprueba su firma y lo deja en Descargas · más de 700 archivos nuevos en la Biblioteca · en inglés, «Tu semana tipo» ya no confunde días con la misma inicial.
 
 *2.0.1:* **código más simple**: fuera las limpiezas de datos de versiones antiguas que ya hicieron su trabajo · Frame para Android pasa a la 2.0.1, pensada para el celular.

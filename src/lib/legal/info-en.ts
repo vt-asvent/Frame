@@ -151,6 +151,10 @@ Support is offered for the current stable version and the one immediately before
 
 **${appVersion} — ${releaseDate}**
 
+*2.0.4:* **nothing gets lost**: every change is saved on the spot in Frame’s own folder, with one copy per day for seven days; neither a power cut nor a sudden close takes away what you did, there is no space limit any more and, if something could not be saved, Frame tells you · **undo that really undoes**: what comes back to the screen also comes back to your device, and it asks before deleting a habit with marked days · **the study session** counts right even if you change the clock or the device goes to sleep · **the day’s grade and the streak** come from a single rule · deleting a subject keeps its completed tasks · shuffle does not repeat a song until all have played.
+
+*2.0.3:* **far lighter**: with a study session or music on, Frame no longer keeps the processor busy · **recordings** are saved while you record: if Frame closes before you finish, it offers them when you come back · **Windows media controls** show what is playing in Frame · it no longer opens twice · the cloud copes better with busy days and says when it will be back.
+
 *2.0.2:* **several cards at once**: in Music, in each playlist and in the Library, Ctrl+click selects several songs or files (Shift+click, a range) to add them to a playlist —a new one too—, remove them, delete them, favorite them or download them together · **safer SongVerse**: if its program could not install itself, the “Download” button fetches it, checks its signature and leaves it in Downloads · over 700 new files in the Library · in English, “Your typical week” no longer mixes up days with the same initial.
 
 *2.0.1:* **simpler code**: out go the clean-ups of data from old versions that already did their job · Frame for Android moves to 2.0.1, designed for phones.

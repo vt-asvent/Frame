@@ -8,5 +8,5 @@
 // ============================================================
 
 export const TERMS_VERSION = '6.2';
-export const INFO_VERSION = '5.19';
+export const INFO_VERSION = '5.20';
 export const SUPPORT_VERSION = '3.4';

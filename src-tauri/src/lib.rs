@@ -1024,15 +1024,16 @@ async fn open_mini_timer(
     Ok(())
 }
 
-/// Despertador del reloj de estudio. Con la ventana oculta, Chromium estrangula
-/// los temporizadores de la página y el fin del temporizador llegaba tarde; un
-/// evento nativo no se estrangula. Los despertares de más son inofensivos: la
-/// interfaz solo recalcula el reloj.
+/// Milisegundos desde que se encendió el equipo, dormido incluido: nadie lo puede cambiar de hora.
 #[tauri::command]
 fn steady_clock() -> u64 {
     comun::reloj::desde_encendido()
 }
 
+/// Despertador del reloj de estudio. Con la ventana oculta, Chromium estrangula
+/// los temporizadores de la página y el fin del temporizador llegaba tarde; un
+/// evento nativo no se estrangula. Los despertares de más son inofensivos: la
+/// interfaz solo recalcula el reloj.
 #[tauri::command]
 fn schedule_wake(app: tauri::AppHandle, ms: u64) {
     let ms = ms.min(24 * 60 * 60 * 1000);

@@ -11,13 +11,13 @@ import { getAllSongMetadata } from '@/lib/music-db';
 import { reviewStoredSong } from '@/lib/music-review';
 import { songTitle } from '@/lib/music-search';
 import {
-  EXPORT_NUMBER_PREFIX, hasNativeAudio, migrateBlobsToNative, NATIVE_MUSIC, persistSong, removeSongEverywhere, restoreNativeSongs,
-  sweepOrphanAudio, withoutExportNumber,
+  EXPORT_NUMBER_PREFIX, hasNativeAudio, listSongAudioIds, migrateBlobsToNative, NATIVE_MUSIC, persistSong, removeSongEverywhere, restoreNativeSongs,
+  withoutExportNumber,
 } from '@/lib/music-store';
 import { cancelPurge, notePurge, runPurge, type Leftovers } from '@/lib/pending-purge';
 import { IS_ANDROID } from '@/lib/platform';
 import { ownerForUnownedSongs } from '@/lib/profile-scope';
-import { together } from '@/lib/safe-storage';
+import { safeRead, safeRemove, safeWrite, together } from '@/lib/safe-storage';
 import { favoritesToApply, setSongFavorite } from '@/lib/song-favorites';
 import { localizePlaylists, rememberSongKeys, setLibraryIds, songKey, songKeyIn } from '@/lib/song-keys';
 import { foldName, isJunkTag } from '@/lib/song-names';
@@ -57,23 +57,41 @@ function shuffled(ids: string[]): string[] {
   return out;
 }
 
+const LOOSE_KEY = 'songOrphans';
+const LOOSE_MS = 7 * 86_400_000;
+/**
+ * Audios sin ficha de nadie (`known`: las de todos los perfiles): restos de una importación cortada, que ocuparían para
+ * siempre sin verse. Solo se van los que llevan una semana así.
+ */
+async function sweepLooseAudio(known: ReadonlySet<string>): Promise<void> {
+  const seen = safeRead<Record<string, number>>(LOOSE_KEY, {});
+  const now = Date.now();
+  const left: Record<string, number> = {};
+  for (const id of await listSongAudioIds()) {
+    if (known.has(id)) continue;
+    const since = Math.min(Number(seen[id]) || now, now); // un reloj que retrocede vuelve a empezar la cuenta
+    if (now - since < LOOSE_MS) left[id] = since;
+    else await removeSongEverywhere(id);
+  }
+  if (Object.keys(left).length > 0) safeWrite(LOOSE_KEY, left);
+  else safeRemove(LOOSE_KEY);
+}
+
 /** Lo que hay que hacer una vez con lo guardado antes de enseñarlo. */
 async function readLibrary(uid: string): Promise<Song[]> {
   await runPurge(uid); // borrados que quedaron a medias al cerrar
-  let all = await getAllSongMetadata().catch((e) => {
+  /** ¿Se leyeron todas las fichas que hay? Si no, un audio sin ficha puede tenerla en lo que no se leyó. */
+  let whole = true;
+  const failed = (what: string) => (e: unknown): Song[] => {
     // Con carpeta propia, de ahí vuelven. Sin ella no hay de dónde sacarlas, y una lista vacía parecería la verdad.
     if (!NATIVE_MUSIC) throw e;
-    console.error('No se pudo leer la biblioteca', e);
-    return [] as Song[];
-  });
-  if (NATIVE_MUSIC) {
-    all = [...all, ...(await restoreNativeSongs(all).catch((e) => {
-      console.error('No se pudo leer la biblioteca propia', e);
-      return [] as Song[];
-    }))];
-  }
-  // Audios sin ficha de nadie: restos de una importación cortada.
-  await sweepOrphanAudio(new Set(all.map((s) => s.id))).catch((e) => console.error('No se pudieron buscar audios sueltos', e));
+    console.error(what, e);
+    whole = false;
+    return [];
+  };
+  const all = await getAllSongMetadata().catch(failed('No se pudo leer la biblioteca'));
+  if (NATIVE_MUSIC) all.push(...(await restoreNativeSongs(all).catch(failed('No se pudo leer la biblioteca propia'))));
+  if (whole) await sweepLooseAudio(new Set(all.map((s) => s.id))).catch((e) => console.error('No se pudieron buscar audios sueltos', e));
 
   const changed = new Set<Song>();
   // De quién es cada canción (1.6.7): las que no tienen dueño se asignan una sola vez, y cada perfil ve solo la suya.
