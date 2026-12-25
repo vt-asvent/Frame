@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { extRead, extWrite, useExtensionOn } from '@/lib/extensions/store';
+import { extKey, extRead, extWrite, useExtensionOn } from '@/lib/extensions/store';
 import { AKLORE, demoOn, fetchLoreAccess, LORE_LOCKED_EVENT, type LoreAccess } from '@/lib/extensions/aklore/source';
 import { activeProfileId } from '@/lib/profile-scope';
 import { SESSION_RESTORED_EVENT } from '@/lib/connection-status';
@@ -61,6 +61,12 @@ async function ask(uid: string): Promise<void> {
   } finally {
     asking.delete(uid);
   }
+}
+
+// El índice que las versiones hasta la 2.0.2 dejaron en el almacén de ajustes (3 de sus 5 MB) se muda al arrancar, sin
+// esperar a que alguien abra la Biblioteca.
+if (typeof window !== 'undefined' && localStorage.getItem(extKey(AKLORE, 'indice2'))) {
+  void import('./biblioteca').then((m) => m.localIndex()).catch(() => undefined);
 }
 
 // La nube rechazó a la cuenta activa al pedir el índice o un archivo: ya no la tiene.

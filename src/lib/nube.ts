@@ -3,7 +3,7 @@ import { getConnectionState } from '@/lib/connection-status';
 import { hasStoredSession } from '@/lib/supabase/auth';
 import { getSupabase } from '@/lib/supabase/client';
 import { checkSession } from '@/lib/supabase/session-guard';
-import { tr } from '@/lib/i18n';
+import { intlLocale, tr } from '@/lib/i18n';
 
 // El Worker de Frame en Cloudflare (nube-ia/): el relé de los chats con IA, el
 // lector de horarios y la Biblioteca. Ninguno guarda
@@ -21,6 +21,13 @@ export const nubeFetch = cappedFetchWith((url) =>
     ? { answerMs: 150_000, unsizedBodyMs: 30_000, bytesPerMs: 4 }
     : { answerMs: 30_000, unsizedBodyMs: 300_000, bytesPerMs: 4 }
 );
+
+/** A qué hora vuelven los topes del día de esta nube: a medianoche UTC, que en Perú son las 19:00 de hoy y no «mañana». */
+export const nubeVuelve = (): string =>
+  new Date(Math.floor(Date.now() / 86_400_000 + 1) * 86_400_000).toLocaleTimeString(intlLocale(), { hour: 'numeric', minute: '2-digit' });
+
+/** La nube agotó su cupo del día: es de todo Frame, y ninguna cuenta puede hacer nada hasta esa hora. */
+export const cupoText = (): string => tr('La nube de Frame llegó a su tope de hoy y vuelve a las {time}. Lo que ya tienes guardado sigue aquí.', { time: nubeVuelve() });
 
 // ------------------------------------------------------------
 // Lo que la nube pide con la sesión de la cuenta (1.9.5)

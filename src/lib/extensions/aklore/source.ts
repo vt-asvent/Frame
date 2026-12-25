@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { extRead, extWrite, onExtensionTeardown } from '@/lib/extensions/store';
-import { NubeAuthError, nubeCall, sessionProblemText } from '@/lib/nube';
+import { cupoText, NUBE, NubeAuthError, nubeCall, nubeFetch, nubeVuelve, sessionProblemText } from '@/lib/nube';
 import { activeProfileId } from '@/lib/profile-scope';
 import { getSupabase } from '@/lib/supabase/client';
 import { CLOUD_APPLIED_EVENT } from '@/lib/sync-merge';
@@ -31,13 +31,35 @@ export const offline = () => fail(tr('Sin conexión: vuelve a intentarlo cuando 
 /** La cuenta no pudo atenderse (nube.ts): sin sesión aquí, sesión cerrada en la nube, o no se pudo comprobar ahora. */
 const accountProblem = (error: NubeAuthError, signedOut: string) => fail(error.problem === 'signed-out' ? signedOut : sessionProblemText(error.problem));
 
+// El pase (2.0.3): lo da la nube con el índice, vale un día y solo sirve para leer la Biblioteca. Con él, cada archivo y
+// cada portada es una petición y no dos (va en `accept`, que el navegador deja pasar sin pedir permiso antes), y sale
+// aunque la sesión no se pueda comprobar en ese momento. Es de una cuenta: con otra no se usa.
+const PASS = 'pase';
+let pass: { uid: string; pase: string; hasta: number } | null = null;
+
+export function rememberPass(out: { pase?: unknown; hasta?: unknown }): void {
+  const uid = activeProfileId();
+  if (!uid || typeof out.pase !== 'string' || typeof out.hasta !== 'number') return;
+  pass = { uid, pase: out.pase, hasta: out.hasta };
+  extWrite(AKLORE, PASS, pass);
+}
+
+async function withPass(path: string, signal?: AbortSignal, headers?: Record<string, string>): Promise<Response | null> {
+  pass ??= extRead<typeof pass>(AKLORE, PASS, null);
+  if (!path.startsWith('/app/biblioteca/') || !pass || pass.uid !== activeProfileId() || pass.hasta < Date.now()) return null;
+  const resp = await nubeFetch(`${NUBE}${path}`, { headers: { ...headers, accept: `*/*;pase=${pass.pase}` }, ...(signal ? { signal } : {}) });
+  return resp.status === 401 ? null : resp;
+}
+
 export async function fromCloud(path: string, signal?: AbortSignal, headers?: Record<string, string>): Promise<Response> {
   if (!getSupabase() || !navigator.onLine) throw offline();
   // Con plazo y con la sesión resuelta (nube.ts). Un corte de red se dice así, no con el error del navegador.
-  const resp = await nubeCall(path, { signal, headers }).catch((error: unknown) => {
-    if (error instanceof NubeAuthError) throw accountProblem(error, tr('Entra a Frame con tu cuenta para usar la Biblioteca.'));
-    throw signal?.aborted ? error : offline();
-  });
+  const resp = await withPass(path, signal, headers)
+    .then((ready) => ready ?? nubeCall(path, { signal, headers }))
+    .catch((error: unknown) => {
+      if (error instanceof NubeAuthError) throw accountProblem(error, tr('Entra a Frame con tu cuenta para usar la Biblioteca.'));
+      throw signal?.aborted ? error : offline();
+    });
   if (resp.ok) return resp;
   const body = (await resp.json().catch(() => null)) as { error?: string } | null;
   if (resp.status === 403) {
@@ -47,7 +69,8 @@ export async function fromCloud(path: string, signal?: AbortSignal, headers?: Re
   }
   if (resp.status === 404) throw fail(tr('Ese archivo ya no está en la Biblioteca.'), false);
   // `lleno`: hoy se repartieron muchos paquetes entre todas las cuentas (la nube se cuida de no agotarse).
-  if (resp.status === 429) throw fail(body?.error === 'lleno' ? tr('Hoy se bajaron muchos paquetes de la Biblioteca. Mañana puedes seguir.') : tr('Llegaste al tope de descargas de hoy. Mañana puedes seguir.'));
+  if (resp.status === 429) throw fail(body?.error === 'lleno' ? tr('Hoy se bajaron muchos paquetes de la Biblioteca. Puedes seguir a partir de las {time}.', { time: nubeVuelve() }) : tr('Llegaste al tope de descargas de hoy. Puedes seguir a partir de las {time}.', { time: nubeVuelve() }));
+  if (body?.error === 'cupo') throw fail(cupoText());
   if (body?.error === 'lore-off') throw fail(tr('La Biblioteca aún se está preparando. Vuelve en un rato.'));
   throw fail(tr('La Biblioteca no respondió ({status}). Inténtalo de nuevo.', { status: resp.status }), false);
 }
@@ -70,7 +93,8 @@ const ACCESS_ERRORS: Record<string, (left?: number) => string> = {
   email: () => tr('Escribe tu correo institucional completo, el que te dio tu colegio.'),
   taken: () => tr('Ese correo ya activó la Biblioteca en otras dos cuentas de Frame.'),
   wait: () => tr('Ya se enviaron varios códigos. Espera una hora y vuelve a pedirlo.'),
-  daily: () => tr('Hoy ya no se pueden enviar más códigos. Inténtalo mañana.'),
+  daily: () => tr('Hoy ya no se pueden enviar más códigos. Inténtalo a partir de las {time}.', { time: nubeVuelve() }),
+  cupo: cupoText,
   'mail-off': () => tr('No se pudo enviar el código ahora. Inténtalo en unos minutos.'),
   mail: () => tr('No se pudo enviar el código ahora. Inténtalo en unos minutos.'),
   code: (left) => (left === 1 ? tr('Ese código no es. Te queda 1 intento.') : tr('Ese código no es. Te quedan {left} intentos.', { left: left ?? 0 })),

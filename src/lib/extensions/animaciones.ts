@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { extDatabase, extKey, extRead, extWrite, onExtensionTeardown } from '@/lib/extensions/store';
+import { readExtFile, writeExtFile } from '@/lib/extensions/files';
+import { extKey, extRead, extWrite, onExtensionTeardown } from '@/lib/extensions/store';
 import type { AnimationBase, AppearanceContribution } from '@/lib/extensions/manifest';
 import { tr } from '@/lib/i18n';
 
@@ -355,32 +356,7 @@ export function applyModAccent(accent: AppearanceContribution['accent'] | null):
 // Imagen de fondo propia (IndexedDB de la extensión)
 // ------------------------------------------------------------
 
-const STORE = 'files';
 const BACKGROUND = 'background';
-
-function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(extDatabase(ANIMACIONES), 1);
-    request.onupgradeneeded = () => request.result.createObjectStore(STORE);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-async function withStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  const db = await openDb();
-  try {
-    return await new Promise<T>((resolve, reject) => {
-      const tx = db.transaction(STORE, mode);
-      const request = run(tx.objectStore(STORE));
-      tx.oncomplete = () => resolve(request.result);
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error);
-    });
-  } finally {
-    db.close();
-  }
-}
 
 /** Sube cada vez que cambia la imagen propia (para recargarla). */
 let backgroundVersion = 0;
@@ -402,10 +378,7 @@ const bumpBackground = () => {
   backgroundListeners.forEach((fn) => fn());
 };
 
-export const loadOwnBackground = (): Promise<Blob | null> =>
-  withStore<Blob | undefined>('readonly', (s) => s.get(BACKGROUND))
-    .then((blob) => blob ?? null)
-    .catch(() => null);
+export const loadOwnBackground = (): Promise<Blob | null> => readExtFile<Blob>(ANIMACIONES, BACKGROUND);
 
 const MAX_INPUT = 30 * 1024 * 1024;
 const MAX_SIDE = 2560;
@@ -431,12 +404,12 @@ export async function saveOwnBackground(file: File): Promise<void> {
   bitmap.close();
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.86));
   if (!blob) throw new Error(tr('No se pudo preparar la imagen.'));
-  await withStore('readwrite', (s) => s.put(blob, BACKGROUND));
+  await writeExtFile(ANIMACIONES, BACKGROUND, blob);
   bumpBackground();
 }
 
 export async function deleteOwnBackground(): Promise<void> {
-  await withStore('readwrite', (s) => s.delete(BACKGROUND)).catch(() => undefined);
+  await writeExtFile(ANIMACIONES, BACKGROUND, null).catch(() => undefined);
   bumpBackground();
 }
 

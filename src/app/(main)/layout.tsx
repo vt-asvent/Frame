@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useState, ReactNode, useCallback } from 'react';
+import React, { lazy, Suspense, useEffect, useState, ReactNode, useCallback, useSyncExternalStore } from 'react';
 import Header from '@/components/layout/header';
 import Sidebar from '@/components/layout/sidebar';
 import { CourseProvider, useCourse } from '@/context/CourseContext';
@@ -69,7 +69,7 @@ import ReconnectDialog from '@/components/auth/ReconnectDialog';
 import { startSessionGuard } from '@/lib/supabase/session-guard';
 import { consumeIntentionalSignOut } from '@/lib/supabase/auth';
 import { startUpdaterLoop, setUpdateBusyGuard } from '@/lib/updater';
-import { isRecorderBusy } from '@/lib/recordings';
+import { isRecorderBusy, subscribeRecorderBusy } from '@/lib/recordings';
 import { onStorageQuotaError } from '@/lib/safe-storage';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { IMAGE_UPDATED_EVENT, getImage } from '@/lib/music-db';
@@ -90,7 +90,8 @@ function AppLayout({ children, userProfile }: { children: ReactNode; userProfile
     const { toast } = useToast();
     const [isMobileNavOpen, setMobileNavOpen] = useState(false);
 
-    useKeepAwake(isTimerActive);
+    const recording = useSyncExternalStore(subscribeRecorderBusy, isRecorderBusy);
+    useKeepAwake(isTimerActive || recording);
 
     // Quedarse sin espacio es la vía más silenciosa de perder datos: el
     // guardado falla, la app sigue como si nada y el trabajo del día se

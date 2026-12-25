@@ -2,6 +2,7 @@ import type { Session, SupabaseClient, User, AuthChangeEvent } from '@supabase/s
 import { getRecoveryClient, getSupabase } from './client';
 import { SESSION_KEY, readStoredSession, sessionStore } from './session-store';
 import { removeCloudImages } from '@/lib/image-sync';
+import { nubeCall } from '@/lib/nube';
 import { markDeviceUnlinked } from '@/lib/devices';
 import { getLang, tr } from '@/lib/i18n';
 
@@ -430,9 +431,10 @@ export async function deleteRemoteAccount(uid: string): Promise<DeleteAccountRes
   const supabase = getSupabase();
   if (!supabase) return { mode: 'data-only', error: null }; // sin nube: nada que borrar
 
-  // Sus imágenes de la nube (foto de perfil, horario, portadas) se van antes:
-  // una vez borrado el usuario, ya nadie podría quitarlas.
-  await removeCloudImages(uid);
+  // Lo que solo se puede pedir con su sesión se va antes: sus imágenes (foto de perfil, horario, portadas) y lo de la
+  // nube de servicios (los chats con permiso, la Biblioteca). Si alguna no contesta, la revisión de cada noche ve que
+  // la cuenta ya no existe y lo limpia igual: por eso no detiene el borrado.
+  await Promise.all([removeCloudImages(uid), nubeCall('/app/cuenta/borrar', { method: 'POST' }).catch(() => undefined)]);
 
   const { error: rpcError } = await supabase.rpc('delete_current_user');
   if (!rpcError) return { mode: 'full', error: null };

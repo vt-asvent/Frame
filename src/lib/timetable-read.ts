@@ -58,11 +58,11 @@ async function shrink(dataUrl: string): Promise<{ image: string; mime: string }>
 
 const ERRORS: Record<string, () => string> = {
   account: () => tr('Inicia sesión en tu cuenta de Frame para que lea tu horario.'),
-  quota: () => tr('Hoy ya leíste muchos horarios. Inténtalo de nuevo mañana.'),
+  quota: () => tr('Hoy ya leíste muchos horarios. Puedes leer otro a partir de las {time}.', { time: nubeVuelve() }),
   image: () => tr('Esa imagen no se pudo enviar. Prueba con una foto o captura en JPG o PNG.'),
   not_configured: () => tr('El lector de horarios aún no está disponible. Inténtalo más tarde.'),
   busy: () => tr('El lector de horarios está muy ocupado ahora. Inténtalo en unos minutos.'),
-  daily: () => tr('El lector de horarios ya no tiene lecturas libres hoy. Inténtalo mañana.'),
+  daily: () => tr('El lector de horarios ya no tiene lecturas libres hoy. Vuelve a partir de las {time}.', { time: nubeVuelve() }),
 };
 
 /**

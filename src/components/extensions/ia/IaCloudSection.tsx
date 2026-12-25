@@ -166,7 +166,11 @@ export function IaCloudSection() {
   // Con un código a la vista, mirar a menudo si el chat ya se conectó.
   useEffect(() => {
     if (!pairing) return;
-    const timer = window.setInterval(() => void refresh(), 4000);
+    const timer = window.setInterval(() => {
+      // Caducado el código, ya no hay a quién esperar.
+      if (Date.now() < pairing.expires) void refresh();
+      else window.clearInterval(timer);
+    }, 4000);
     return () => window.clearInterval(timer);
   }, [pairing, refresh]);
   useEffect(() => {
@@ -234,7 +238,7 @@ export function IaCloudSection() {
           {chats.length > 0 && (
             <ul className="space-y-1">
               {chats.map((chat) => (
-                <li key={chat.name} className="flex items-center gap-2 rounded-md border px-3 py-1.5">
+                <li key={`${chat.name}:${chat.since}`} className="flex items-center gap-2 rounded-md border px-3 py-1.5">
                   <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
                   <span className="min-w-0 flex-1 truncate font-medium">{chat.name || tr('Un chat')}</span>
                   <span className="shrink-0 text-[11px] text-muted-foreground">{tr('desde el {date}', { date: day(chat.since) })}</span>

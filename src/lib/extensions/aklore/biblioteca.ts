@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { SESSION_RESTORED_EVENT } from '@/lib/connection-status';
+import { readExtFile, writeExtFile } from '@/lib/extensions/files';
 import { extRead, extWrite, onExtensionTeardown } from '@/lib/extensions/store';
 import { format } from 'date-fns';
 import { dateLocale, tr } from '@/lib/i18n';
 import { activeProfileId } from '@/lib/profile-scope';
 import { CLOUD_APPLIED_EVENT } from '@/lib/sync-merge';
-import { AKLORE, demoOn, fold, fromCloud } from './source';
+import { AKLORE, demoOn, fold, fromCloud, rememberPass } from './source';
 
 // ============================================================
 // Biblioteca 2 (1.9.7): la carpeta «AK Lore» del Drive de Asvent, tal cual.
@@ -389,6 +390,8 @@ interface IndexCopy {
 }
 
 interface IndexPart extends IndexCopy {
+  pase?: string;
+  hasta?: number;
   formato: number;
   partes: number;
   parte: number;
@@ -396,25 +399,37 @@ interface IndexPart extends IndexCopy {
 }
 
 const INDEX_KEY = 'indice2';
+let copia: IndexCopy | null = null;
+let leida: Promise<IndexCopy | null> | null = null;
+
+/**
+ * La copia de este equipo, leída una vez. Pesa unos 3 MB: hasta la 2.0.2 vivía en el almacén de ajustes, donde ocupaba
+ * más de la mitad del sitio de las tareas. Se muda a la base de la extensión, y solo entonces deja libre el sitio.
+ */
+export const localIndex = (): Promise<IndexCopy | null> =>
+  (leida ??= (async () => {
+    copia = extRead<IndexCopy | null>(AKLORE, INDEX_KEY, null);
+    if (copia) await writeExtFile(AKLORE, INDEX_KEY, copia).then(() => extWrite(AKLORE, INDEX_KEY, null), () => undefined);
+    else copia = await readExtFile<IndexCopy>(AKLORE, INDEX_KEY);
+    // La copia de la Biblioteca anterior (1.9.2) ya no se usa.
+    extWrite(AKLORE, 'index', null);
+    return copia;
+  })());
 
 async function fetchIndex(known: IndexCopy | null, signal: AbortSignal): Promise<IndexCopy> {
+  const part = async (query: string) => (await (await fromCloud(`/app/biblioteca?${query}`, signal)).json()) as IndexPart;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const si = known?.actualizado ? `&si=${encodeURIComponent(known.actualizado)}` : '';
-    const first = (await (await fromCloud(`/app/biblioteca?parte=0${si}`, signal)).json()) as IndexPart;
+    const first = await part(`parte=0${known?.actualizado ? `&si=${encodeURIComponent(known.actualizado)}` : ''}`);
     if (first.formato !== 2) throw new Error(tr('El índice de la Biblioteca no tiene el formato esperado.'));
+    rememberPass(first);
     if (first.igual && known) return known;
-    const nodos = [...(first.nodos ?? [])];
-    let moved = false;
-    for (let p = 1; p < first.partes; p++) {
-      const part = (await (await fromCloud(`/app/biblioteca?parte=${p}`, signal)).json()) as IndexPart;
-      // La nube rearmó el índice a medias: se empieza de nuevo.
-      if (part.actualizado !== first.actualizado) {
-        moved = true;
-        break;
-      }
-      nodos.push(...(part.nodos ?? []));
-    }
-    if (!moved) return { actualizado: first.actualizado, raiz: first.raiz, config: first.config, nodos };
+    const rest = await Promise.all(Array.from({ length: Math.max(0, first.partes - 1) }, (_, i) => part(`parte=${i + 1}`)));
+    // La nube rearmó el índice a medias: se empieza de nuevo.
+    if (rest.some((p) => p.actualizado !== first.actualizado)) continue;
+    const nodos = [first, ...rest].flatMap((p) => p.nodos ?? []);
+    // Una carpeta que de pronto viene vacía es un tropiezo, no una Biblioteca sin libros: se queda la copia buena.
+    if (known?.nodos.length && !nodos.length) return known;
+    return { actualizado: first.actualizado, raiz: first.raiz, config: first.config, nodos };
   }
   throw new Error(tr('La Biblioteca se está actualizando. Vuelve a intentarlo en un momento.'));
 }
@@ -428,7 +443,7 @@ export interface BibState {
 
 export function useBiblioteca(enabled: boolean): BibState {
   const demo = demoOn();
-  const [copy, setCopy] = useState<IndexCopy | null>(() => (demo ? demoIndex() : extRead<IndexCopy | null>(AKLORE, INDEX_KEY, null)));
+  const [copy, setCopy] = useState<IndexCopy | null>(() => (demo ? demoIndex() : copia));
   const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -443,13 +458,16 @@ export function useBiblioteca(enabled: boolean): BibState {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    const known = extRead<IndexCopy | null>(AKLORE, INDEX_KEY, null);
-    fetchIndex(known, controller.signal)
+    localIndex()
+      .then((known) => {
+        if (known && !controller.signal.aborted) setCopy(known);
+        return fetchIndex(known, controller.signal);
+      })
       .then((fresh) => {
-        if (fresh !== known) {
-          extWrite(AKLORE, INDEX_KEY, fresh);
-          // La copia de la Biblioteca anterior (1.9.2) ya no se usa.
-          extWrite(AKLORE, 'index', null);
+        if (fresh !== copia) {
+          copia = fresh;
+          leida = Promise.resolve(fresh);
+          void writeExtFile(AKLORE, INDEX_KEY, fresh).catch(() => undefined);
         }
         setCopy(fresh);
         setLoading(false);
@@ -829,5 +847,6 @@ async function demoFile(item: BibItem): Promise<Blob> {
 
 onExtensionTeardown(`${AKLORE}:biblioteca`, () => {
   forgetBibFiles();
-  extWrite(AKLORE, INDEX_KEY, null);
+  copia = null;
+  leida = null;
 });
