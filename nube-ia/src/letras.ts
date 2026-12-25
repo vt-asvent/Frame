@@ -17,7 +17,8 @@
 // Frame (`daily`) · 503 la IA no respondió (`busy`) · 422 respondió, pero no
 // con una traducción que sirva (`unusable`: repetir el pedido daría lo mismo).
 import { answerOf, FALLBACK, QWEN_UNTIL } from './horario';
-import { type Env, json } from './util';
+import { ajustar, apartar, contar, descontar, gastadas, sinCuota } from './ia';
+import { type Env, json, medianoche } from './util';
 
 export const TRANSLATE_LIMIT = 30;
 /**
@@ -132,13 +133,14 @@ export async function translateLyrics(req: Request, env: Env, owner: string): Pr
   if (!valid) return json({ error: 'lines' }, 400);
   const lines = given as string[];
 
-  const day = new Date().toISOString().slice(0, 10);
-  const spent = (await env.DB.prepare('SELECT n FROM neuronas WHERE day = ?').bind(day).first<number>('n')) ?? 0;
-  if (spent >= TRANSLATE_UNTIL) return json({ error: 'daily' }, 429);
-  const used = await env.DB.prepare('INSERT INTO traducciones (owner, day, n) VALUES (?, ?, 1) ON CONFLICT (owner, day) DO UPDATE SET n = n + 1 RETURNING n')
-    .bind(owner, day)
-    .first<number>('n');
-  if ((used ?? 0) > TRANSLATE_LIMIT) return json({ error: 'quota', limit: TRANSLATE_LIMIT }, 429);
+  const parts = partsOf(lines);
+  const held = COST * parts.length;
+  const spent = await apartar(env, held);
+  const denied = spent !== null && spent - held >= TRANSLATE_UNTIL ? { error: 'daily' } : (await contar(env, 'traducciones', owner)) > TRANSLATE_LIMIT ? { error: 'quota', limit: TRANSLATE_LIMIT } : null;
+  if (denied) {
+    await ajustar(env, -held);
+    return json({ ...denied, vuelve: medianoche() }, 429);
+  }
 
   const language = LANGS[to];
   const translatePart = (part: string[]) =>
@@ -159,24 +161,16 @@ export async function translateLyrics(req: Request, env: Env, owner: string): Pr
       max_completion_tokens: 4000,
     });
 
-  const parts = partsOf(lines);
   const outs = await Promise.allSettled(parts.map(translatePart));
   // Lo que el modelo llegó a trabajar se anota, falle o no alguna parte.
   const worked = outs.filter((out): out is PromiseFulfilledResult<unknown> => out.status === 'fulfilled');
-  if (worked.length > 0) {
-    const neurons = worked.reduce((sum, out) => {
-      const n = Number((out.value as { usage?: { neurons?: unknown } } | null)?.usage?.neurons);
-      return sum + (Number.isFinite(n) && n > 0 ? n : COST);
-    }, 0);
-    await env.DB.prepare('INSERT INTO neuronas (day, n) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET n = n + excluded.n').bind(day, neurons).run();
-  }
+  await ajustar(env, worked.reduce((sum, out) => sum + gastadas(out.value, COST), 0) - held);
   const failure = outs.find((out): out is PromiseRejectedResult => out.status === 'rejected');
   if (failure) {
-    const why = String(failure.reason).slice(0, 200);
-    console.error('letras', why);
+    console.error('letras', String(failure.reason).slice(0, 200));
     // Sin la traducción entera no hay traducción: no se le cuenta a nadie.
-    await env.DB.prepare('UPDATE traducciones SET n = n - 1 WHERE owner = ? AND day = ?').bind(owner, day).run();
-    return /neuron|allocation|3036|4006/i.test(why) ? json({ error: 'daily' }, 429) : json({ error: 'busy' }, 503);
+    await descontar(env, 'traducciones', owner);
+    return sinCuota(failure.reason) ? json({ error: 'daily', vuelve: medianoche() }, 429) : json({ error: 'busy' }, 503);
   }
 
   const translated: string[] = [];

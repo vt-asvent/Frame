@@ -1,9 +1,6 @@
-# Frame · IA en la nube: MCP remoto para claude.ai y los demás chats que
-# admiten conectores. Aquí no viven los datos de Frame: cada llamada pasa, por
-# un relé de cada cuenta (Durable Object), a una Frame abierta y vuelve. Y el
-# lector de horarios de Inicio.
-# Plan gratis de Cloudflare. Los secretos van con `wrangler secret put`
-# (FRAME_IA_KEY, SUPABASE_URL, SUPABASE_ANON_KEY) y nunca en este archivo.
+# Frame · la nube de servicios: los chats con IA, el lector de horarios y la
+# Biblioteca (README.md). Plan gratis de Cloudflare. Los secretos van con
+# `wrangler secret put` (los pone desplegar.sh) y nunca en este archivo.
 name = "frame-ia"
 main = "src/index.ts"
 compatibility_date = "2026-08-01"
@@ -15,8 +12,8 @@ database_name = "frame-ia"
 database_id = "5f58cc18-26ac-4af1-94ac-28effe793628"
 migrations_dir = "migraciones"
 
-# Un relé por cuenta: guarda la lista de herramientas que publicó Frame y
-# mantiene el WebSocket con cada Frame abierta (hiberna mientras espera).
+# Un relé por cuenta: los chats con permiso, la lista de herramientas que
+# publicó Frame y el WebSocket con cada Frame abierta (hiberna mientras espera).
 [[durable_objects.bindings]]
 name = "RELAY"
 class_name = "FrameRelay"
@@ -25,12 +22,19 @@ class_name = "FrameRelay"
 tag = "v1"
 new_sqlite_classes = ["FrameRelay"]
 
-# Lector de horarios (src/horario.ts): Gemma 4 en Workers AI, dentro de la
-# cuota gratuita diaria; sin retención de datos.
+# Lector de horarios (src/horario.ts), dentro de la cuota gratuita diaria; sin
+# retención de datos.
 [ai]
 binding = "AI"
 
-# Limpieza diaria de códigos, permisos y sesiones caducados, y la lectura de la
-# Biblioteca (carpeta «AK Lore» de Drive) cada 5 minutos.
+# La limpieza y las cuentas que ya no existen, cada día; y cada 5 minutos, si
+# algo cambió en la carpeta «AK Lore» de Drive.
 [triggers]
 crons = ["17 9 * * *", "*/5 * * * *"]
+
+# Solo lo que el código escribe a propósito (qué falló), nunca las peticiones:
+# llevarían direcciones y qué archivo se abrió.
+[observability]
+enabled = true
+[observability.logs]
+invocation_logs = false

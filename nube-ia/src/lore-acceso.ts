@@ -26,7 +26,7 @@
 // remitente) o `mail` (no salió) · 400 `code` (código incorrecto, con `left`)
 // · 410 `expired` · 429 `attempts`.
 import { type AppUser } from './supabase';
-import { type Env, json, sha256 } from './util';
+import { type Env, hoy, json, pedir, sha256 } from './util';
 
 /** SHA-256 del dominio del colegio: el mismo que lleva la app (catalog.ts). */
 export const SCHOOL_DOMAIN_HASH = '0c072257f310f7ab180aa97e5d30aa09faff66bb44510472c3826a59ebc3c8de';
@@ -55,10 +55,19 @@ export async function isSchoolAccount(env: Env, user: AppUser): Promise<boolean>
   return !!user.email && user.confirmed && (await isSchoolEmail(env, user.email));
 }
 
+/** Las activaciones ya vistas: por diez minutos no se vuelve a preguntar, ni hace falta que la base responda. */
+const vistas = new Map<string, { until: number; hasta: number }>();
+
 /** Hasta cuándo vale la activación por código de esta cuenta, o null. */
 async function activatedUntil(env: Env, owner: string): Promise<number | null> {
+  const now = Date.now();
+  const vista = vistas.get(owner);
+  if (vista && vista.hasta > now && vista.until > now) return vista.until;
   const until = await env.DB.prepare('SELECT expires FROM lore_accesos WHERE owner = ?').bind(owner).first<number>('expires');
-  return until && until > Date.now() ? until : null;
+  if (!until || until <= now) return null;
+  if (vistas.size > 500) vistas.clear();
+  vistas.set(owner, { until, hasta: now + 600_000 });
+  return until;
 }
 
 /** ¿Puede esta cuenta abrir la Biblioteca? */
@@ -94,16 +103,16 @@ const reserveSend = (env: Env, key: string, span: string) =>
   env.DB.prepare('INSERT INTO lore_envios (clave, tramo, n) VALUES (?, ?, 1) ON CONFLICT (clave, tramo) DO UPDATE SET n = n + 1 RETURNING n').bind(key, span).first<number>('n');
 const releaseSend = (env: Env, key: string, span: string) => env.DB.prepare('UPDATE lore_envios SET n = n - 1 WHERE clave = ? AND tramo = ? AND n > 0').bind(key, span);
 
-/** Pide al remitente que envíe el código. True si salió. */
-async function sendCode(env: Env, to: string, code: string): Promise<boolean> {
-  const r = await fetch(env.LORE_MAIL_URL!, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ key: env.LORE_MAIL_KEY, to, code, minutes: CODE_MINUTES }),
-  }).catch(() => null);
-  const out = r?.ok ? ((await r.json().catch(() => null)) as { ok?: unknown; error?: unknown } | null) : null;
+/**
+ * Pide al remitente que envíe el código. `null`: no contestó a tiempo, y pudo haber salido igual: el código se deja
+ * vivo, porque borrarlo haría inútil el que acaba de llegar.
+ */
+async function sendCode(env: Env, to: string, code: string): Promise<boolean | null> {
+  const r = await pedir(env.LORE_MAIL_URL!, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: env.LORE_MAIL_KEY, to, code, minutes: CODE_MINUTES }) }, 25_000);
+  if (!r) return null;
+  const out = r.ok ? ((await r.json().catch(() => null)) as { ok?: unknown; error?: unknown } | null) : null;
   // Nunca el correo ni el código en el registro: solo qué falló.
-  if (out?.ok !== true) console.error('lore correo', r?.status ?? 'red', typeof out?.error === 'string' ? out.error.slice(0, 80) : '');
+  if (out?.ok !== true) console.error('lore correo', r.status, typeof out?.error === 'string' ? out.error.slice(0, 80) : '');
   return out?.ok === true;
 }
 
@@ -144,7 +153,7 @@ export async function loreSendCode(req: Request, env: Env, user: AppUser): Promi
   )
     .bind(user.owner, mark, await codeMark(env, user.owner, code), now + CODE_MINUTES * 60_000)
     .run();
-  if (!(await sendCode(env, email, code))) {
+  if ((await sendCode(env, email, code)) === false) {
     await env.DB.batch([env.DB.prepare('DELETE FROM lore_codigos WHERE owner = ?').bind(user.owner), ...held.map(([key, span]) => releaseSend(env, key, span))]);
     return json({ error: 'mail' }, 503);
   }
@@ -172,15 +181,20 @@ export async function loreActivate(req: Request, env: Env, user: AppUser): Promi
     const left = CODE_ATTEMPTS - row.intentos;
     return left > 0 ? json({ error: 'code', left }, 400) : json({ error: 'attempts' }, 429);
   }
-  // Otra cuenta pudo activarse con este mismo correo mientras llegaba el código.
-  if (((await takenBy(env, row.correo, user.owner)) ?? 0) >= ACCOUNTS_PER_EMAIL) return json({ error: 'taken' }, 409);
   // El código vale una vez: quien lo borra es quien activa.
   const used = await env.DB.prepare('DELETE FROM lore_codigos WHERE owner = ? AND codigo = ? RETURNING owner').bind(user.owner, row.codigo).first<string>('owner');
   if (!used) return json({ error: 'expired' }, 410);
   const until = now + ACCESS_DAYS * 86_400_000;
-  await env.DB.prepare('INSERT INTO lore_accesos (owner, correo, since, expires) VALUES (?, ?, ?, ?) ON CONFLICT (owner) DO UPDATE SET correo = excluded.correo, since = excluded.since, expires = excluded.expires')
+  // El tope de cuentas por correo va dentro de la misma orden: dos activaciones a la vez no se cuelan las dos.
+  const done = await env.DB.prepare(
+    `INSERT INTO lore_accesos (owner, correo, since, expires)
+     SELECT ?1, ?2, ?3, ?4 WHERE (SELECT COUNT(*) FROM lore_accesos WHERE correo = ?2 AND owner <> ?1 AND expires > ?3) < ${ACCOUNTS_PER_EMAIL}
+     ON CONFLICT (owner) DO UPDATE SET correo = excluded.correo, since = excluded.since, expires = excluded.expires RETURNING owner`,
+  )
     .bind(user.owner, row.correo, now, until)
-    .run();
+    .first<string>('owner');
+  if (!done) return json({ error: 'taken' }, 409);
+  vistas.delete(user.owner);
   return json({ active: true, until });
 }
 
@@ -188,5 +202,5 @@ export async function loreActivate(req: Request, env: Env, user: AppUser): Promi
 export const loreAccessCleanup = (env: Env, now: number) => [
   env.DB.prepare('DELETE FROM lore_codigos WHERE expires<?').bind(now),
   env.DB.prepare('DELETE FROM lore_accesos WHERE expires<?').bind(now),
-  env.DB.prepare('DELETE FROM lore_envios WHERE tramo<?').bind(new Date(now).toISOString().slice(0, 10)),
+  env.DB.prepare('DELETE FROM lore_envios WHERE tramo<?').bind(hoy(now)),
 ];

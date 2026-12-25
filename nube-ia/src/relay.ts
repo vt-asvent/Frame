@@ -1,8 +1,12 @@
 // Un relé por cuenta de Frame (Durable Object). Guarda la lista de
 // herramientas que publicó la app (los chats la ven aunque Frame esté
-// cerrada) y pasa cada llamada a una Frame abierta por su WebSocket, que
-// hiberna mientras espera: sin llamadas no gasta nada. Lo que va y viene no
-// se guarda en ninguna parte.
+// cerrada) y qué chats tienen permiso, y pasa cada llamada a una Frame abierta
+// por su WebSocket, que hiberna mientras espera: sin llamadas no gasta nada. Lo
+// que va y viene no se guarda en ninguna parte.
+//
+// Los permisos viven aquí y en ningún otro sitio: los accesos y las llaves de
+// refresco van firmados con su generación, y retirarlos es subirla, de una vez.
+// Así no dependen de la base, que comparte su cupo con otros proyectos.
 import { DurableObject } from 'cloudflare:workers';
 import type { Env } from './util';
 
@@ -21,6 +25,13 @@ const MAX_ARGS = 256 * 1024;
 const MAX_TEXT = 300_000;
 /** Llamadas por minuto y cuenta: de sobra para un chat, poco para un abuso. */
 const RATE = 60;
+/** Mensajes que se atienden de un lote. */
+const MAX_BATCH = 20;
+/** Un chat en uso no caduca: cada refresco da otra llave con el plazo entero. */
+export const CHAT_MS = 180 * 86_400_000;
+/** Un chat puede refrescar dos veces a la vez con la misma llave: por un momento, las dos reciben la misma siguiente. */
+const GRACE_MS = 5 * 60_000;
+const MAX_CHATS = 20;
 
 export const OFFLINE =
   'Frame no está abierta en ningún equipo con esta cuenta, o no tiene activados los chats en la web (Extensiones › Conexiones con IA). Pide al usuario que la abra y vuelve a intentarlo.';
@@ -51,12 +62,24 @@ interface Device {
   ready: boolean;
   /** Generación de los permisos al conectarse: la recuerda si el almacén se queda sin cupo. */
   gen?: number;
+  /** El pase con que entró: aquí sobrevive a la hibernación aunque no se haya podido guardar. */
+  pass?: string;
 }
 
 interface Tool {
   name: string;
   annotations?: { readOnlyHint?: boolean };
   [key: string]: unknown;
+}
+
+/** Un chat con permiso. `n` es el número de su última llave de refresco. */
+interface Chat {
+  name: string;
+  since: number;
+  at: number;
+  n: number;
+  /** Una llave que se entregó y nadie llegó a usar: si aparece, alguien más la tiene. */
+  burnt?: number;
 }
 
 interface Catalog {
@@ -88,8 +111,17 @@ export interface McpResult {
 
 const reply = (id: Rpc['id'], result: unknown) => ({ jsonrpc: '2.0', id, result });
 const failure = (id: Rpc['id'], code: number, message: string) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
+/** Lo que pasa del lote también se contesta: el chat no se queda esperando. */
+const tooMany = (rpc: Rpc) => (rpc?.id === undefined ? null : failure(rpc.id, -32600, `Too many messages in one batch (max ${MAX_BATCH})`));
 const content = (text: string, isError = false) => ({ content: [{ type: 'text', text }], ...(isError ? { isError: true } : {}) });
 const str = (value: unknown, max: number, fallback = '') => (typeof value === 'string' && value ? value.slice(0, max) : fallback);
+
+/** ¿Es `a` una versión anterior a `b`? */
+function older(a: string, b: string): boolean {
+  const [x = [], y = []] = [a, b].map((v) => v.split('.').map(Number));
+  const i = [0, 1, 2].find((p) => (x[p] || 0) !== (y[p] || 0));
+  return i !== undefined && (x[i] || 0) < (y[i] || 0);
+}
 
 function cleanTools(raw: unknown): Tool[] {
   if (!Array.isArray(raw)) return [];
@@ -101,6 +133,7 @@ function cleanTools(raw: unknown): Tool[] {
 export class FrameRelay extends DurableObject<Env> {
   private waiters = new Map<string, Waiter>();
   private catalogCache: Catalog | null | undefined;
+  private chatsCache: Record<string, Chat> | undefined;
   private gen: number | undefined;
   private spent: Record<string, number> = {};
   private tokens = RATE;
@@ -118,20 +151,11 @@ export class FrameRelay extends DurableObject<Env> {
   async fetch(req: Request): Promise<Response> {
     if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response(null, { status: 426 });
     const pass = req.headers.get('x-frame-pase') ?? '';
-    const until = Number(req.headers.get('x-frame-caduca') ?? 0);
     const now = Date.now();
-    if (!pass || !(until > now)) return new Response(null, { status: 401 });
-    // Con el cupo del día agotado (es de toda la cuenta de Cloudflare) no se puede guardar: los pases
-    // gastados siguen en memoria, y cada uno dura muy poco.
-    const used = { ...((await this.sinCupo(this.ctx.storage.get<Record<string, number>>('pases'))) ?? {}), ...this.spent };
-    for (const [k, v] of Object.entries(used)) if (v < now) delete used[k];
-    if (used[pass]) return new Response(null, { status: 401 });
-    used[pass] = until;
-    this.spent = used;
-    await this.sinCupo(this.ctx.storage.put('pases', used));
+    const open = this.ctx.getWebSockets();
+    if (open.some((ws) => this.device(ws)?.pass === pass) || !(await this.spend(pass, Number(req.headers.get('x-frame-caduca') ?? 0)))) return new Response(null, { status: 401 });
     const gen = await this.generation();
 
-    const open = this.ctx.getWebSockets();
     if (open.length >= MAX_SOCKETS) {
       const oldest = open.sort((a, b) => (this.device(a)?.seen ?? 0) - (this.device(b)?.seen ?? 0))[0];
       try {
@@ -143,7 +167,7 @@ export class FrameRelay extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ sid: crypto.randomUUID(), id: '', name: '', platform: '', version: '', at: now, seen: now, ready: false, gen } satisfies Device);
+    server.serializeAttachment({ sid: crypto.randomUUID(), id: '', name: '', platform: '', version: '', at: now, seen: now, ready: false, gen, pass } satisfies Device);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -169,7 +193,7 @@ export class FrameRelay extends DurableObject<Env> {
         const tools = cleanTools(data.tools);
         Object.assign(device, { id: str(info.id, 64), name: str(info.name, 60), platform: str(info.platform, 20), version: str(data.version, 20), at: now, ready: tools.length > 0 });
         ws.serializeAttachment(device);
-        if (tools.length) await this.saveCatalog({ tools, instructions: str(data.instructions, 4000), version: device.version });
+        if (tools.length) await this.saveCatalog({ tools, instructions: str(data.instructions, 4000), version: device.version }, device.sid);
         ws.send(JSON.stringify({ t: 'ready' }));
         return;
       }
@@ -225,13 +249,22 @@ export class FrameRelay extends DurableObject<Env> {
     return this.gen;
   }
 
-  /** Retira los permisos: los accesos ya entregados dejan de valer. */
+  /** Retira los permisos: los accesos y las llaves ya entregados dejan de valer, todos a la vez. */
   async revoke(): Promise<number> {
     const next = (await this.generation()) + 1;
     // Primero se guarda: si no se puede, la persona debe saber que el permiso sigue vivo.
-    await this.ctx.storage.put('gen', next);
+    await this.ctx.storage.put({ gen: next, chats: {} });
     this.gen = next;
+    this.chatsCache = {};
     for (const ws of this.ctx.getWebSockets()) {
+      // Antes de avisar: si el servidor se duerme y el almacén se queda sin cupo, esto es lo que recuerda la retirada.
+      const d = this.device(ws);
+      try {
+        if (d) ws.serializeAttachment({ ...d, gen: next } satisfies Device);
+      } catch {
+        ws.close(4003, 'Permiso retirado');
+        continue;
+      }
       try {
         ws.send(JSON.stringify({ t: 'revoked' }));
       } catch {
@@ -241,14 +274,71 @@ export class FrameRelay extends DurableObject<Env> {
     return next;
   }
 
+  /** La cuenta se eliminó: no queda nada suyo, salvo que lo firmado para ella ya no vale. */
+  async forget(): Promise<void> {
+    const gen = await this.revoke();
+    for (const ws of this.ctx.getWebSockets()) ws.close(4003, 'Cuenta eliminada');
+    await this.ctx.storage.deleteAll();
+    await this.ctx.storage.put('gen', gen);
+    this.catalogCache = undefined;
+  }
+
+  /**
+   * Un chat nuevo, si su autorización no se usó antes y los permisos no se retiraron desde que se dio. Sin `name`
+   * solo la gasta: quien la trajo no supo demostrar que es suya.
+   */
+  async openChat(use: string, until: number, gen: number, name: string | null): Promise<{ k: string; n: number } | null> {
+    if (gen !== (await this.generation()) || !(await this.spend(use, until)) || name === null) return null;
+    const now = Date.now();
+    const k = crypto.randomUUID().slice(0, 8);
+    const alive = Object.entries(await this.chatsNow()).filter(([, c]) => c.at + CHAT_MS > now);
+    const recent = alive.sort((a, b) => b[1].at - a[1].at).slice(0, MAX_CHATS - 1);
+    await this.saveChats({ ...Object.fromEntries(recent), [k]: { name, since: now, at: now, n: 1 } });
+    return { k, n: 1 };
+  }
+
+  /**
+   * La llave `n` del chat `k` pide la siguiente; devuelve su número, o `null` si ese chat ya no tiene permiso.
+   * Cada llave sirve una vez. Si su respuesta se perdió, se puede repetir, y la que nadie usó queda quemada. Una
+   * llave más vieja, o la quemada, delata una copia: a ese chat se le retira el permiso.
+   */
+  async renewChat(k: string, n: number, gen: number): Promise<number | null> {
+    if (gen !== (await this.generation())) return null;
+    // Con el almacén sin cupo bastan la firma y la generación; al volver, el número se pone al día.
+    const chats = await this.sinCupo(this.chatsNow());
+    if (!chats) return n + 1;
+    const { [k]: chat, ...rest } = chats;
+    if (!chat) return null;
+    const now = Date.now();
+    if (n === chat.burnt || n < chat.n - 1) {
+      await this.sinCupo(this.saveChats(rest));
+      return null;
+    }
+    if (n === chat.n - 1 && now - chat.at <= GRACE_MS) return chat.n;
+    const next = Math.max(chat.n, n) + 1;
+    await this.sinCupo(this.saveChats({ ...rest, [k]: { name: chat.name, since: chat.since, at: now, n: next, ...(n < chat.n ? { burnt: chat.n } : {}) } }));
+    return next;
+  }
+
+  /** Los chats con permiso, cada uno con su fecha (dos con el mismo nombre son dos conexiones). */
+  async chats(): Promise<{ name: string; since: number; latest: number }[]> {
+    const now = Date.now();
+    return Object.values(await this.chatsNow())
+      .filter((c) => c.at + CHAT_MS > now)
+      .sort((a, b) => a.since - b.since)
+      .map(({ name, since }) => ({ name, since, latest: since }));
+  }
+
   /** Las Frame abiertas ahora, la que responde primero (con su id, para que cada una se reconozca). */
   async devices(): Promise<{ id: string; name: string; platform: string; version: string; at: number }[]> {
     return this.live().map(({ d }) => ({ id: d.id, name: d.name, platform: d.platform, version: d.version, at: d.at }));
   }
 
   /** Una petición MCP (JSON-RPC, suelta o en lote) de un chat ya autenticado. */
-  async mcp(raw: string, meta: { gen: number; client: string }): Promise<McpResult> {
+  async mcp(raw: string, meta: { gen: number; client: string; chat: string }): Promise<McpResult> {
     if (meta.gen !== (await this.generation())) return { status: 401 };
+    const chats = await this.sinCupo(this.chatsNow());
+    if (chats && !chats[meta.chat]) return { status: 401 };
     let body: unknown;
     try {
       body = JSON.parse(raw);
@@ -257,7 +347,7 @@ export class FrameRelay extends DurableObject<Env> {
     }
     if (Array.isArray(body)) {
       if (!body.length) return { status: 400, body: JSON.stringify(failure(null, -32600, 'Invalid request')) };
-      const out = (await Promise.all(body.slice(0, 20).map((m) => this.dispatch(m as Rpc, meta.client)))).filter(Boolean);
+      const out = (await Promise.all(body.map((m, i) => (i < MAX_BATCH ? this.dispatch(m as Rpc, meta.client) : tooMany(m as Rpc))))).filter(Boolean);
       return out.length ? { status: 200, body: JSON.stringify(out) } : { status: 202 };
     }
     const out = await this.dispatch(body as Rpc, meta.client);
@@ -308,11 +398,35 @@ export class FrameRelay extends DurableObject<Env> {
     return saved ?? null;
   }
 
-  private async saveCatalog(next: Catalog): Promise<void> {
+  private async saveCatalog(next: Catalog, sid: string): Promise<void> {
     const current = await this.catalog();
     if (current && JSON.stringify(current) === JSON.stringify(next)) return;
+    // Una Frame más vieja no les quita herramientas a los chats mientras siga abierta la más nueva.
+    if (current && older(next.version, current.version) && this.live().some(({ d }) => d.sid !== sid && d.version === current.version)) return;
     this.catalogCache = next;
     await this.sinCupo(this.ctx.storage.put('catalogo', next));
+  }
+
+  private async chatsNow(): Promise<Record<string, Chat>> {
+    return (this.chatsCache ??= (await this.ctx.storage.get<Record<string, Chat>>('chats')) ?? {});
+  }
+
+  private async saveChats(next: Record<string, Chat>): Promise<void> {
+    this.chatsCache = next;
+    await this.ctx.storage.put('chats', next);
+  }
+
+  /** Gasta algo que vale una sola vez (un pase, una autorización). Con el almacén sin cupo, lo recuerda la memoria. */
+  private async spend(use: string, until: number): Promise<boolean> {
+    const now = Date.now();
+    if (!use || !(until > now)) return false;
+    const used = { ...((await this.sinCupo(this.ctx.storage.get<Record<string, number>>('pases'))) ?? {}), ...this.spent };
+    for (const [k, v] of Object.entries(used)) if (v < now) delete used[k];
+    if (used[use]) return false;
+    used[use] = until;
+    this.spent = used;
+    await this.sinCupo(this.ctx.storage.put('pases', used));
+    return true;
   }
 
   /** Lo que no es vital guardar: si el almacén no responde, `null` y se sigue. */

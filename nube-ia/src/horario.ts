@@ -22,7 +22,8 @@
 // de todo Frame, cuántas neuronas se gastan al día (`neuronas`).
 // Errores: 400 imagen no válida · 429 cupo de la cuenta (`quota`) o de todo
 // Frame (`daily`) agotado · 503 la IA no respondió (`busy`).
-import { type Env, json } from './util';
+import { ajustar, apartar, contar, descontar, gastadas, sinCuota } from './ia';
+import { type Env, json, medianoche } from './util';
 
 export const MODEL = '@cf/qwen/qwen3.8-27b';
 export const FALLBACK = '@cf/google/gemma-4-26b-a4b-it';
@@ -30,8 +31,8 @@ export const DAILY_LIMIT = 6;
 /** Qwen solo mientras lo gastado hoy más una lectura grande (~1000) quepa aquí; el resto de la cuota queda para Gemma. */
 export const QWEN_UNTIL = 8_000;
 const QWEN_RESERVE = 1_000;
-/** Lo que se anota si la respuesta no dice cuántas neuronas gastó. */
-const COST: Record<string, number> = { [MODEL]: 450, [FALLBACK]: 40 };
+/** Lo que se aparta antes de leer, y lo que se anota si la respuesta no dice cuántas neuronas gastó. */
+const COST = { [MODEL]: 450, [FALLBACK]: 40 } as Record<string, number>;
 /** Lo mismo para el paso que vincula los nombres (solo texto). */
 const LINK_COST = 10;
 const MAX_IMAGE = 4_000_000;
@@ -195,7 +196,7 @@ export function linksOf(out: unknown, read: string[], own: string[]): Record<str
  * A qué asignatura de Frame corresponde cada nombre leído. Los que se llaman
  * igual no pasan por el modelo. Nunca falla: sin respuesta, sin vínculos.
  */
-async function linkSubjects(env: Env, day: string, models: string[], classes: Obj[], own: string[]): Promise<Record<string, string>> {
+async function linkSubjects(env: Env, models: string[], classes: Obj[], own: string[]): Promise<Record<string, string>> {
   const byName = new Map(own.map((name) => [flat(name), name] as const));
   const links: Record<string, string> = {};
   const read: string[] = [];
@@ -216,10 +217,7 @@ async function linkSubjects(env: Env, day: string, models: string[], classes: Ob
         temperature: 0,
         max_completion_tokens: 900,
       });
-      const neurons = Number((out as { usage?: { neurons?: unknown } } | null)?.usage?.neurons);
-      await env.DB.prepare('INSERT INTO neuronas (day, n) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET n = n + excluded.n')
-        .bind(day, Number.isFinite(neurons) && neurons > 0 ? neurons : LINK_COST)
-        .run();
+      await apartar(env, gastadas(out, LINK_COST));
       return { ...links, ...linksOf(out, read, own) };
     } catch (e) {
       console.error('horario vínculos', model, String(e).slice(0, 200));
@@ -237,14 +235,17 @@ export async function readTimetable(req: Request, env: Env, owner: string): Prom
     return json({ error: 'image' }, 400);
   }
 
-  const day = new Date().toISOString().slice(0, 10);
-  const used = await env.DB.prepare('INSERT INTO lecturas (owner, day, n) VALUES (?, ?, 1) ON CONFLICT (owner, day) DO UPDATE SET n = n + 1 RETURNING n')
-    .bind(owner, day)
-    .first<number>('n');
-  if ((used ?? 0) > DAILY_LIMIT) return json({ error: 'quota', limit: DAILY_LIMIT }, 429);
+  if ((await contar(env, 'lecturas', owner)) > DAILY_LIMIT) return json({ error: 'quota', limit: DAILY_LIMIT, vuelve: medianoche() }, 429);
 
-  const spent = (await env.DB.prepare('SELECT n FROM neuronas WHERE day = ?').bind(day).first<number>('n')) ?? 0;
-  const models = spent + QWEN_RESERVE <= QWEN_UNTIL ? [MODEL, FALLBACK] : [FALLBACK];
+  let held = COST[MODEL]!;
+  const spent = await apartar(env, held);
+  let models = [MODEL, FALLBACK];
+  if (spent === null || spent - held + QWEN_RESERVE > QWEN_UNTIL) {
+    models = [FALLBACK];
+    await ajustar(env, COST[FALLBACK]! - held);
+    held = COST[FALLBACK]!;
+  }
+  let worked = false;
   for (const model of models) {
     let out: unknown;
     try {
@@ -264,29 +265,27 @@ export async function readTimetable(req: Request, env: Env, owner: string): Prom
         max_completion_tokens: 6000,
       });
     } catch (e) {
-      const why = String(e).slice(0, 200);
-      console.error('horario', model, why);
+      console.error('horario', model, String(e).slice(0, 200));
       // La cuota gratuita de Cloudflare es de todo Frame y vuelve cada día. Si se
       // agotó, ningún modelo llega a trabajar: esa lectura no se le cuenta a nadie.
-      if (/neuron|allocation|3036|4006/i.test(why)) {
-        await env.DB.prepare('UPDATE lecturas SET n = n - 1 WHERE owner = ? AND day = ?').bind(owner, day).run();
-        return json({ error: 'daily' }, 429);
-      }
-      continue;
+      if (!sinCuota(e)) continue;
+      await Promise.all([descontar(env, 'lecturas', owner), ajustar(env, -held)]);
+      return json({ error: 'daily', vuelve: medianoche() }, 429);
     }
-    const neurons = Number((out as { usage?: { neurons?: unknown } } | null)?.usage?.neurons);
-    await env.DB.prepare('INSERT INTO neuronas (day, n) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET n = n + excluded.n')
-      .bind(day, Number.isFinite(neurons) && neurons > 0 ? neurons : COST[model])
-      .run();
-    // Lo demás cuenta aunque no salga nada legible: si no, cualquiera usaría el
+    worked = true;
+    await ajustar(env, gastadas(out, COST[model] ?? 0) - held);
+    held = 0;
+    // La lectura cuenta aunque no salga nada legible: si no, cualquiera usaría el
     // modelo sin límite enviando fotos que no son horarios.
     const classes = classesOf(out);
     if (classes) {
       const own = subjectsOf(body?.subjects);
       // El vínculo es solo texto: Gemma acierta igual que Qwen en las pruebas (30 de 30) y gasta diez veces menos.
-      const links = own.length > 0 && classes.length > 0 ? await linkSubjects(env, day, [FALLBACK, MODEL], classes, own) : {};
+      const links = own.length > 0 && classes.length > 0 ? await linkSubjects(env, [FALLBACK, MODEL], classes, own) : {};
       return json({ classes, links });
     }
   }
+  // Ningún modelo llegó a contestar: la lectura no se gasta.
+  await Promise.all([ajustar(env, -held), worked ? undefined : descontar(env, 'lecturas', owner)]);
   return json({ error: 'busy' }, 503);
 }
