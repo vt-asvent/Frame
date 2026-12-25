@@ -175,9 +175,10 @@ export function SessionSubjectPicker({
             <Button
               size="icon"
               variant="ghost"
-              className="h-6 w-6 shrink-0 text-muted-foreground hover:text-primary"
+              className="h-6 w-6 shrink-0 text-muted-foreground hover:text-primary android:h-8 android:w-8"
               onClick={() => setOpenGroup(null)}
               title={tr('Volver a las colecciones')}
+              aria-label={tr('Volver a las colecciones')}
             >
               <ArrowLeft className="h-4 w-4" />
             </Button>

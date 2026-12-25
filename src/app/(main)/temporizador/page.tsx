@@ -1,3 +1,4 @@
+import { IS_ANDROID } from '@/lib/platform';
 import TimerDisplay from '@/components/temporizador/timer-display';
 import { useTodayKey } from '@/hooks/use-today';
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from 'react';
@@ -102,7 +103,7 @@ export default function TimerPage() {
           key={index}
           variant="ghost"
           size="icon"
-          className="h-7 w-7 text-muted-foreground hover:text-primary"
+          className="h-7 w-7 text-muted-foreground hover:text-primary android:h-8 android:w-8"
           onClick={toggleFace}
           title={cardFace === 'metricas' ? tr('Vídeos de estudio') : tr('Tiempo de estudio y métricas de hoy')}
           aria-label={cardFace === 'metricas' ? tr('Ver los vídeos de estudio') : tr('Volver a las métricas de hoy')}
@@ -281,7 +282,7 @@ export default function TimerPage() {
 
 
   return (
-    <div className="flex flex-col gap-8 p-6 md:p-8">
+    <div className="flex flex-col gap-8 p-6 md:p-8 phone:px-4">
       <div className="grid grid-cols-1 lg:grid-cols-5 lg:items-stretch gap-8">
         {/* Centrado en vertical sobre la altura de la columna derecha (de la
             cabecera de «Tiempo de estudio» al pie de «Métricas de hoy»). */}
@@ -298,9 +299,9 @@ export default function TimerPage() {
                 <Button
                   size="sm"
                   variant="fantasma"
-                  className="h-7 shrink-0 gap-1.5 px-2.5 text-[11px]"
+                  className="h-7 shrink-0 gap-1.5 px-2.5 text-[11px] android:h-8 android:px-3"
                   onClick={() => setVideoPickerOpen(true)}
-                  title={tr('Buscar en YouTube sin salir de Estudio')}
+                  title={tr(IS_ANDROID ? 'Buscar un vídeo o pegar su enlace sin salir de Estudio' : 'Buscar en YouTube sin salir de Estudio')}
                 >
                   <Plus className="h-3.5 w-3.5" />
                   {tr('Añadir')}
@@ -323,7 +324,7 @@ export default function TimerPage() {
               <CardTitle className="text-center font-headline tracking-wider text-muted-foreground text-sm">
                 {tr('Tiempo de estudio')}
               </CardTitle>
-              <div className="absolute right-3 top-2.5">{faceArrows}</div>
+              <div className="absolute right-3 top-2.5 android:right-2.5 android:top-2">{faceArrows}</div>
             </CardHeader>
             <CardContent className="space-y-4 pt-4">
               <div className="p-4 rounded-lg border-2 border-primary/50 bg-primary/10">

@@ -128,12 +128,12 @@ function Slider({
       aria-valuenow={Math.round(value)}
       aria-valuetext={format(value)}
       onKeyDown={onKey}
-      className="relative h-3.5 cursor-pointer touch-none rounded-full outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+      className="relative h-3.5 cursor-pointer touch-none rounded-full outline-none [@media(pointer:coarse)]:h-5 before:absolute before:-inset-y-3 before:inset-x-0 before:content-[''] ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       style={{ background }}
     >
       <span
         aria-hidden
-        className="pointer-events-none absolute top-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgb(0_0_0/0.35),0_2px_6px_rgb(0_0_0/0.35)]"
+        className="pointer-events-none absolute top-1/2 h-5 w-5 -translate-x-1/2 [@media(pointer:coarse)]:h-7 [@media(pointer:coarse)]:w-7 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgb(0_0_0/0.35),0_2px_6px_rgb(0_0_0/0.35)]"
         style={{ left: `${(value / max) * 100}%`, background: thumbColor }}
       />
     </div>

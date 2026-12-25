@@ -74,13 +74,21 @@ function useHoldToReorder(ids: string[], commit: (ids: string[]) => void) {
         return next;
       });
     };
+    // Con el dedo, la lista se desplaza como cualquier otra (1.1.2: antes
+    // `touch-none` lo impedía). Solo mientras una playlist está «despegada»
+    // se frena el desplazamiento, para que el dedo la mueva a ella.
+    const blockScroll = (event: TouchEvent) => {
+      if (dragRef.current && event.cancelable) event.preventDefault();
+    };
     window.addEventListener('pointermove', handleMove);
     window.addEventListener('pointerup', finish);
     window.addEventListener('pointercancel', finish);
+    window.addEventListener('touchmove', blockScroll, { passive: false });
     return () => {
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', finish);
       window.removeEventListener('pointercancel', finish);
+      window.removeEventListener('touchmove', blockScroll);
     };
   }, [cancelHold, finish]);
 
@@ -141,7 +149,7 @@ export function PlaylistList({ collapsed = false, onNavigate }: { collapsed?: bo
       key={playlist.id}
       {...bind(playlist.id)}
       className={cn(
-        'touch-none rounded-md transition-[transform,box-shadow,background-color] duration-150',
+        'touch-none rounded-md transition-[transform,box-shadow,background-color] duration-150 android:touch-pan-y',
         dragId === playlist.id && 'z-10 scale-[1.03] bg-primary/10 shadow-md ring-1 ring-primary/50',
         dragId !== null && dragId !== playlist.id && 'opacity-80'
       )}

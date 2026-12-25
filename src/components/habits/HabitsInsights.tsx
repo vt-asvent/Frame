@@ -540,9 +540,10 @@ export default function HabitsInsights({ weekOffset = 0 }: { weekOffset?: number
 
   return (
     <section className="space-y-6">
-      <div className="relative flex items-center justify-center">
+      {/* En un teléfono en vertical el selector baja bajo el título (1.1.8). */}
+      <div className="relative flex flex-col items-center justify-center gap-3 sm:flex-row">
         <h3 className="text-xl font-semibold text-primary">{tr('Cumplimiento')}</h3>
-        <div className="absolute right-0">
+        <div className="sm:absolute sm:right-0">
           <Tabs
             value={scope}
             onValueChange={(value) => {

@@ -295,7 +295,7 @@ export default function SessionCard({
             type="button"
             variant="fantasma"
             size="icon"
-            className="h-6 w-6 [&_svg]:size-3.5"
+            className="h-6 w-6 [&_svg]:size-3.5 android:h-8 android:w-8 android:[&_svg]:size-4"
             onClick={onEdit}
             title={tr('Corregir esta sesión')}
             aria-label={tr('Corregir esta sesión')}

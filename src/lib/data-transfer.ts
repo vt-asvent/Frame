@@ -1,3 +1,4 @@
+import { IS_ANDROID } from '@/lib/platform';
 import { getAllImages, getImage, getRecordingAudio, saveImage } from '@/lib/music-db';
 import { applyLocalData, collectLocalData, type LocalSnapshot } from '@/lib/storage-snapshot';
 import { scheduleImageKey } from '@/lib/profile-scope';
@@ -143,7 +144,7 @@ export async function importTransferFile(file: TransferFile, uid: string, mode: 
 
   const applied = applyLocalData(uid, next);
   if (!applied.ok) {
-    throw new Error(tr('No hay espacio suficiente en el almacenamiento del equipo para traer todos los datos.'));
+    throw new Error(tr(IS_ANDROID ? 'No hay espacio suficiente en el almacenamiento del dispositivo para traer todos los datos.' : 'No hay espacio suficiente en el almacenamiento del equipo para traer todos los datos.'));
   }
 
   // Imágenes y adjuntos: nunca se pisa una imagen que el destino ya tenga, salvo al reemplazar.

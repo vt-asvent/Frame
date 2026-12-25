@@ -1,3 +1,4 @@
+import { IS_ANDROID } from '@/lib/platform';
 import { useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -137,7 +138,7 @@ export default function ScheduleWeek({ classes, onChange }: { classes: Timetable
                 const box = event.currentTarget.getBoundingClientRect();
                 addAt(day, from + ((event.clientY - box.top) / HOUR) * 60);
               }}
-              title={tr('Clic en un hueco para añadir una clase')}
+              title={tr(IS_ANDROID ? 'Toca un hueco para añadir una clase' : 'Clic en un hueco para añadir una clase')}
             >
               {hours.map((minutes) => (
                 <div key={minutes} aria-hidden className="pointer-events-none absolute inset-x-0 border-t border-border/50" style={{ top: y(minutes) }} />
@@ -183,7 +184,7 @@ export default function ScheduleWeek({ classes, onChange }: { classes: Timetable
       </div>
 
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[11px] text-muted-foreground">{tr('Clic en una clase para corregirla, o en un hueco para añadir otra.')}</p>
+        <p className="text-[11px] text-muted-foreground">{tr(IS_ANDROID ? 'Toca una clase para corregirla, o un hueco para añadir otra.' : 'Clic en una clase para corregirla, o en un hueco para añadir otra.')}</p>
         <Button variant="fantasma" size="sm" onClick={() => addAt(days.includes(today) ? today : 1, Math.max(from, 8 * 60))}>
           <Plus />
           {tr('Añadir clase')}

@@ -1,3 +1,4 @@
+import { IS_ANDROID } from '@/lib/platform';
 import { useCallback, useState } from 'react';
 import { ToastAction } from '@/components/ui/toast';
 import { useToast } from '@/hooks/use-toast';
@@ -20,7 +21,7 @@ import { errorText, tr } from '@/lib/i18n';
 // ============================================================
 
 const FORMAT_NOTE: Record<ReportFormat, string> = {
-  get pdf() { return tr('Elige «Guardar como PDF» en el diálogo de impresión.'); },
+  get pdf() { return tr(IS_ANDROID ? 'En la ventana de impresión, elige «Guardar como PDF» como impresora y toca el botón PDF.' : 'Elige «Guardar como PDF» en el diálogo de impresión.'); },
   get docx() { return tr('Documento de Word, editable.'); },
   get md() { return tr('Texto en Markdown, para cualquier editor.'); },
 };
@@ -58,11 +59,12 @@ export function useReportExport() {
             <ToastAction
               altText={tr('Abrir el informe')}
               onClick={() => {
-                void openReportFile(result.path as string).catch(() => {
+                void openReportFile(result.path as string).catch((error) => {
                   toast({
                     variant: 'destructive',
                     title: tr('No se pudo abrir el archivo'),
-                    description: result.path ?? '',
+                    description: tr('{error} ({savedName}, en {folder})', { error: errorText(error), savedName, folder: folderOf(result.path as string) }),
+                    duration: 12000,
                   });
                 });
               }}

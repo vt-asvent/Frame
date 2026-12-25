@@ -48,7 +48,7 @@ function FocusPicker({ value, onChange }: { value: number | null; onChange: (nex
           type="button"
           className={cn(
             // 30 px: el mismo alto que la barra de formato que tiene al lado.
-            'flex h-[30px] shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-semibold transition-colors',
+            'flex h-[30px] shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-semibold transition-colors android:h-[42px] android:px-3 android:text-xs',
             value !== null
               ? 'border-primary bg-primary/10 text-primary'
               : 'border-border text-muted-foreground hover:border-primary/60 hover:text-primary'
@@ -80,9 +80,9 @@ function FocusPicker({ value, onChange }: { value: number | null; onChange: (nex
           <button
             type="button"
             onClick={() => onChange(null)}
-            className="flex items-center gap-1 text-[11px] text-muted-foreground transition-colors hover:text-destructive"
+            className="flex items-center gap-1 text-[11px] text-muted-foreground transition-colors hover:text-destructive android:-ml-1 android:h-8 android:rounded-md android:px-1 android:text-xs android:active:text-destructive"
           >
-            <X className="h-3 w-3" />
+            <X className="h-3 w-3 android:h-3.5 android:w-3.5" />
             {tr('Quitar')}
           </button>
         )}

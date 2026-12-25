@@ -1,3 +1,4 @@
+import { IS_ANDROID } from '@/lib/platform';
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useRouter, useSearchParams } from '@/lib/navigation';
 import {
@@ -422,7 +423,7 @@ const SortableNoteCard = ({
                           showSeparator ? "pt-2" : "pt-0"
                       )}
                   >
-                      {note.content ? <RichNoteView text={note.content} /> : <span className="italic text-muted-foreground/50">{tr('Haz clic para añadir contenido...')}</span>}
+                      {note.content ? <RichNoteView text={note.content} /> : <span className="italic text-muted-foreground/50">{tr(IS_ANDROID ? 'Toca para añadir contenido...' : 'Haz clic para añadir contenido...')}</span>}
                   </div>
                 )
               ) : kind === 'url' ? (
@@ -1135,14 +1136,14 @@ export default function CourseDetailsClient({ id }: { id: string }) {
   );
 
   return (
-    <div className="p-6 md:p-8">
+    <div className="p-6 md:p-8 phone:px-4">
       {/* CABECERA de extremo a extremo, en tres bloques de la MISMA altura:
           franja de acciones · portada · franja de datos. Las franjas llevan el
           color de las tarjetas (casi blanco en claro) y estrechan la portada,
           que así no se deforma por exceso de ancho. Sobre la portada, un
           degradado nace a la derecha con el color de la franja y se disuelve
           hacia la izquierda: imagen y datos quedan fundidos. */}
-      <div className="relative -mx-6 -mt-6 flex h-52 items-stretch overflow-hidden border-b border-border/60 md:-mx-8 md:-mt-8 md:h-60">
+      <div className="relative -mx-6 -mt-6 flex h-52 items-stretch overflow-hidden border-b border-border/60 md:-mx-8 md:-mt-8 md:h-60 phone:-mx-4">
         <aside className="z-10 flex w-[68px] shrink-0 items-center justify-center border-r border-border/60 bg-card md:w-20">
           {courseActions}
         </aside>
@@ -1165,7 +1166,7 @@ export default function CourseDetailsClient({ id }: { id: string }) {
           A sangre: los márgenes negativos cancelan EXACTAMENTE el padding del
           contenedor (p-6 md:p-8) para que las olas vayan del sidebar al borde
           derecho. Si cambia ese padding, hay que cambiar estos negativos. */}
-      <div className="relative -mx-6 mt-6 overflow-hidden py-7 md:-mx-8">
+      <div className="relative -mx-6 mt-6 overflow-hidden py-7 md:-mx-8 phone:-mx-4">
         <NameDriftBackdrop name={course.name} />
         <div className="relative z-10 flex flex-col items-center gap-1 px-6 text-center md:px-8">
           {isEditing ? (

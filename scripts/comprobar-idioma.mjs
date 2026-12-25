@@ -14,7 +14,11 @@
 //
 // Las llamadas con un argumento que no es un literal (tr(item)) no se pueden
 // resolver aquí: una entrada cuenta como usada si su texto aparece como
-// cadena en cualquier parte del código. Uso: node scripts/comprobar-idioma.mjs
+// cadena en cualquier parte del código.
+//
+// Los diccionarios son de las dos apps. Uso: node scripts/comprobar-idioma.mjs
+// [carpeta de otra app con su capa]: con Frame móvil al lado, mira también lo
+// suyo, y solo entonces «sin uso» quiere decir que sobra.
 // Sale con código 1 si falta alguna clave o alguna variable no coincide.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,14 +32,15 @@ const OTHER_LANGS = ['de', 'fr', 'it', 'pt', 'ru', 'ja'];
 const dictionaryPath = (lang) => path.join(root, `src/lib/i18n-${lang}.ts`);
 const DICTIONARIES = new Set([DICTIONARY, ...OTHER_LANGS.map(dictionaryPath)]);
 
+const roots = [root, ...process.argv.slice(2).map((dir) => path.resolve(dir))];
 const files = [];
-(function walk(dir) {
+for (const base of roots) (function walk(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) walk(full);
     else if (/\.tsx?$/.test(entry.name) && !DICTIONARIES.has(full)) files.push(full);
   }
-})(path.join(root, 'src'));
+})(path.join(base, 'src'));
 
 const literal = (node) => {
   if (!node) return null;
@@ -46,6 +51,14 @@ const literal = (node) => {
     return a !== null && b !== null ? a + b : null;
   }
   return null;
+};
+
+/** Los textos que puede valer un argumento: uno, o los dos de «IS_ANDROID ? … : …». */
+const literals = (node) => {
+  if (node && ts.isParenthesizedExpression(node)) return literals(node.expression);
+  if (node && ts.isConditionalExpression(node)) return [...literals(node.whenTrue), ...literals(node.whenFalse)];
+  const value = literal(node);
+  return value === null ? [] : [value];
 };
 
 const wanted = new Map(); // clave → primer lugar donde se pide
@@ -61,9 +74,8 @@ for (const file of files) {
     if (ts.isJsxText(node)) strings.add(node.text.trim());
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && ['tr', 'trc'].includes(node.expression.text)) {
       const withContext = node.expression.text === 'trc';
-      const key = literal(node.arguments[withContext ? 1 : 0]);
       const context = withContext ? literal(node.arguments[0]) : '';
-      if (key !== null && context !== null) {
+      for (const key of context === null ? [] : literals(node.arguments[withContext ? 1 : 0])) {
         const full = withContext ? `${context}|${key}` : key;
         if (!wanted.has(full)) {
           const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
@@ -78,8 +90,7 @@ for (const file of files) {
 
 // ---- Mensajes del núcleo nativo ----
 const nativeFiles = [];
-for (const dir of ['src-tauri/src', 'src-tauri/gen/android/app/src/main/java']) {
-  const full = path.join(root, dir);
+for (const full of roots.flatMap((base) => ['src-tauri/src', 'src-tauri/gen/android/app/src/main/java'].map((dir) => path.join(base, dir)))) {
   if (!fs.existsSync(full)) continue;
   (function walk(d) {
     for (const entry of fs.readdirSync(d, { withFileTypes: true })) {

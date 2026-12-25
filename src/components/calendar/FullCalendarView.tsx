@@ -15,7 +15,7 @@ import { useCourse } from '@/context/CourseContext';
 import { useToast } from '@/hooks/use-toast';
 import { useTodayKey } from '@/hooks/use-today';
 import { ensureNotificationPermission } from '@/lib/notify';
-import { cn } from '@/lib/utils';
+import { cn, IS_PHONE } from '@/lib/utils';
 import type { LocalCalendarEvent, Task } from '@/types';
 import { eventDisplay, kindLabelOf } from '@/lib/calendar-events';
 import { richNoteToLine } from '@/lib/rich-note';
@@ -23,6 +23,8 @@ import MonthBar from './MonthBar';
 import MonthGrid, { type GridSelection } from './MonthGrid';
 import SelectionBar from './SelectionBar';
 import DayEventsDialog, { type CalendarPanel } from './DayEventsDialog';
+import { TOUCH_TEXT } from './CalendarBits';
+import { requestAlarmResync } from './event-alarms';
 import ClearDaysDialog, { type ClearDaysRequest } from './ClearDaysDialog';
 import type { EventPreset } from './LocalEventDialog';
 import {
@@ -205,7 +207,13 @@ export default function FullCalendarView({
 
       const reminder = payload.reminderEnabled ? eventReminderLabel({ ...payload, id: '' }) : null;
       if (reminder) {
-        void ensureNotificationPermission().catch(() => undefined);
+        // Con el permiso concedido (quizá ahora mismo), los avisos se le
+        // encargan a Android en el acto: llegan aunque Frame quede en segundo plano.
+        void ensureNotificationPermission()
+          .then((granted) => {
+            if (granted) requestAlarmResync();
+          })
+          .catch(() => undefined);
         if (!existing) toast({ title: tr('Recordatorio programado'), description: reminder });
       }
       if (!existing) setSelection(null);
@@ -313,7 +321,7 @@ export default function FullCalendarView({
         <Button
           variant="fantasma"
           size="sm"
-          className="h-8 px-3 text-xs"
+          className={cn('h-8 px-3 text-xs', TOUCH_TEXT)}
           onClick={() => openForm('evento')}
           title={range ? tr('Crear un evento del {rangeLabel}', { rangeLabel: rangeLabel(range) }) : tr('Crear un evento')}
         >
@@ -324,8 +332,16 @@ export default function FullCalendarView({
 
       {/* `flex-1`: la cuadrícula ocupa todo el alto que queda; las semanas
           se lo reparten (MonthGrid). */}
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-none border-l border-t border-border bg-background">
+      {/* En un celular (2.0.1, Diego) la cuadrícula no se aprieta al ancho de la pantalla: se desplaza a lo
+          ancho, con su barra abajo, como la tabla de Hábitos. */}
+      <div
+        className={cn(
+          'relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-none border-l border-t border-border bg-background',
+          IS_PHONE && 'frame-scrollbar overflow-x-auto overflow-y-hidden'
+        )}
+      >
         <MonthGrid
+          className={IS_PHONE ? 'min-w-[700px]' : undefined}
           weeks={weeks}
           cursor={cursor}
           items={items}

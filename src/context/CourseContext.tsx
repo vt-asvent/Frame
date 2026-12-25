@@ -25,12 +25,20 @@ import type {
   HabitPhase,
 } from '@/types';
 import {
-  deleteSongFileFromDB,
   getAllSongMetadata,
-  saveSongMetadata,
-  deleteSongMetadata, saveImage,
+  saveImage,
   deleteRecordingAudio
 } from '@/lib/music-db';
+import {
+  EXPORT_NUMBER_PREFIX,
+  NATIVE_MUSIC,
+  hasNativeAudio,
+  migrateBlobsToNative,
+  persistSong,
+  removeSongEverywhere,
+  restoreNativeSongs,
+  withoutExportNumber,
+} from '@/lib/music-store';
 import { toast } from '@/hooks/use-toast';
 import { syncTelemetry, telemetryDue, trackEvent } from '@/lib/telemetry';
 import { CLOUD_APPLIED_EVENT } from '@/lib/supabase/sync';
@@ -42,6 +50,8 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { deleteAttachment } from '@/lib/file-handles';
 import { forgetRemovedSongs, noteSongRemoved } from '@/lib/extensions/wire/removed';
 import { cancelPurge, notePurge, runPurge, type Leftovers } from '@/lib/pending-purge';
+import { IS_ANDROID } from '@/lib/platform';
+import { armSessionAlarm, disarmSessionAlarm, sessionAlarmIsArmedFor } from '@/lib/session-alarm';
 import { UNKNOWN_ARTIST } from '@/lib/enum-labels';
 import { reviewStoredSong } from '@/lib/music-review';
 import { foldName, isJunkTag } from '@/lib/song-names';
@@ -376,6 +386,13 @@ interface CourseContextType {
   /** Ruta del origen de la cola: la barra la usa para volver a la playlist. */
   playingContextHref: string;
   playbackHistory: Song[];
+  playbackQueue: Song[];
+  /**
+   * Android: el motor de música siguió sin la página (Frame cerrada u oculta) y ella se pone al día con lo que
+   * suena, sin mandarle nada. Con `from`, además recupera de dónde salía la cola (Frame se abrió de nuevo).
+   * Devuelve false si esa canción ya no está en la biblioteca.
+   */
+  adoptPlayback: (songId: string, playing: boolean, from?: { context: string; href: string; shuffle: boolean; repeat: RepeatMode; queue: string[] | null }) => boolean;
 
   // Selection Mode: el EFECTIVO (sin modo Avanzado, siempre 'tiempo') y el
   // guardado (lo que el usuario eligió; vuelve al activar el modo Avanzado).
@@ -489,7 +506,7 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
     setSongs(prev => prev.map(patch));
     setPlaybackQueue(prev => prev.map(patch));
     setCurrentSong(prev => (prev ? patch(prev) : prev));
-    for (const song of changed) void saveSongMetadata(song).catch(() => undefined);
+    for (const song of changed) void persistSong(song).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -782,6 +799,8 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
    * entretanto) y vuelca el resultado al estado por tandas.
    */
   const shrinkRunRef = React.useRef(0);
+  /** Paso de las canciones antiguas a la carpeta propia (Android): una sola tanda viva. */
+  const migrationRunRef = React.useRef(0);
   const shrinkHeavyCovers = useCallback(async (library: Song[]) => {
     const run = ++shrinkRunRef.current;
     const heavy = library.filter(s => (s.picture?.length ?? 0) >= COVER_HEAVY_CHARS);
@@ -805,7 +824,7 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
       const small = await shrinkCover(live.picture);
       if (small === live.picture) continue;
       try {
-        await saveSongMetadata({ ...live, picture: small });
+        await persistSong({ ...live, picture: small });
         songsRef.current = songsRef.current.map(s => (s.id === live.id ? { ...s, picture: small } : s));
         batch.set(live.id, small);
         if (batch.size >= 25) flush();
@@ -855,7 +874,7 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
         if (live.artist && live.artist !== UNKNOWN_ARTIST) delete updates.artist;
         if (!isJunkTag(live.title)) delete updates.title;
         const updated = { ...live, ...updates };
-        await saveSongMetadata(updated);
+        await persistSong(updated);
         songsRef.current = songsRef.current.map(s => (s.id === live.id ? updated : s));
         if (updates.artist) knownArtists.add(foldName(updates.artist));
         batch.set(live.id, updates);
@@ -875,24 +894,53 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
       try {
         const uid = userProfile!.id;
         await runPurge(uid); // borrados que quedaron a medias al cerrar
-        const allSongs = await getAllSongMetadata();
+        let allSongs = await getAllSongMetadata().catch((e) => {
+          // En Android queda la carpeta propia; aquí no hay de dónde sacarlas, y una lista vacía parecería la verdad.
+          if (!NATIVE_MUSIC) throw e;
+          console.error('No se pudo leer la biblioteca', e);
+          return [] as Song[];
+        });
 
-        // De quién es cada canción (1.6.7). Hasta la 1.6.6 la música era del
-        // EQUIPO y otra cuenta la veía entera: las que no tienen dueño se
-        // asignan una sola vez, y cada perfil ve solo la suya.
+        // Android puede vaciar el almacén del motor web sin avisar (así se
+        // perdía la biblioteca al volver a abrir Frame). Lo que falte vuelve
+        // desde la carpeta propia de la app (ver music-store.ts).
+        if (NATIVE_MUSIC) {
+          const restored = await restoreNativeSongs(allSongs).catch((e) => {
+            console.error('No se pudo leer la biblioteca propia', e);
+            return [] as Song[];
+          });
+          if (restored.length > 0) {
+            console.warn(`Restored ${restored.length} song(s) from Frame's own music folder`);
+            allSongs = [...allSongs, ...restored];
+          }
+        }
+
+        // De quién es cada canción (1.1.3, como la laptop 1.6.7). Hasta la
+        // 1.1.2 la música era del DISPOSITIVO y otra cuenta la veía entera: las
+        // que no tienen dueño se asignan una sola vez (también en su ficha de
+        // la carpeta propia), y cada perfil ve solo la suya.
         const unowned = allSongs.filter(s => !s.owner);
         if (unowned.length > 0) {
           const ownerOf = ownerForUnownedSongs(uid);
           for (const song of unowned) {
             song.owner = ownerOf(song);
             try {
-              await saveSongMetadata(song);
+              await persistSong(song);
             } catch (e) {
               console.error('No se pudo asignar el dueño de', song.fileName, e);
             }
           }
         }
-        const songsFromDB = allSongs.filter(s => s.owner === uid);
+        let songsFromDB = allSongs.filter(s => s.owner === uid);
+
+        // Nombres sin el «001 - » de las exportaciones antiguas (la 1.0.9
+        // importaba el nombre del archivo tal cual).
+        const renamed = new Set<string>();
+        songsFromDB = songsFromDB.map((song) => {
+          if (!EXPORT_NUMBER_PREFIX.test(song.fileName)) return song;
+          renamed.add(song.id);
+          return { ...song, fileName: withoutExportNumber(song.fileName) };
+        });
 
         // Saneo de duplicados históricos (mismo archivo con IDs distintos,
         // producto del viejo bug de borrado): se conserva la primera copia
@@ -901,15 +949,22 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
         const seen = new Map<string, Song>();
         const duplicates: Song[] = [];
         for (const song of songsFromDB) {
-          if (seen.has(song.fileName)) duplicates.push(song);
-          else seen.set(song.fileName, song);
+          const kept = seen.get(song.fileName);
+          if (!kept) {
+            seen.set(song.fileName, song);
+          } else if (NATIVE_MUSIC && !hasNativeAudio(kept.id) && hasNativeAudio(song.id)) {
+            duplicates.push(kept);
+            seen.set(song.fileName, song);
+          } else {
+            duplicates.push(song);
+          }
         }
         if (duplicates.length > 0) {
           console.warn(`Removing ${duplicates.length} duplicated song(s) from library`);
           for (const dup of duplicates) {
+            renamed.delete(dup.id);
             try {
-              await deleteSongMetadata(dup.id);
-              await deleteSongFileFromDB(dup.id);
+              await removeSongEverywhere(dup.id);
             } catch (e) {
               console.error('Failed to purge duplicated song', dup.id, e);
             }
@@ -927,12 +982,17 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
           let next = cleanSongs.reduce((max, s) => Math.max(max, s.seq ?? -1), -1) + 1;
           for (const song of pending) {
             song.seq = next++;
+            renamed.delete(song.id);
             try {
-              await saveSongMetadata(song);
+              await persistSong(song);
             } catch (e) {
               console.error('No se pudo fijar el orden de', song.fileName, e);
             }
           }
+        }
+        for (const song of cleanSongs) {
+          if (!renamed.has(song.id)) continue;
+          await persistSong(song).catch((e) => console.error('No se pudo renombrar', song.fileName, e));
         }
         cleanSongs.sort(compareSongs);
         nextSeqRef.current = cleanSongs.reduce((max, s) => Math.max(max, s.seq ?? -1), -1) + 1;
@@ -945,6 +1005,18 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
         // Después, el repaso de las canciones sin duración (1.6.7). En serie:
         // así nunca guardan los dos la misma canción a la vez.
         void shrinkHeavyCovers(cleanSongs).then(() => reviewOldSongs(cleanSongs));
+
+        // Canciones de antes de la 1.0.10 (solo en el motor web): pasan solas
+        // a la carpeta propia, de una en una, cuando la app ya está tranquila.
+        if (NATIVE_MUSIC) {
+          const run = ++migrationRunRef.current;
+          window.setTimeout(() => {
+            if (migrationRunRef.current !== run) return;
+            void migrateBlobsToNative(cleanSongs, () => migrationRunRef.current !== run).then((moved) => {
+              if (moved > 0) console.info(`${moved} song(s) moved to Frame's own music folder`);
+            });
+          }, 20000);
+        }
       } catch (e) {
         console.error("Failed to load songs from IndexedDB", e);
         setSongs([]);
@@ -1226,6 +1298,8 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
 
     const anchorAt = Date.now();
     const base = timerClock.get();
+    /** Momento exacto en que la cuenta atrás llega a cero. */
+    const endsAt = anchorAt + base * 1000;
     let finished = false;
 
     const sync = () => {
@@ -1242,7 +1316,14 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
         finished = true;
         setIsTimerActive(false);
         setAutoFinishPending(true);
-        void notify({ text: () => ({ title: tr('Sesión terminada'), body: tr('Tu sesión de estudio ha terminado.') }), kind: 'sesion', route: '/temporizador' });
+        // El aviso lo da aquí la app solo si de verdad acaba de terminar. Si la
+        // sesión se agotó con Frame en segundo plano, quien avisó a su hora fue
+        // Android (ver session-alarm.ts) y repetirlo al volver sobraría.
+        const alreadyAnnounced = sessionAlarmIsArmedFor(endsAt) && Date.now() - endsAt > 2500;
+        disarmSessionAlarm();
+        if (!alreadyAnnounced) {
+          void notify({ text: () => ({ title: tr('Sesión terminada'), body: tr('Tu sesión de estudio ha terminado.') }), kind: 'sesion', route: '/temporizador' });
+        }
         // Con la vista flotante, Frame suele estar detrás de otras apps: al
         // terminar la sesión se pone delante para registrarla.
         if (isTauri() && miniStateRef.current.miniTimerView !== 'hidden') {
@@ -1264,12 +1345,17 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
     window.addEventListener(CLOCK_SYNC_EVENT, sync);
     if (isTauri() && timerMode === 'focus' && base > 0) {
       void invoke('schedule_wake', { ms: base * 1000 + 250 }).catch(() => {});
+      // Y, por si Frame no está delante cuando toque, el aviso queda
+      // encargado al propio Android.
+      armSessionAlarm(endsAt);
     }
     return () => {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', sync);
       window.removeEventListener(CLOCK_SYNC_EVENT, sync);
+      // Pausar, cambiar de modo o salir de la sesión anula el encargo.
+      if (!finished) disarmSessionAlarm();
     };
   }, [isTimerActive, timerMode]);
 
@@ -1294,8 +1380,9 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
   miniStateRef.current = { timerMode, isTimerActive, sessionStartTime, miniTimerView };
 
   // Abrir/cerrar la ventana nativa según el estado de la vista flotante.
+  // (En Android no hay vista flotante: la app ocupa la pantalla entera.)
   useEffect(() => {
-    if (!isTauri()) return;
+    if (!isTauri() || IS_ANDROID) return;
     if (miniTimerView === 'hidden') {
       void invoke('close_mini_timer').catch(() => {});
     } else {
@@ -1332,7 +1419,7 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
 
   // Órdenes desde la ventana flotante.
   useEffect(() => {
-    if (!isTauri()) return;
+    if (!isTauri() || IS_ANDROID) return;
     const unlisten = tauriListen<{ action: string; size?: MiniTimerView; text?: string }>('mini-timer-cmd', (event) => {
       const s = miniStateRef.current;
       switch (event.payload.action) {
@@ -2471,7 +2558,7 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
     songsRef.current = [...current, ...numbered].sort(compareSongs);
 
     for (const song of numbered) {
-      await saveSongMetadata(song);
+      await persistSong(song);
     }
 
     setSongs(prev => {
@@ -2568,7 +2655,7 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
       setCurrentSong(prev => (prev?.id === id ? { ...prev, isFavorite } : prev));
 
       try {
-        await saveSongMetadata(updatedSong);
+        await persistSong(updatedSong);
       } catch (e) {
         // Sin guardado no hay favorito: se devuelve el corazón a como estaba
         // en vez de dejar en pantalla algo que no sobrevivirá al reinicio.
@@ -2592,6 +2679,28 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
       setIsPlaying(true);
       setPlaybackHistory([]); // Clear history on manual play
   }, [songs, userProfile]);
+
+  const adoptPlayback = useCallback<CourseContextType['adoptPlayback']>((songId, playing, from) => {
+      const byId = new Map(songsRef.current.map(s => [s.id, s]));
+      const song = byId.get(songId);
+      if (!song) return false;
+      if (from) {
+          // La cola del motor empieza en la canción que suena y da la vuelta: con ese orden «siguiente» y
+          // «anterior» van a las mismas que antes. Sin lista (`null`), era la biblioteca entera.
+          const queue = (from.queue ?? []).flatMap(id => byId.get(id) ?? []);
+          setPlaybackQueue(queue.length > 1 ? queue : songsRef.current);
+          setPlayingContext(from.context);
+          setPlayingContextHref(from.href);
+          setIsShuffle(from.shuffle);
+          setRepeatMode(from.repeat);
+          setPlaybackHistory([]);
+      } else if (currentSong && currentSong.id !== songId) {
+          setPlaybackHistory(prev => [...prev, currentSong]);
+      }
+      setCurrentSong(song);
+      setIsPlaying(playing);
+      return true;
+  }, [currentSong]);
 
   const togglePlay = () => {
       if(currentSong) {
@@ -2780,6 +2889,8 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
     playingContext,
     playingContextHref,
     playbackHistory,
+    playbackQueue,
+    adoptPlayback,
     selectionMode,
     storedSelectionMode,
     setSelectionMode,

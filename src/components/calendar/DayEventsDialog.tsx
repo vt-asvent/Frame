@@ -22,6 +22,8 @@ import {
   PanelHeader,
   SectionLabel,
   Swatch,
+  TOUCH_ICON,
+  TOUCH_TEXT,
   eventInk,
   tintVar,
 } from './CalendarBits';
@@ -140,7 +142,7 @@ function DayView({
                         <Button
                           size="sm"
                           variant="fantasma"
-                          className="h-7 px-2.5 text-xs"
+                          className={cn('h-7 px-2.5 text-xs', TOUCH_TEXT)}
                           onClick={() => setConfirming(null)}
                           autoFocus
                         >
@@ -149,7 +151,7 @@ function DayView({
                         <Button
                           size="sm"
                           variant="destructive"
-                          className="h-7 px-2.5 text-xs"
+                          className={cn('h-7 px-2.5 text-xs', TOUCH_TEXT)}
                           onClick={() => {
                             onDelete(event);
                             setConfirming(null);
@@ -181,7 +183,7 @@ function DayView({
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 shrink-0 text-muted-foreground hover:bg-muted hover:text-foreground"
+                          className={cn('h-8 w-8 shrink-0 text-muted-foreground hover:bg-muted hover:text-foreground', TOUCH_ICON)}
                           aria-label={tr('Eliminar «{title}»', { title: event.title })}
                           title={tr('Eliminar')}
                           onClick={() => setConfirming(event.id)}
@@ -216,7 +218,7 @@ function DayView({
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-8 w-8 shrink-0 text-muted-foreground hover:text-primary"
+                    className={cn('h-8 w-8 shrink-0 text-muted-foreground hover:text-primary', TOUCH_ICON)}
                     aria-label={tr('Ver «{name}» en Tareas', { name: task.name })}
                     title={tr('Ver en Tareas')}
                     onClick={() => onNavigate(`/tareas?highlightTaskId=${task.id}`)}
@@ -227,7 +229,7 @@ function DayView({
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-8 w-8 shrink-0 text-muted-foreground hover:text-primary"
+                      className={cn('h-8 w-8 shrink-0 text-muted-foreground hover:text-primary', TOUCH_ICON)}
                       aria-label={tr('Ir a la asignatura de «{name}»', { name: task.name })}
                       title={tr('Ir a la asignatura')}
                       onClick={() => onNavigate(`/cursos/?id=${task.courseId}&highlightTaskId=${task.id}`)}

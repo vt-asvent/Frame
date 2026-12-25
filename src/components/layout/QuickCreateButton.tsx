@@ -144,7 +144,7 @@ export default function QuickCreateButton() {
       <Button
         size="icon"
         variant={open ? 'default' : 'fantasma'}
-        className="h-9 w-9 rounded-md border border-primary"
+        className="h-9 w-9 rounded-md border border-primary android:h-11 android:w-11"
         onClick={() => setOpen(true)}
         title={tr('Crear una tarea o una anotación')}
       >
@@ -175,7 +175,7 @@ export default function QuickCreateButton() {
                   title={tr('Volver a Crear')}
                   aria-label={tr('Volver a Crear')}
                   // `-left-4`: el icono queda a 16 px del borde, simétrico a la X.
-                  className="absolute -left-4 top-1/2 h-8 w-8 -translate-y-1/2 rounded-md text-muted-foreground hover:bg-primary/10 hover:text-primary"
+                  className="absolute -left-4 top-1/2 h-8 w-8 -translate-y-1/2 rounded-md text-muted-foreground hover:bg-primary/10 hover:text-primary android:-left-5 android:h-10 android:w-10"
                 >
                   <ArrowLeft className="h-4 w-4" />
                 </Button>

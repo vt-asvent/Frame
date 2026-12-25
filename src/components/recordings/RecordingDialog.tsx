@@ -1,3 +1,4 @@
+import { IS_ANDROID } from '@/lib/platform';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import { Mic, Pause, Play, Square, LoaderCircle, Clock, Settings, Trash2, EyeOff } from 'lucide-react';
@@ -31,6 +32,7 @@ import { clampLimit, loadRecordingLimit, sanitizeRecordingLimit } from '@/compon
 import { useCourse } from '@/context/CourseContext';
 import { deleteRecordingAudio, saveRecordingAudio } from '@/lib/music-db';
 import { QUICK_RECORDING_EVENT } from '@/lib/quick-recording';
+import { blobToBase64 } from '@/lib/file-save';
 import { draftWriter, takeRescue, type DraftWriter } from '@/lib/recording-draft';
 import { useToast } from '@/hooks/use-toast';
 import type { Recording, RecordingImportance, RecordingKind } from '@/types';
@@ -101,17 +103,20 @@ interface PartSummary {
 // cualquier reproductor) y, si no puede, Opus en WebM. Frame guarda el archivo
 // tal cual: no hace falta convertir nada.
 const pickMimeType = (): string => {
-  const candidates = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'];
+  // Android prefiere Opus: guarda el archivo tal cual, y la voz pesa un tercio.
+  const candidates = IS_ANDROID
+    ? ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
+    : ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'];
   for (const c of candidates) {
     if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(c)) return c;
   }
   return '';
 };
 
-// Voz, no música: con estas tasas, 4 h de audio (el techo) pesan unos 170 MB
-// en AAC y 115 MB en Opus. 96 kb/s es lo mínimo que acepta el codificador AAC
-// de Windows.
-const audioBitsFor = (mime: string): number => (mime.startsWith('audio/mp4') ? 96_000 : 64_000);
+// Voz, no música: con estas tasas, 4 h de audio (el techo) pesan unos 170 MB en AAC y 115 MB en Opus. 96 kb/s es lo mínimo
+// que acepta el codificador AAC de Windows. En Android, Opus a 32 kb/s ya es voz nítida (58 MB): el archivo viaja a Rust en
+// base64, porque su puente no admite bytes en crudo, y esa copia ocupa otro tanto en memoria al guardar.
+const audioBitsFor = (mime: string): number => (mime.startsWith('audio/mp4') ? 96_000 : IS_ANDROID ? 32_000 : 64_000);
 
 /** Las cabeceras HTTP solo llevan ASCII: el nombre viaja como cadena JSON con
  *  todo lo que no sea ASCII imprimible (de « » a «~») escapado como \uXXXX, y
@@ -178,7 +183,9 @@ function RecordingSettingsPopover({
           size="icon"
           aria-label={tr('Límite de grabación')}
           title={tr('Límite de grabación')}
-          className="absolute left-[13px] top-[13px] h-[22px] w-[22px] rounded-sm text-muted-foreground opacity-70 transition-opacity hover:bg-primary/10 hover:text-primary hover:opacity-100"
+          // Con el dedo, la zona que responde crece alrededor de la rueda sin
+          // moverla del espejo de la X.
+          className="absolute left-[13px] top-[13px] h-[22px] w-[22px] rounded-sm text-muted-foreground opacity-70 transition-opacity hover:bg-primary/10 hover:text-primary hover:opacity-100 [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:-inset-3"
         >
           <Settings className="h-4 w-4" />
         </Button>
@@ -622,7 +629,7 @@ export default function RecordingDialog({
       toast({
         variant: 'destructive',
         title: tr('Micrófono no disponible'),
-        description: tr('Frame no pudo acceder al micrófono de tu laptop. Revisa los permisos de Windows.'),
+        description: tr(IS_ANDROID ? 'Frame no pudo acceder al micrófono. Revísalo en Ajustes de Android → Aplicaciones → Frame → Permisos.' : 'Frame no pudo acceder al micrófono de tu laptop. Revisa los permisos de Windows.'),
       });
       onOpenChange(false);
     }
@@ -695,18 +702,16 @@ export default function RecordingDialog({
         // 2) Archivo permanente en disco (Documentos\Frame\Grabaciones).
         if (isTauri()) {
           try {
-            // Los bytes van en crudo, sin base64: con 4 h de audio, la cadena
-            // y sus copias para el IPC duplicaban la memoria.
-            const saved = await invoke<{ path: string; format: string }>(
-              'save_recording',
-              await segment.blob.arrayBuffer(),
-              {
-                headers: {
-                  'Frame-File-Name': asciiJson(finalName),
-                  'Frame-Ext': mimeRef.current.startsWith('audio/mp4') ? 'm4a' : 'webm',
-                },
-              }
-            );
+            // Los bytes van en crudo: con 4 h de audio, la cadena en base64 y sus copias para el IPC duplicaban la
+            // memoria. El puente de Android no los transporta, y allí no queda otra.
+            const saved = await (IS_ANDROID
+              ? invoke<{ path: string; format: string }>('save_recording', { fileName: finalName, dataBase64: await blobToBase64(segment.blob) })
+              : invoke<{ path: string; format: string }>('save_recording', await segment.blob.arrayBuffer(), {
+                  headers: {
+                    'Frame-File-Name': asciiJson(finalName),
+                    'Frame-Ext': mimeRef.current.startsWith('audio/mp4') ? 'm4a' : 'webm',
+                  },
+                }));
             recording.filePath = saved.path;
             recording.fileFormat = saved.format;
           } catch (e) {
@@ -766,7 +771,7 @@ export default function RecordingDialog({
       })
     );
     setConfirmDiscard(false);
-    toast({ title: tr('Grabación descartada'), description: tr('El audio se eliminó definitivamente de tu equipo.') });
+    toast({ title: tr('Grabación descartada'), description: tr(IS_ANDROID ? 'El audio se eliminó definitivamente del dispositivo.' : 'El audio se eliminó definitivamente de tu equipo.') });
     onOpenChange(false);
     resetAll();
   }, [onOpenChange, resetAll, toast]);
@@ -896,7 +901,7 @@ export default function RecordingDialog({
               <EchoWord word={tr('Grabar')} />
               <DialogHeader className="relative">
                 <DialogTitle className="text-center text-xl font-bold text-primary">{tr('Grabación')}</DialogTitle>
-                <DialogDescription className="text-center text-xs">{tr('Micrófono del equipo')}</DialogDescription>
+                <DialogDescription className="text-center text-xs">{tr(IS_ANDROID ? 'Micrófono del dispositivo' : 'Micrófono del equipo')}</DialogDescription>
               </DialogHeader>
               <HeaderRule />
             </div>
@@ -1141,7 +1146,7 @@ export default function RecordingDialog({
             <AlertDialogHeader>
               <AlertDialogTitle>{tr('¿Descartar esta grabación?')}</AlertDialogTitle>
               <AlertDialogDescription>
-                {tr('El audio de')}{' '}{formatDuration(totalDuration)}{' '}{tr('se eliminará definitivamente de tu equipo y no podrá recuperarse.')}
+                {tr('El audio de')}{' '}{formatDuration(totalDuration)}{' '}{tr(IS_ANDROID ? 'se eliminará definitivamente del dispositivo y no podrá recuperarse.' : 'se eliminará definitivamente de tu equipo y no podrá recuperarse.')}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

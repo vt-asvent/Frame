@@ -12,7 +12,7 @@ export default function KnowledgePage() {
   const { setCreateCourseOpen } = useCourse();
 
   return (
-    <div className="p-6 md:p-8 space-y-6">
+    <div className="p-6 md:p-8 space-y-6 phone:px-4">
       {/* Título y acción en la MISMA fila: el botón colgaba solo en una
           franja aparte y dejaba un renglón muerto entre ambos. */}
       <div className="flex flex-wrap items-center justify-between gap-3">

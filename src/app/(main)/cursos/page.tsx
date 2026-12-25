@@ -11,7 +11,7 @@ function CourseContent() {
 
   if (!courseId) {
     return (
-      <div className="space-y-6 p-6 md:p-8">
+      <div className="space-y-6 p-6 md:p-8 phone:px-4">
         <h1 className="text-3xl font-bold text-primary font-headline">{tr('Mis asignaturas')}</h1>
         <Card>
           <CardHeader>

@@ -1,3 +1,4 @@
+import { IS_ANDROID } from '@/lib/platform';
 import { useEffect, useRef, useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -150,7 +151,7 @@ export default function FocusTimePicker({
           <DialogHeader className="relative">
             <DialogTitle className="text-center text-lg font-bold text-primary">{tr('Duración de la sesión')}</DialogTitle>
             <DialogDescription className="text-center text-xs">
-              {tr('Ajusta horas y minutos. También puedes girar la rueda del ratón sobre cada número.')}
+              {tr(IS_ANDROID ? 'Ajusta horas y minutos con los botones de cada número, o elige una duración habitual.' : 'Ajusta horas y minutos. También puedes girar la rueda del ratón sobre cada número.')}
             </DialogDescription>
           </DialogHeader>
         </div>

@@ -310,14 +310,14 @@ export default function PlaylistDetailsClient({ id }: { id: string }) {
         : null;
 
   return (
-    <div className="space-y-6 px-6 pb-6 md:px-8 md:pb-8">
+    <div className="space-y-6 px-6 pb-6 md:px-8 md:pb-8 phone:px-4">
       {/* CABECERA a sangre, en cuartos (1.6.7, Diego). Mitad izquierda: nombre,
           buscador (con el contador dentro) y acciones, apilados. La imagen
           ocupa los 3/4 de la derecha y, hacia la izquierda, se vuelve del color
           del fondo; un velo ocupa los 3/4 de la izquierda: empieza con el color
           del fondo y se vuelve transparente hacia la derecha. Así la imagen
           nace sin borde. */}
-      <div className="relative -mx-6 overflow-hidden border-b border-border/60 md:-mx-8">
+      <div className="relative -mx-6 overflow-hidden border-b border-border/60 md:-mx-8 phone:-mx-4">
         {/* La imagen se funde con una MÁSCARA de transparencia, no con un
             degradado pintado: así se ve el fondo real de la app, en modo claro
             y oscuro. */}
@@ -357,7 +357,8 @@ export default function PlaylistDetailsClient({ id }: { id: string }) {
           <Camera className="h-5 w-5" />
         </Button>
 
-        <div className="relative z-[1] w-full space-y-4 px-6 py-7 md:w-1/2 md:px-8">
+        {/* En una tablet en vertical (768-1023 px) la mitad del ancho recorta el nombre y el buscador: dos tercios. */}
+        <div className="relative z-[1] w-full space-y-4 px-6 py-7 md:w-1/2 md:px-8 android:md:w-2/3 android:lg:w-1/2">
           {isEditing ? (
             <div className="flex items-center gap-2">
               <Input

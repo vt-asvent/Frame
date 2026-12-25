@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Bell, ClipboardList } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { cn, IS_PHONE } from '@/lib/utils';
 import {
   addDays,
   capitalize,
@@ -11,6 +11,7 @@ import {
   layoutWeek,
   longDayLabel,
   orderRange,
+  shiftMonth,
   toKey,
   viewWeek,
   type DayRange,
@@ -60,6 +61,12 @@ const LANE_GAP = 2;
 /** Alto mínimo de una semana: el número del día y un carril. */
 const MIN_ROW_H = HEAD_H + LANE_H + 6;
 
+/** Gestos del dedo: cuánto mantener pulsado para seleccionar, cuánto puede
+ *  temblar un toque sin dejar de serlo y cuánto deslizar para cambiar de mes. */
+const LONG_PRESS_MS = 450;
+const TOUCH_SLOP = 10;
+const SWIPE_MIN = 56;
+
 export interface GridSelection {
   anchor: string;
   focus: string;
@@ -71,6 +78,9 @@ interface DragState {
   moved: boolean;
   itemId: string | null;
   rects: DOMRect[];
+  /** Solo con el dedo: qué dedo manda, dónde empezó, el reloj de la
+   *  pulsación larga y si ya se está seleccionando. */
+  touch?: { id: number; x: number; y: number; timer: ReturnType<typeof setTimeout> | null; selecting: boolean };
 }
 
 export default function MonthGrid({
@@ -189,6 +199,23 @@ export default function MonthGrid({
     return weeks[w][col];
   };
 
+  // Con el dedo seleccionando, la cuadrícula no se desplaza: el arrastre es
+  // para ampliar la selección. Hace falta un oyente no pasivo (React registra
+  // los de toque como pasivos y no dejaría impedirlo).
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    const onTouchMove = (event: TouchEvent) => {
+      if (dragRef.current?.touch?.selecting && event.cancelable) event.preventDefault();
+    };
+    body.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => {
+      body.removeEventListener('touchmove', onTouchMove);
+      const timer = dragRef.current?.touch?.timer;
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
+
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     // La barra de desplazamiento (meses de seis filas en ventanas bajas) no es un día.
@@ -196,6 +223,32 @@ export default function MonthGrid({
     if (event.clientX >= body.getBoundingClientRect().left + body.clientWidth) return;
     const rects = weekRefs.current.slice(0, weeks.length).map((row) => row?.getBoundingClientRect() ?? new DOMRect());
     const day = dayAt(event.clientX, event.clientY, rects);
+    const itemEl = (event.target as HTMLElement).closest<HTMLElement>('[data-item-id]');
+
+    if (event.pointerType === 'touch') {
+      // Un segundo dedo no empieza nada (el primero sigue mandando).
+      if (dragRef.current) return;
+      const drag: DragState = {
+        start: day,
+        last: day,
+        moved: false,
+        itemId: itemEl?.dataset.itemId ?? null,
+        rects,
+        touch: { id: event.pointerId, x: event.clientX, y: event.clientY, timer: null, selecting: false },
+      };
+      // Pulsación larga sin moverse: empieza la selección en ese día.
+      if (onSelect) {
+        drag.touch!.timer = setTimeout(() => {
+          if (dragRef.current !== drag || drag.moved) return;
+          drag.touch!.timer = null;
+          drag.touch!.selecting = true;
+          onSelect({ anchor: day, focus: day }, 'live');
+        }, LONG_PRESS_MS);
+      }
+      dragRef.current = drag;
+      return;
+    }
+
     setFocusDay(day);
 
     if (event.shiftKey && onSelect) {
@@ -205,14 +258,27 @@ export default function MonthGrid({
       return;
     }
 
-    const itemEl = (event.target as HTMLElement).closest<HTMLElement>('[data-item-id]');
     dragRef.current = { start: day, last: day, moved: false, itemId: itemEl?.dataset.itemId ?? null, rects };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
 
   const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
-    if (!drag || !onSelect) return;
+    if (!drag) return;
+    const touch = drag.touch;
+    // Otro dedo sobre la cuadrícula no mueve el gesto del primero.
+    if (touch && event.pointerId !== touch.id) return;
+    if (touch && !touch.selecting) {
+      // Antes de la pulsación larga, moverse es desplazar o deslizar: ya no
+      // es un toque ni empezará una selección.
+      if (Math.hypot(event.clientX - touch.x, event.clientY - touch.y) > TOUCH_SLOP) {
+        drag.moved = true;
+        if (touch.timer) clearTimeout(touch.timer);
+        touch.timer = null;
+      }
+      return;
+    }
+    if (!onSelect) return;
     const day = dayAt(event.clientX, event.clientY, drag.rects);
     if (day === drag.last) return;
     drag.last = day;
@@ -220,10 +286,45 @@ export default function MonthGrid({
     onSelect({ anchor: drag.start, focus: day }, 'live');
   };
 
-  const handlePointerUp = () => {
+  /** Final de un gesto del dedo (ver la cabecera). */
+  const finishTouch = (drag: DragState, event: React.PointerEvent<HTMLDivElement>) => {
+    const touch = drag.touch!;
+    if (touch.timer) clearTimeout(touch.timer);
+    if (touch.selecting) {
+      anchorRef.current = drag.start;
+      setFocusDay(drag.last);
+      onSelect?.({ anchor: drag.start, focus: drag.last }, 'done');
+      return;
+    }
+    if (drag.moved) {
+      // Deslizar en horizontal cambia de mes; la selección se conserva, así
+      // se puede ampliar hasta un día del mes siguiente.
+      const dx = event.clientX - touch.x;
+      const dy = event.clientY - touch.y;
+      if (!IS_PHONE && Math.abs(dx) >= SWIPE_MIN && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        onMonthChange(shiftMonth(cursor, dx < 0 ? 1 : -1));
+      }
+      return;
+    }
+    setFocusDay(drag.start);
+    // Con una selección a la vista, tocar otro día la amplía hasta él.
+    if (selection && onSelect) {
+      onSelect({ anchor: selection.anchor, focus: drag.start }, 'done');
+      return;
+    }
+    if (drag.itemId && onOpenItem) onOpenItem(drag.itemId);
+    else onOpenDay(drag.start);
+  };
+
+  const handlePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
+    if (drag?.touch && event.pointerId !== drag.touch.id) return;
     dragRef.current = null;
     if (!drag) return;
+    if (drag.touch) {
+      finishTouch(drag, event);
+      return;
+    }
     anchorRef.current = drag.start;
     focusCell(drag.last);
     if (drag.moved && onSelect) {
@@ -240,9 +341,17 @@ export default function MonthGrid({
     else onOpenDay(drag.start);
   };
 
-  const handlePointerCancel = () => {
+  const handlePointerCancel = (event: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
+    if (drag?.touch && event.pointerId !== drag.touch.id) return;
     dragRef.current = null;
+    if (drag?.touch?.timer) clearTimeout(drag.touch.timer);
+    // Con el dedo, la cancelación llega cuando la cuadrícula empieza a
+    // desplazarse: solo se descarta una selección que se estaba haciendo.
+    if (drag?.touch) {
+      if (drag.touch.selecting) onClearSelection?.();
+      return;
+    }
     if (drag?.moved) onClearSelection?.();
   };
 
@@ -359,11 +468,15 @@ export default function MonthGrid({
       {/* Semanas: llenan el alto disponible y, si no cabe, desplazan. */}
       <div
         ref={bodyRef}
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto outline-none"
+        className={cn(
+          'flex min-h-0 flex-1 touch-pan-y flex-col overflow-y-auto outline-none [-webkit-touch-callout:none]',
+          IS_PHONE && 'touch-pan-x'
+        )}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerCancel}
+        onContextMenu={(event) => event.preventDefault()}
         onKeyDown={handleKeyDown}
       >
         {weeks.map((week, w) => {
@@ -414,7 +527,7 @@ export default function MonthGrid({
                     {/* Brillo al pasar el ratón (encima del color, debajo de las barras). */}
                     <span
                       aria-hidden
-                      className="pointer-events-none absolute inset-0 transition-colors duration-150 group-hover:bg-foreground/[0.04] motion-reduce:transition-none"
+                      className="pointer-events-none absolute inset-0 transition-colors duration-150 motion-reduce:transition-none [@media(hover:hover)]:group-hover:bg-foreground/[0.04]"
                     />
                     {selected && (
                       <span

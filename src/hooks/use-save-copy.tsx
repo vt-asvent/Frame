@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { ToastAction } from '@/components/ui/toast';
+import { IS_ANDROID } from '@/lib/platform';
 import { useToast } from '@/hooks/use-toast';
 import { blobToBase64, browserDownload, folderOf } from '@/lib/file-save';
 import { errorText, tr } from '@/lib/i18n';
@@ -38,7 +39,7 @@ export function useSaveCopy() {
           title: tr('Copia guardada'),
           description: tr('{savedName} · guardado en {folderOf}', { savedName, folderOf: folderOf(path) }),
           duration: 10000,
-          action: (
+          action: IS_ANDROID ? undefined : (
             <ToastAction altText={tr('Mostrar en su carpeta')} onClick={() => void invoke('reveal_recording', { path }).catch(() => undefined)}>
               {tr('Mostrar')}
             </ToastAction>

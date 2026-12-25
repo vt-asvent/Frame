@@ -5,6 +5,7 @@
 //
 // El NOMBRE del lugar detectado automáticamente lo resuelve
 // `@/lib/reverse-geocode` (Open-Meteo sólo hace geocoding directo).
+import { IS_ANDROID } from '@/lib/platform';
 import { cleanCountryCode, reverseGeocode, formatCoords, type GeoSource } from '@/lib/reverse-geocode';
 import { activeProfileId, weatherCacheKey, weatherImagesKey, weatherPlaceKey } from '@/lib/profile-scope';
 import { getLang, tr, type Lang } from '@/lib/i18n';
@@ -110,10 +111,15 @@ export function loadWeatherCache(): WeatherData | null {
 
 // ---------------- Ubicación automática ----------------
 
+/**
+ * En Android NO se usa el GPS del motor web: el WebView pide a la vez ubicación aproximada y exacta; como la exacta nunca se
+ * concede, lo vuelve a pedir cada vez que la app recupera el foco, en bucle (204 solicitudes en 13 s en un Galaxy Tab), hasta
+ * congelar y cerrar Frame. Para el clima basta la ubicación por conexión (IP) o la ciudad elegida a mano.
+ */
 /** Coordenadas GPS de alta precisión del dispositivo (o null si no hay permiso/señal). */
 function getGpsCoords(): Promise<{ latitude: number; longitude: number; accuracy?: number } | null> {
   return new Promise((resolve) => {
-    if (!('geolocation' in navigator)) return resolve(null);
+    if (IS_ANDROID || !('geolocation' in navigator)) return resolve(null);
     navigator.geolocation.getCurrentPosition(
       (pos) =>
         resolve({

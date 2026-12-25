@@ -56,7 +56,7 @@ export default function UpdateBadge({ collapsed = false }: { collapsed?: boolean
           ? tr('Descargando Frame {version}: {percent}%', { version, percent })
           : working
             ? tr('Actualizando…')
-            : phase === 'ready'
+            : phase === 'ready' || phase === 'permission'
               ? tr('Frame {version} lista para instalar', { version })
               : tr('Frame {version} disponible', { version })
       }

@@ -1,3 +1,4 @@
+import { IS_ANDROID } from '@/lib/platform';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Play, Trash2, Video } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -236,7 +237,7 @@ export default function StudyVideosPanel({
         <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
           <Video className="h-7 w-7 text-muted-foreground/60" />
           <p className="px-4 text-xs text-muted-foreground">
-            {tr('Guarda aquí los vídeos que usas para estudiar. Pulsa «Añadir vídeo» y busca en YouTube sin salir de esta pantalla.')}
+            {tr(IS_ANDROID ? 'Guarda aquí los vídeos que usas para estudiar. Pulsa «Añadir» y búscalo por su nombre, o pega su enlace desde YouTube.' : 'Guarda aquí los vídeos que usas para estudiar. Pulsa «Añadir vídeo» y busca en YouTube sin salir de esta pantalla.')}
           </p>
         </div>
       ) : (
@@ -257,9 +258,18 @@ export default function StudyVideosPanel({
                   >
                     <span className="relative block">
                       <Thumbnail id={video.id} className="aspect-video w-full" />
-                      <span className="absolute inset-0 flex items-center justify-center rounded-md bg-black/40 opacity-0 transition-opacity group-hover:opacity-100">
-                        <Play className="h-5 w-5 fill-white text-white" />
-                      </span>
+                      {/* Al pasar el ratón por la miniatura. Con el dedo no hay nada que revelar: la marca está siempre. */}
+                      {IS_ANDROID ? (
+                        <span className="absolute inset-0 flex items-center justify-center">
+                          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black/55 backdrop-blur-sm">
+                            <Play className="h-4 w-4 fill-white text-white" />
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="absolute inset-0 flex items-center justify-center rounded-md bg-black/40 opacity-0 transition-opacity group-hover:opacity-100">
+                          <Play className="h-5 w-5 fill-white text-white" />
+                        </span>
+                      )}
 
                       {video.duration > 0 && (
                         <span className="absolute bottom-1 right-1 rounded bg-black/75 px-1 text-[9px] font-semibold tabular-nums text-white">
@@ -278,18 +288,20 @@ export default function StudyVideosPanel({
                     </span>
                   </button>
 
-                  {/* Acciones: aparecen sobre la miniatura al pasar el ratón. */}
-                  <div className="absolute right-1 top-1 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="h-6 w-6 rounded bg-black/70 text-white hover:bg-destructive hover:text-white"
-                      onClick={() => remove(video)}
-                      title={tr('Quitar de la lista')}
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </Button>
-                  </div>
+                  {/* Quitar: aparece sobre la miniatura al pasar el ratón; con el dedo, siempre a la vista. */}
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className={
+                      IS_ANDROID
+                        ? 'absolute right-1 top-1 h-8 w-8 rounded bg-black/70 text-white active:bg-destructive [&_svg]:size-4'
+                        : 'absolute right-1 top-1 h-6 w-6 rounded bg-black/70 text-white opacity-0 transition-opacity hover:bg-destructive hover:text-white group-hover:opacity-100 [&_svg]:size-3'
+                    }
+                    onClick={() => remove(video)}
+                    title={tr('Quitar de la lista')}
+                  >
+                    <Trash2 />
+                  </Button>
                 </li>
               );
             })}

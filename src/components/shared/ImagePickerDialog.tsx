@@ -1,3 +1,4 @@
+import { IS_ANDROID } from '@/lib/platform';
 import { useRef, useState } from 'react';
 import { LoaderCircle, Upload } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -162,6 +163,11 @@ export default function ImagePickerDialog({
                   src={pic.src}
                   alt={pic.label}
                   loading="lazy"
+                  // `decoding="async"`: la tablet descomprime la imagen sin
+                  // bloquear el hilo que dibuja la interfaz, y `sizes` le
+                  // dice que basta con una miniatura.
+                  decoding="async"
+                  sizes="220px"
                   className="aspect-video w-full object-cover transition-transform group-hover:scale-105"
                 />
                 <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/70 to-transparent px-2 pb-1 pt-4 text-[10px] font-semibold text-white">
@@ -182,7 +188,7 @@ export default function ImagePickerDialog({
         {/* Segunda opción: subir material propio */}
         <div className="flex items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground">
-            {tr('¿Prefieres tu propia imagen? Súbela desde tu equipo.')}
+            {tr(IS_ANDROID ? '¿Prefieres tu propia imagen? Súbela desde tu dispositivo.' : '¿Prefieres tu propia imagen? Súbela desde tu equipo.')}
           </p>
           <Button variant="outline" size="sm" className="text-xs" onClick={() => fileRef.current?.click()}>
             <Upload className="mr-2 h-4 w-4" />

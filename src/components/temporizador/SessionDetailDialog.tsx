@@ -164,7 +164,7 @@ export function SessionDetailView({
             type="button"
             variant="ghost"
             size="icon"
-            className="absolute left-2.5 top-2.5 h-7 w-7 text-foreground hover:text-primary"
+            className="absolute left-2.5 top-2.5 h-7 w-7 text-foreground hover:text-primary android:left-2 android:top-2 android:h-9 android:w-9"
             onClick={onBack}
             // La tarjeta pulsada desaparece al cambiar de vista: el foco
             // pasa aquí en lugar de perderse.

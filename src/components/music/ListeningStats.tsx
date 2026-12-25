@@ -1,3 +1,4 @@
+import { IS_ANDROID } from '@/lib/platform';
 import { useMemo, useState } from 'react';
 import { addMonths, addWeeks, addYears, format } from 'date-fns';
 import { BarChart3, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -216,7 +217,7 @@ export function ListeningStatsDialog({ open, onOpenChange }: { open: boolean; on
 
         {summary && summary.seconds === 0 ? (
           <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-            {tr('Sin escucha en este periodo. Frame la registra desde la versión 1.8.0, mientras suena una canción.')}
+            {tr(IS_ANDROID ? 'Sin escucha en este periodo. Frame la registra desde la versión 1.2.0, mientras suena una canción.' : 'Sin escucha en este periodo. Frame la registra desde la versión 1.8.0, mientras suena una canción.')}
           </p>
         ) : (
           <div className="grid gap-3 md:grid-cols-3">

@@ -1,6 +1,7 @@
 import { BellPlus, CalendarPlus, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { NoColorSwatch, Swatch } from './CalendarBits';
+import { cn } from '@/lib/utils';
+import { NoColorSwatch, Swatch, TOUCH_ICON, TOUCH_TEXT } from './CalendarBits';
 import { PAINT_COLORS, daysBetween, rangeLabel, type DayRange } from './calendar-model';
 import { tr } from '@/lib/i18n';
 
@@ -50,11 +51,11 @@ export default function SelectionBar({
 
       <Divider />
 
-      <Button variant="fantasma" size="sm" className="h-8 px-2.5 text-xs" onClick={onEvent}>
+      <Button variant="fantasma" size="sm" className={cn('h-8 px-2.5 text-xs', TOUCH_TEXT)} onClick={onEvent}>
         <CalendarPlus />
         {tr('Evento')}
       </Button>
-      <Button variant="fantasma" size="sm" className="h-8 px-2.5 text-xs" onClick={onReminder}>
+      <Button variant="fantasma" size="sm" className={cn('h-8 px-2.5 text-xs', TOUCH_TEXT)} onClick={onReminder}>
         <BellPlus />
         {tr('Recordatorio')}
       </Button>
@@ -80,7 +81,7 @@ export default function SelectionBar({
       <Button
         variant="ghost"
         size="icon"
-        className="h-8 w-8 text-muted-foreground hover:bg-muted hover:text-foreground"
+        className={cn('h-8 w-8 text-muted-foreground hover:bg-muted hover:text-foreground', TOUCH_ICON)}
         onClick={onClear}
         aria-label={tr('Vaciar estos días')}
         title={tr('Vaciar estos días (Supr)')}
@@ -90,7 +91,7 @@ export default function SelectionBar({
       <Button
         variant="ghost"
         size="icon"
-        className="h-8 w-8 text-muted-foreground"
+        className={cn('h-8 w-8 text-muted-foreground', TOUCH_ICON)}
         onClick={onDismiss}
         aria-label={tr('Soltar la selección')}
         title={tr('Soltar la selección (Esc)')}

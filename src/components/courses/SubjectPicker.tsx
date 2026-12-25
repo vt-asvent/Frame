@@ -208,7 +208,7 @@ export default function SubjectPicker({
             <Button
               size="icon"
               variant="ghost"
-              className="h-6 w-6 text-muted-foreground hover:text-primary"
+              className="h-6 w-6 text-muted-foreground hover:text-primary android:-ml-1.5 android:h-9 android:w-9"
               onClick={() => setOpenSpace(null)}
               title={tr('Volver a las colecciones')}
             >
@@ -396,7 +396,7 @@ export function SubjectMultiPicker({
             <Button
               size="icon"
               variant="ghost"
-              className="h-6 w-6 text-muted-foreground hover:text-primary"
+              className="h-6 w-6 text-muted-foreground hover:text-primary android:-ml-1.5 android:h-9 android:w-9"
               onClick={() => setOpenSpace(null)}
               title={tr('Volver a las colecciones')}
             >

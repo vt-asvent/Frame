@@ -384,6 +384,25 @@ export const listening = {
     }
   },
 
+  /**
+   * Lo que sonó sin que el reproductor avisara (Android con Frame cerrada u oculta: lo apunta el motor de
+   * música y llega al volver). Se acredita de una vez; si es la canción que sigue sonando, es la misma escucha.
+   */
+  heard(sample: Omit<PlaybackSample, 'time' | 'rate'>, seconds: number, done: boolean): void {
+    const owner = sample.owner;
+    if (!owner || !(seconds > 0)) return;
+    if (!current || current.songId !== sample.song.id || current.owner !== owner) current = startListen({ ...sample, owner, time: 0 });
+    const listen = current;
+    listen.listened += seconds;
+    const plays = !listen.counted && listen.listened >= playThreshold(sample.duration) ? 1 : 0;
+    if (plays) listen.counted = true;
+    credit(listen, seconds, plays);
+    // Terminó: la próxima es otra escucha. Si sigue sonando, el reproductor continúa desde donde vaya.
+    if (done) current = null;
+    else listen.lastWall = null;
+    void flushListening();
+  },
+
   /** Pausa (o el audio se detuvo): lo que pase hasta reanudar no cuenta. */
   pause(): void {
     if (current) current.lastWall = null;

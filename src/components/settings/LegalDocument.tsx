@@ -240,5 +240,5 @@ export default function LegalDocument({ markdown }: { markdown: string }) {
 
   flushAll();
 
-  return <div className="pb-6">{out}</div>;
+  return <div className="selectable pb-6">{out}</div>;
 }

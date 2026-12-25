@@ -2,7 +2,7 @@ import { probeAudio } from '@/lib/audio-probe';
 import { readAudioTags } from '@/lib/audio-tags';
 import { shrinkCover } from '@/lib/cover-shrink';
 import { betterLyrics, importLyrics, lyricsFromLines, lyricsFromText, storedLyrics } from '@/lib/lyrics';
-import { getSongFileFromDB } from '@/lib/music-db';
+import { getSongAudio } from '@/lib/music-store';
 import { UNKNOWN_ARTIST } from '@/lib/enum-labels';
 import { foldName, isJunkTag, resolveSongName } from '@/lib/song-names';
 import type { Song } from '@/types';
@@ -19,7 +19,7 @@ import type { Song } from '@/types';
 // ============================================================
 
 export async function reviewStoredSong(song: Song, knownArtists: ReadonlySet<string>): Promise<Partial<Song>> {
-  const file = await getSongFileFromDB(song.id).catch(() => undefined);
+  const file = await getSongAudio(song.id).catch(() => undefined);
   // Sin archivo no hay nada que medir: 0 = «no se pudo», para no volver a intentarlo.
   if (!file) return { duration: 0 };
 

@@ -1,6 +1,7 @@
 import { deleteAttachment } from '@/lib/file-handles';
 import { forgetLyrics } from '@/lib/lyrics';
-import { deleteImage, deleteSongFileFromDB, deleteSongMetadata } from '@/lib/music-db';
+import { deleteImage } from '@/lib/music-db';
+import { removeSongEverywhere } from '@/lib/music-store';
 
 // ============================================================
 // Lo que un borrado no puede devolver: archivos, imágenes y audios.
@@ -53,10 +54,8 @@ export async function runPurge(uid: string, what: Leftovers = read(uid)): Promis
   const remove: Record<Kind, (id: string) => Promise<unknown>> = {
     files: deleteAttachment,
     images: (key) => deleteImage(key),
-    // La ficha antes que el audio: si se corta en medio sobra un audio, no una canción muda.
     songs: async (id) => {
-      await deleteSongMetadata(id); // Android: `await removeSongEverywhere(id)` en lugar de estas dos
-      await deleteSongFileFromDB(id);
+      await removeSongEverywhere(id);
       await forgetLyrics(id);
     },
   };

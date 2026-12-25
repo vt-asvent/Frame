@@ -57,7 +57,7 @@ export default function AuthShell({ title, description, children, inDialog = fal
   if (inDialog) return card;
 
   return (
-    <div className="relative flex min-h-screen w-full items-center justify-center overflow-x-hidden overflow-y-auto bg-background px-4 py-8">
+    <div className="relative flex min-h-screen w-full items-center justify-center overflow-x-hidden overflow-y-auto bg-background px-4 py-8 android:min-h-full">
       {card}
     </div>
   );

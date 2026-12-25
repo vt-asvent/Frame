@@ -1,3 +1,4 @@
+import { IS_ANDROID } from '@/lib/platform';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { renderDocHtml, renderDocMarkdown, renderDocxBlobPacked, type DocModel } from '@/lib/report-doc';
 import { tr } from '@/lib/i18n';
@@ -76,6 +77,10 @@ export async function exportReport(
   format: ReportFormat
 ): Promise<ExportResult> {
   if (format === 'pdf') {
+    if (IS_ANDROID && isTauri()) {
+      await invoke('print_report_html', { html: renderDocHtml(doc), jobName: fileBase });
+      return { fileName: `${fileBase}.pdf`, path: null, viaPrintDialog: true };
+    }
     const ok = printDoc(doc);
     if (!ok) throw new Error(tr('No se pudo preparar el documento para imprimir.'));
     return { fileName: `${fileBase}.pdf`, path: null, viaPrintDialog: true };

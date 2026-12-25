@@ -1,3 +1,4 @@
+import { IS_ANDROID } from '@/lib/platform';
 import { isTauri } from '@tauri-apps/api/core';
 import { Card } from '@/components/ui/card';
 import { YoutubeLogo } from '@/components/integrations/YoutubeIcon';
@@ -24,7 +25,7 @@ export default function YoutubePage() {
         <Card className="mx-4 my-auto flex items-center gap-3 p-4 md:mx-8">
           <YoutubeLogo className="h-6 w-8 shrink-0" />
           <p className="text-xs text-muted-foreground">
-            {tr('El recuadro de YouTube integrado está disponible en la app de escritorio Frame.')}
+            {tr(IS_ANDROID ? 'YouTube se abre en el navegador de la tablet desde el botón de arriba.' : 'El recuadro de YouTube integrado está disponible en la app de escritorio Frame.')}
           </p>
         </Card>
       )}

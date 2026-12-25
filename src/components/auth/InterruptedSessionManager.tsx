@@ -180,7 +180,7 @@ export default function InterruptedSessionManager({ session, onDone }: Interrupt
               onClick={() => setView('initial')}
               title={tr('Atrás')}
               aria-label={tr('Atrás: volver a las opciones')}
-              className="absolute left-4 top-4 z-10 h-7 w-7 text-muted-foreground hover:bg-primary/10 hover:text-primary"
+              className="absolute left-4 top-4 z-10 h-7 w-7 text-muted-foreground hover:bg-primary/10 hover:text-primary android:left-3 android:top-3 android:h-9 android:w-9"
             >
               <ArrowLeft className="h-4 w-4" />
             </Button>

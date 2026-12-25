@@ -125,7 +125,8 @@ export async function wipeLocalAccountData(uid?: string): Promise<void> {
   closeMusicDB();
   closeListeningDb();
 
-  await wipeStores();
+  // Y la música que Frame guarda en su carpeta propia de Android (1.0.10). Cerrar sesión NO la toca; eliminar la cuenta sí.
+  await Promise.all([wipeStores(), wipeNativeMusic()]);
 
   try {
     window.localStorage.clear();

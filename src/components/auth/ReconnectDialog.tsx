@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
 import { RECONNECT_EVENT } from '@/lib/connection-status';
-import { googleSignIn, isGoogleConfigured } from '@/lib/google/auth';
+import { cancelGoogleAuth, googleSignIn, isGoogleConfigured, reopenGoogleAuth, type GoogleAuthStage } from '@/lib/google/auth';
 import { describeAuthError, signInMethodsOf, signInWithEmail, signInWithGoogleIdToken, signOut } from '@/lib/supabase/auth';
 import { sessionRestored } from '@/lib/supabase/session-guard';
 import { SYNC_NOW_EVENT } from '@/lib/sync-status';
@@ -28,10 +28,20 @@ import type { UserProfile } from '@/types';
 // Frame en medio de esta.
 // ============================================================
 
+/** Lo que pasa mientras Google está en el navegador (los mismos textos que en el acceso). */
+const STAGE_TEXT: Record<GoogleAuthStage, string> = {
+  get browser() { return tr('Elige tu cuenta en el navegador. Al terminar, vuelve a Frame: el acceso se completa solo.'); },
+  get returning() { return tr('Google ya respondió. Terminando de entrar…'); },
+  get exchanging() { return tr('Conectando tu cuenta de Google…'); },
+  get retrying() { return tr('La conexión falló; reintentando'); },
+  get finishing() { return tr('Entrando en tu cuenta de Frame…'); },
+};
+
 export default function ReconnectDialog({ userProfile }: { userProfile: UserProfile }) {
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<'google' | 'password' | null>(null);
+  const [stage, setStage] = useState<GoogleAuthStage | null>(null);
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const email = (userProfile.email ?? '').trim();
@@ -41,6 +51,7 @@ export default function ReconnectDialog({ userProfile }: { userProfile: UserProf
       setError(null);
       setPassword('');
       setBusy(null);
+      setStage(null);
       setOpen(true);
     };
     window.addEventListener(RECONNECT_EVENT, show);
@@ -67,12 +78,13 @@ export default function ReconnectDialog({ userProfile }: { userProfile: UserProf
     setBusy('google');
     setError(null);
     try {
-      const identity = await googleSignIn(email ? { loginHint: email } : {});
+      const identity = await googleSignIn((next) => setStage(next), email ? { loginHint: email } : {});
       if (email && identity.email.trim().toLowerCase() !== email.toLowerCase()) {
         setError(tr('Esa es otra cuenta de Google. Entra con {email}.', { email }));
         return;
       }
       if (!identity.idToken) throw new Error('id token');
+      setStage('finishing');
       const { user, error: failed } = await signInWithGoogleIdToken(identity.idToken);
       if (failed) throw new Error(failed);
       finish(user?.id);
@@ -81,6 +93,7 @@ export default function ReconnectDialog({ userProfile }: { userProfile: UserProf
       // Cerrar la ventana de Google es una decisión, no un error.
       if (!/cancelado|cancell?ed/i.test(message)) setError(describeAuthError(message));
     } finally {
+      setStage(null);
       setBusy(null);
     }
   };
@@ -118,10 +131,27 @@ export default function ReconnectDialog({ userProfile }: { userProfile: UserProf
         </DialogHeader>
         <div className="space-y-3">
           {canGoogle && (
-            <Button variant="outline" className="w-full gap-2 bg-background" onClick={() => void withGoogle()} disabled={!!busy}>
+            <Button variant="outline" className="w-full gap-2 bg-background android:h-11" onClick={() => void withGoogle()} disabled={!!busy}>
               {busy === 'google' ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <GoogleGlyph className="h-[18px] w-[18px]" />}
               {tr('Continuar con Google')}
             </Button>
+          )}
+          {stage && (
+            <div role="status" aria-live="polite" className="space-y-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2.5 text-center">
+              <p className="text-xs leading-relaxed text-muted-foreground">{STAGE_TEXT[stage]}</p>
+              {stage !== 'finishing' && (
+                <div className="flex items-center justify-center gap-2">
+                  {stage === 'browser' && (
+                    <Button type="button" size="sm" variant="outline" className="h-9" onClick={reopenGoogleAuth}>
+                      {tr('Volver a abrir Google')}
+                    </Button>
+                  )}
+                  <Button type="button" size="sm" variant="ghost" className="h-9" onClick={cancelGoogleAuth}>
+                    {tr('Cancelar')}
+                  </Button>
+                </div>
+              )}
+            </div>
           )}
           {canPassword && (
             <form onSubmit={withPassword} className="flex gap-2">
@@ -130,17 +160,18 @@ export default function ReconnectDialog({ userProfile }: { userProfile: UserProf
                 autoComplete="current-password"
                 placeholder={tr('Contraseña')}
                 aria-label={tr('Contraseña')}
+                className="h-11"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 disabled={!!busy}
               />
-              <Button type="submit" className="shrink-0" disabled={!!busy || !password}>
+              <Button type="submit" className="shrink-0 android:h-11" disabled={!!busy || !password}>
                 {busy === 'password' ? <LoaderCircle className="h-4 w-4 animate-spin" /> : tr('Conectar')}
               </Button>
             </form>
           )}
           {!canGoogle && !canPassword && (
-            <Button variant="outline" className="w-full" onClick={() => void toAccessScreen()}>
+            <Button variant="outline" className="w-full android:h-11" onClick={() => void toAccessScreen()}>
               {tr('Iniciar sesión')}
             </Button>
           )}

@@ -1,3 +1,4 @@
+import { IS_ANDROID } from '@/lib/platform';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Sun,
@@ -300,7 +301,7 @@ export default function WeatherCard() {
     <>
       <Card className="relative overflow-hidden">
         {place && placeImage && (
-          <div className="pointer-events-none absolute inset-y-0 right-0 w-36 sm:w-48 md:w-56">
+          <div className="pointer-events-none absolute inset-y-0 right-0 w-36 sm:w-48 md:w-56 android:hidden android:sm:block">
             <img src={placeImage} alt="" className="h-full w-full object-cover" draggable={false} />
             <div className="absolute inset-0 bg-gradient-to-r from-card via-card/70 to-transparent" />
           </div>
@@ -384,7 +385,7 @@ export default function WeatherCard() {
                         )}
                         <p className="text-muted-foreground">{placeSourceLabel(place)}</p>
                         <p className="pt-1 text-muted-foreground opacity-80">
-                          {tr('Clic para cambiar la ubicación')}
+                          {tr(IS_ANDROID ? 'Toca para cambiar la ubicación' : 'Clic para cambiar la ubicación')}
                         </p>
                       </TooltipContent>
                     </Tooltip>

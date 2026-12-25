@@ -5,6 +5,7 @@ import { removeCloudImages } from '@/lib/image-sync';
 import { nubeCall } from '@/lib/nube';
 import { markDeviceUnlinked } from '@/lib/devices';
 import { getLang, tr } from '@/lib/i18n';
+import { isGoogleAuthMessage } from '@/lib/google/auth';
 
 const siteUrl =
   import.meta.env.VITE_SITE_URL ||
@@ -19,6 +20,9 @@ export function describeAuthError(message: string | null | undefined): string {
   const raw = (message ?? '').trim();
   const m = raw.toLowerCase();
   if (!raw) return tr('Algo salió mal. Inténtalo de nuevo.');
+  // Los mensajes del acceso con Google ya vienen redactados para el usuario
+  // (y traducidos), con su detalle técnico al final: se muestran tal cual.
+  if (isGoogleAuthMessage(raw)) return raw;
   if (m.includes('email rate limit') || m.includes('over_email_send_rate_limit'))
     return tr('Ahora mismo no se pueden enviar más correos de confirmación. Espera una hora o entra con Google, que no necesita correo.');
   if (m.includes('rate limit') || m.includes('too many requests'))
@@ -178,7 +182,10 @@ export async function signInWithGoogleIdToken(idToken: string): Promise<AuthResu
     if (delay && Date.now() - startedAt + delay > 30_000) break;
     if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
     try {
-      const { data, error } = await supabase.auth.signInWithIdToken({ provider: 'google', token: idToken });
+      const { data, error } = await supabase.auth.signInWithIdToken({
+        provider: 'google',
+        token: idToken,
+      });
       if (!error) {
         announceSession(data.session);
         return { user: data.user, session: data.session, error: null };

@@ -1,3 +1,4 @@
+import { IS_ANDROID } from '@/lib/platform';
 import { useEffect, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import {
@@ -308,7 +309,7 @@ export function AttachFileDialog({
           <DialogHeader>
             <DialogTitle className="text-center text-xl font-bold text-primary">{tr('Adjuntar archivo')}</DialogTitle>
             <DialogDescription className="sr-only">
-              {tr('Pulsa la zona para elegir archivos o arrástralos y suéltalos sobre ella.')}
+              {tr(IS_ANDROID ? 'Toca la zona para elegir uno o varios archivos.' : 'Pulsa la zona para elegir archivos o arrástralos y suéltalos sobre ella.')}
             </DialogDescription>
           </DialogHeader>
         </EchoHeader>
@@ -349,9 +350,9 @@ export function AttachFileDialog({
         >
           {busy ? <LoaderCircle className="h-7 w-7 animate-spin text-primary" /> : <Upload className="h-7 w-7" />}
           <span className="text-sm font-semibold text-foreground">
-            {dragging ? tr('Suelta los archivos aquí') : tr('Haz clic para elegir archivos')}
+            {dragging ? tr('Suelta los archivos aquí') : tr(IS_ANDROID ? 'Toca para elegir archivos' : 'Haz clic para elegir archivos')}
           </span>
-          <span className="text-xs">{tr('o arrástralos y suéltalos aquí')}</span>
+          <span className="text-xs">{tr(IS_ANDROID ? 'Puedes elegir varios a la vez' : 'o arrástralos y suéltalos aquí')}</span>
         </button>
       </DialogContent>
     </Dialog>

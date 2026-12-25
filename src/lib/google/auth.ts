@@ -286,7 +286,15 @@ export async function revokeGoogleToken(token: string): Promise<void> {
   }).catch(() => undefined);
 }
 
-export async function googleSignIn(options: { loginHint?: string } = {}): Promise<GoogleIdentity & { idToken?: string }> {
+/** En qué va un acceso con Google abierto en el navegador. Es de Android: aquí Google se abre en una ventana de Frame,
+ *  que ya dice en qué va y se cierra con su X. */
+export type GoogleAuthStage = 'browser' | 'returning' | 'exchanging' | 'retrying' | 'finishing';
+export type GoogleAuthProgress = (stage: GoogleAuthStage, detail?: { attempt?: number }) => void;
+export const cancelGoogleAuth = (): void => undefined;
+export const reopenGoogleAuth = (): void => undefined;
+export const isGoogleAuthMessage = (_message: string): boolean => false;
+
+export async function googleSignIn(_onProgress?: GoogleAuthProgress, options: { loginHint?: string } = {}): Promise<GoogleIdentity & { idToken?: string }> {
   // `loginHint`: al volver a conectar una cuenta (ReconnectDialog), Google la trae ya escrita.
   const tokens = await authorize({ scopes: IDENTITY_SCOPES, prompt: 'select_account', loginHint: options.loginHint });
   const identity = await fetchIdentity(tokens.accessToken);

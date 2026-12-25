@@ -67,7 +67,7 @@ class Boundary extends React.Component<Props, State> {
       <div
         className={
           isRoot
-            ? 'flex h-screen items-center justify-center bg-background p-6 text-foreground'
+            ? 'flex h-screen items-center justify-center bg-background p-6 text-foreground android:h-full'
             : 'flex h-full items-center justify-center p-6'
         }
       >

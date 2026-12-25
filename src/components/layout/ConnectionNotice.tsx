@@ -68,7 +68,7 @@ export default function ConnectionNotice({ uid }: { uid: string }) {
       role="status"
       aria-live="polite"
       className={cn(
-        'pointer-events-none fixed bottom-4 left-4 z-[70]',
+        'pointer-events-none fixed bottom-4 left-4 z-[70] android:bottom-[calc(var(--safe-bottom,0px)_+_1rem)]',
         phase === 'flying' && 'opacity-0 transition-[transform,opacity] duration-700 ease-in'
       )}
       style={

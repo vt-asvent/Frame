@@ -54,6 +54,9 @@ import { tr } from '@/lib/i18n';
 
 export type EventPreset = 'evento' | 'recordatorio';
 
+/** Sin ratón (tablet o teléfono). */
+const COARSE = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const MINUTES = Array.from({ length: 12 }, (_, i) => i * 5);
 const two = (n: number) => String(n).padStart(2, '0');
@@ -104,7 +107,7 @@ function DateField({
             <Button
               type="button"
               variant="outline"
-              className={cn('h-9 w-full justify-start px-3 text-xs font-medium', empty && 'text-muted-foreground')}
+              className={cn('h-9 w-full justify-start px-3 text-xs font-medium [@media(pointer:coarse)]:h-10', empty && 'text-muted-foreground')}
             >
               <CalendarIcon className="h-3.5 w-3.5 text-primary" />
               {empty ?? `${shortDayLabel(value)} ${fromKey(value).getFullYear()}`}
@@ -125,7 +128,7 @@ function DateField({
             type="button"
             size="icon"
             variant="ghost"
-            className="h-9 w-9 shrink-0 text-muted-foreground"
+            className="h-9 w-9 shrink-0 text-muted-foreground [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
             onClick={onClear}
             aria-label={tr('Dejar un solo día')}
             title={tr('Dejar un solo día')}
@@ -143,7 +146,7 @@ function TimeField({ hour, minute, onChange }: { hour: number; minute: number; o
     <FieldRow label={tr('Hora')}>
       <Popover>
         <PopoverTrigger asChild>
-          <Button type="button" variant="outline" className="h-9 w-full justify-start px-3 text-xs font-semibold tabular-nums">
+          <Button type="button" variant="outline" className="h-9 w-full justify-start px-3 text-xs font-semibold tabular-nums [@media(pointer:coarse)]:h-10">
             <Clock className="h-3.5 w-3.5 text-primary" />
             {two(hour)}:{two(minute)}
           </Button>
@@ -172,7 +175,7 @@ function ReminderField({ value, onChange }: { value: ReminderConfig; onChange: (
             size="icon"
             title={describeReminder(value)}
             aria-label={describeReminder(value)}
-            className={cn('h-9 w-10 shrink-0 transition-colors', value.enabled && 'border-primary bg-primary/20 text-primary')}
+            className={cn('h-9 w-10 shrink-0 transition-colors [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-11', value.enabled && 'border-primary bg-primary/20 text-primary')}
           >
             <Bell className="h-4 w-4" />
           </Button>
@@ -475,7 +478,9 @@ export default function LocalEventForm({
             onChange={(e) => setTitle(e.target.value)}
             placeholder={isReminder ? tr('¿Qué te recuerdo?') : tr('Título (si lo dejas vacío: {kindName})', { kindName })}
             className="h-11 text-base font-semibold"
-            autoFocus
+            // Con el dedo no se enfoca solo: el teclado del sistema taparía
+            // media pantalla (la hora y el aviso) nada más abrir.
+            autoFocus={!COARSE}
             autoComplete="off"
           />
           <div className="grid grid-cols-2 gap-2">

@@ -25,7 +25,7 @@ import {
 } from 'date-fns';
 import type { StudyGoals } from '@/types';
 import { dateLocale, tr } from '@/lib/i18n';
-import { dayTitle } from '@/lib/day-names';
+import { dayShort, dayTitle } from '@/lib/day-names';
 
 // ============================================================
 // Calendario de ENFOQUE: la calificación (o el tiempo) de cada día.
@@ -195,12 +195,14 @@ export default function GradesCalendar({
       <Card className="bg-transparent border-0 shadow-none">
         <CardContent className="p-0">
           <div className="grid grid-cols-7 border-t-2 border-l-2 border-border">
-            {Array.from({ length: 7 }, (_, index) => dayTitle(index)).map((d, index) => (
+            {Array.from({ length: 7 }, (_, index) => (
               <div
                 key={index}
                 className="text-center text-xs font-bold text-muted-foreground p-2 border-r-2 border-b-2 border-border bg-card/80"
               >
-                {d}
+                {/* En un teléfono en vertical no caben los nombres enteros (1.1.8). */}
+                <span className="sm:hidden">{dayShort(index)}</span>
+                <span className="hidden sm:inline">{dayTitle(index)}</span>
               </div>
             ))}
           </div>

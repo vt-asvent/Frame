@@ -76,11 +76,12 @@ export default function SessionNotesList({
             <Button
               size="icon"
               variant="ghost"
-              className="h-6 w-6 shrink-0 text-muted-foreground/60 transition-colors hover:text-destructive"
+              className="h-6 w-6 shrink-0 text-muted-foreground/60 transition-colors hover:text-destructive android:h-8 android:w-8"
               onClick={() => onDelete(note.id)}
               title={tr('Quitar esta anotación')}
+              aria-label={tr('Quitar esta anotación')}
             >
-              <Trash2 className="h-3 w-3" />
+              <Trash2 className="h-3 w-3 android:h-3.5 android:w-3.5" />
             </Button>
           )}
         </li>

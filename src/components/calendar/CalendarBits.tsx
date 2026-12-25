@@ -14,6 +14,14 @@ import { tr } from '@/lib/i18n';
 // ============================================================
 
 /**
+ * Con el dedo (puntero grueso), los botones pequeños del calendario crecen:
+ * los 32 px pensados para el ratón se fallan a menudo en una tablet. Con
+ * ratón o en la laptop no cambia nada.
+ */
+export const TOUCH_ICON = '[@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10';
+export const TOUCH_TEXT = '[@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:px-4';
+
+/**
  * Los colores de la paleta son pasteles pensados para el tema claro. En el
  * oscuro, un pastel opaco deslumbra y se come el texto blanco, así que se
  * mezcla con el fondo: el mismo dato, legible en los dos temas. El color va
@@ -59,7 +67,9 @@ export function Swatch({
       title={capitalize(name)}
       className={cn(
         'relative shrink-0 rounded-full transition-transform duration-150 hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none motion-reduce:hover:scale-100',
-        size === 'sm' ? 'h-5 w-5' : 'h-6 w-6',
+        size === 'sm'
+          ? 'h-5 w-5 [@media(pointer:coarse)]:h-7 [@media(pointer:coarse)]:w-7'
+          : 'h-6 w-6 [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-8',
         active && 'ring-2 ring-primary ring-offset-2 ring-offset-card'
       )}
       style={tintVar(color)}
@@ -90,7 +100,9 @@ export function NoColorSwatch({
       title={label}
       className={cn(
         'flex shrink-0 items-center justify-center rounded-full border border-dashed border-muted-foreground/60 text-muted-foreground transition-colors hover:border-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
-        size === 'sm' ? 'h-5 w-5' : 'h-6 w-6',
+        size === 'sm'
+          ? 'h-5 w-5 [@media(pointer:coarse)]:h-7 [@media(pointer:coarse)]:w-7'
+          : 'h-6 w-6 [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-8',
         active && 'ring-2 ring-primary ring-offset-2 ring-offset-card'
       )}
     >
@@ -125,7 +137,9 @@ export function PanelHeader({
           onClick={onBack}
           aria-label={tr('Atrás')}
           title={tr('Atrás')}
-          className="absolute left-4 top-4 z-10 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
+          // Con el dedo, la zona que responde crece alrededor de la flecha sin
+          // moverla: sigue en el espejo exacto de la X de cerrar.
+          className="absolute left-4 top-4 z-10 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:-inset-3 [@media(pointer:coarse)]:before:content-['']"
         >
           <ArrowLeft className="h-4 w-4" />
         </button>

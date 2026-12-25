@@ -205,7 +205,10 @@ export default function TasksPage() {
 
     return (
     <div className="flex flex-col h-full pt-10">
-        <div className="grid grid-cols-3 items-start px-6 md:px-8 mb-8">
+        {/* Tres columnas con el título en medio. En un teléfono en vertical
+            (1.1.8) el título pasa arriba, a todo el ancho, y debajo quedan los
+            filtros a la izquierda y las vistas a la derecha. */}
+        <div className="mb-8 grid grid-cols-2 items-start gap-y-4 px-6 phone:px-4 md:grid-cols-3 md:gap-y-0 md:px-8">
             <div className="flex justify-start items-center gap-2.5 h-9">
               {!showArchived && (
                 <>
@@ -234,7 +237,7 @@ export default function TasksPage() {
                 </>
               )}
             </div>
-            <div className="text-center">
+            <div className="text-center android:order-first android:col-span-2 android:md:order-none android:md:col-span-1">
               <h1 className="text-2xl font-bold text-foreground font-headline">
                   {showArchived ? tr('Tareas archivadas') : tr('Galería de tareas')}
               </h1>
@@ -274,7 +277,7 @@ export default function TasksPage() {
                 <LoaderCircle className="w-8 h-8 animate-spin text-primary" />
             </div>
         ) : (
-            <div className="px-6 md:px-8">
+            <div className="px-6 md:px-8 phone:px-4">
                 {showArchived ? (
                   <CompletedTasksView />
                 ) : (

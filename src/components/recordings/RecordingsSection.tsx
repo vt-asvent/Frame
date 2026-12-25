@@ -1,3 +1,4 @@
+import { IS_ANDROID } from '@/lib/platform';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import {
@@ -251,10 +252,13 @@ function RecordingDetailsDialog({
                   <FileAudio className="mr-2 h-4 w-4 text-primary" />
                   {tr('Abrir archivo')}
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={handleReveal}>
-                  <FolderOpen className="mr-2 h-4 w-4 text-primary" />
-                  {tr('Abrir ubicación del archivo')}
-                </DropdownMenuItem>
+                {/* Android no tiene un explorador al que pedirle que deje un archivo seleccionado. */}
+                {!IS_ANDROID && (
+                  <DropdownMenuItem onSelect={handleReveal}>
+                    <FolderOpen className="mr-2 h-4 w-4 text-primary" />
+                    {tr('Abrir ubicación del archivo')}
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuSeparator />
               </>
             )}
@@ -285,7 +289,7 @@ function RecordingDetailsDialog({
             value={name}
             onChange={(e) => setName(e.target.value)}
             aria-label={tr('Nombre de la grabación')}
-            title={tr('Haz clic para cambiar el nombre')}
+            title={tr(IS_ANDROID ? 'Toca para cambiar el nombre' : 'Haz clic para cambiar el nombre')}
             className="w-full truncate border-b border-transparent bg-transparent pb-0.5 text-center text-xl font-bold text-foreground outline-none transition-colors hover:border-border focus:border-primary/70"
           />
           <p className="mt-2 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
@@ -442,7 +446,7 @@ function RecordingDetailsDialog({
             <AlertDialogHeader>
               <AlertDialogTitle>{tr('¿Eliminar esta grabación?')}</AlertDialogTitle>
               <AlertDialogDescription>
-                {tr('«{name}» se eliminará de Frame y de tu equipo de forma definitiva. No se puede deshacer.', { name: recording.name })}
+                {tr(IS_ANDROID ? '«{name}» se eliminará de Frame y del dispositivo de forma definitiva. No se puede deshacer.' : '«{name}» se eliminará de Frame y de tu equipo de forma definitiva. No se puede deshacer.', { name: recording.name })}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

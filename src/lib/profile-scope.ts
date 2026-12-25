@@ -1,14 +1,6 @@
 import { forgetLyrics } from '@/lib/lyrics';
-import {
-  deleteImage,
-  deleteSongFileFromDB,
-  deleteSongMetadata,
-  getAllSongMetadata,
-  getImage,
-  getImageRecord,
-  saveImage,
-  saveSongMetadata,
-} from '@/lib/music-db';
+import { deleteImage, getAllSongMetadata, getImage, getImageRecord, saveImage } from '@/lib/music-db';
+import { persistSong, removeSongEverywhere } from '@/lib/music-store';
 import { deleteAttachment } from '@/lib/file-handles';
 import { deleteRecordingAudio } from '@/lib/music-db';
 import { SCOPED_KEYS } from '@/lib/storage-snapshot';
@@ -244,7 +236,7 @@ export async function reassignSongs(fromUid: string, toUid: string): Promise<num
   let moved = 0;
   for (const song of await getAllSongMetadata().catch(() => [] as Song[])) {
     if (song.owner !== fromUid) continue;
-    await saveSongMetadata({ ...song, owner: toUid });
+    await persistSong({ ...song, owner: toUid });
     moved++;
   }
   return moved;
@@ -275,8 +267,8 @@ export async function wipeProfileMedia(uids: Set<string>): Promise<void> {
   for (const key of keys) await deleteImage(key, { fromSync: true }).catch(() => undefined);
   for (const song of await getAllSongMetadata().catch(() => [] as Song[])) {
     if (!song.owner || !uids.has(song.owner)) continue;
-    await deleteSongMetadata(song.id).catch(() => undefined);
-    await deleteSongFileFromDB(song.id).catch(() => undefined);
+    // De los dos almacenes: el del motor web y la carpeta propia de Android.
+    await removeSongEverywhere(song.id).catch(() => undefined);
     await forgetLyrics(song.id);
   }
 }

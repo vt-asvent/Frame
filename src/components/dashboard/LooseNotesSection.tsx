@@ -104,7 +104,7 @@ function LooseNoteDialog({ note, onClose }: { note: LooseNote | null; onClose: (
                 title={tr('Volver a la anotación')}
                 aria-label={tr('Volver a la anotación')}
                 // `-left-4`: el icono queda a 16 px del borde, simétrico a la X.
-                className="absolute -left-4 top-1/2 h-8 w-8 -translate-y-1/2 rounded-md text-muted-foreground hover:bg-primary/10 hover:text-primary"
+                className="absolute -left-4 top-1/2 h-8 w-8 -translate-y-1/2 rounded-md text-muted-foreground hover:bg-primary/10 hover:text-primary android:-left-5 android:h-10 android:w-10"
               >
                 <ArrowLeft className="h-4 w-4" />
               </Button>

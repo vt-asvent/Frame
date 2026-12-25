@@ -152,7 +152,7 @@ function LyricsPanel({
             onClick={() => playbackClock.seek(Math.max(0, line.time + offset))}
             title={tr('Saltar a {clock}', { clock: formatClock(Math.max(0, line.time + offset)) })}
             className={cn(
-              'block w-full rounded-lg px-3 py-2 font-headline text-2xl font-bold leading-snug transition-all duration-300 lg:text-3xl',
+              'block w-full rounded-lg px-3 py-2 font-headline text-2xl font-bold leading-snug transition-all duration-300 lg:text-3xl android:text-3xl',
               centered ? 'text-center' : 'text-left',
               index === active
                 ? 'scale-[1.02] text-white'

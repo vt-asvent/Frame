@@ -1,6 +1,9 @@
+import { IS_ANDROID } from '@/lib/platform';
 import { useState } from 'react';
 import { Link2, LoaderCircle, LogOut, Settings, ShieldAlert, Trash2 } from 'lucide-react';
 import GuestLinkDialog from '@/components/auth/GuestLinkDialog';
+import NotionImportDialog from '@/components/extensions/NotionImportDialog';
+import { NotionLogo } from '@/components/extensions/ExtensionIcons';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -64,6 +67,7 @@ export default function AccountMenu({ userProfile }: { userProfile: UserProfile 
   const { toast } = useToast();
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [notionOpen, setNotionOpen] = useState(false);
 
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
@@ -159,7 +163,7 @@ export default function AccountMenu({ userProfile }: { userProfile: UserProfile 
       // Primero se borra y después se dice (2.0.3): hasta la 2.0.2 el recuadro lo daba por hecho y el borrado del
       // equipo esperaba a otro botón. Cerrar la sesión desmonta este menú: el resultado lo enseña la pantalla de
       // acceso tras recargar (AuthForm).
-      const notice = `${outcomeMessage(mode, remoteError)} ${tr('Los archivos que ya hubieras guardado por tu cuenta en carpetas del equipo (audios exportados, música copiada) siguen donde los dejaste.')}`;
+      const notice = `${outcomeMessage(mode, remoteError)} ${tr(IS_ANDROID ? 'Los archivos que ya hubieras guardado por tu cuenta en carpetas del dispositivo (informes en Descargas, la música que copiaste) siguen donde los dejaste.' : 'Los archivos que ya hubieras guardado por tu cuenta en carpetas del equipo (audios exportados, música copiada) siguen donde los dejaste.')}`;
       try {
         // Fuera la sesión de TODOS los equipos: si solo se purgaron los datos, otro los volvería a subir.
         if (isCloud) await signOut({ everywhere: true });
@@ -205,7 +209,7 @@ export default function AccountMenu({ userProfile }: { userProfile: UserProfile 
           <Button
             variant={menuOpen ? 'default' : 'ghost'}
             size="icon"
-            title={tr('Cerrar sesión y eliminar cuenta')}
+            title={tr(IS_ANDROID ? 'Cerrar sesión, importar de Notion y eliminar cuenta' : 'Cerrar sesión y eliminar cuenta')}
             aria-label={tr('Opciones de la cuenta')}
             className={cn(
               'h-9 w-9 rounded-md border',
@@ -224,7 +228,7 @@ export default function AccountMenu({ userProfile }: { userProfile: UserProfile 
                 <Button
                   variant="fantasma"
                   size="sm"
-                  className="w-full justify-start"
+                  className="w-full justify-start android:h-11"
                   onClick={pick(() => setLinkOpen(true))}
                   title={tr('Pasa tus datos de invitado a una cuenta y quedan respaldados en la nube')}
                 >
@@ -239,17 +243,30 @@ export default function AccountMenu({ userProfile }: { userProfile: UserProfile 
             <Button
               variant="outline"
               size="sm"
-              className="w-full justify-start"
+              className="w-full justify-start android:h-11"
               onClick={pick(() => setLogoutOpen(true))}
             >
               <LogOut className="h-4 w-4" />
               {tr('Cerrar sesión')}
             </Button>
 
+            {IS_ANDROID && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-11 w-full justify-start"
+                onClick={pick(() => setNotionOpen(true))}
+                title={tr('Tus tareas y fechas de una base de datos de Notion')}
+              >
+                <NotionLogo className="h-4 w-4" />
+                {tr('Importar de Notion')}
+              </Button>
+            )}
+
             <Button
               variant="gris"
               size="sm"
-              className="w-full justify-start"
+              className="w-full justify-start android:h-11"
               onClick={pick(openDeleteDialog)}
               disabled={!userProfile}
             >
@@ -263,6 +280,9 @@ export default function AccountMenu({ userProfile }: { userProfile: UserProfile 
 
       {userProfile && canLink && <GuestLinkDialog open={linkOpen} onOpenChange={setLinkOpen} guest={userProfile} />}
 
+      {/* En Windows, Notion es una extensión y se abre desde su panel. */}
+      {IS_ANDROID && <NotionImportDialog open={notionOpen} onOpenChange={setNotionOpen} />}
+
       {/* --- Cerrar sesión --- */}
       <AlertDialog open={logoutOpen} onOpenChange={(open) => !isLoggingOut && setLogoutOpen(open)}>
         <AlertDialogContent>
@@ -271,7 +291,7 @@ export default function AccountMenu({ userProfile }: { userProfile: UserProfile 
             <AlertDialogDescription>
               {isCloud
                 ? tr('Se cerrará tu sesión en este dispositivo y volverás a la pantalla de acceso. Antes de salir se guarda un último respaldo, así que tus datos sincronizados se conservan intactos.')
-                : tr('Tu sesión es de invitado. Tus datos NO se borran: se quedan en este equipo y vuelves a ellos pulsando «Entrar como invitado». Para no depender de este equipo, mejor vincula antes tu cuenta (en esta misma rueda, «Vincular mi cuenta»): tus datos pasan a tu cuenta y quedan respaldados en la nube.')}
+                : tr(IS_ANDROID ? 'Tu sesión es de invitado. Tus datos NO se borran: se quedan en este dispositivo y vuelves a ellos pulsando «Entrar como invitado». Para no depender de este dispositivo, mejor vincula antes tu cuenta (en esta misma rueda, «Vincular mi cuenta»): tus datos pasan a tu cuenta y quedan respaldados en la nube.' : 'Tu sesión es de invitado. Tus datos NO se borran: se quedan en este equipo y vuelves a ellos pulsando «Entrar como invitado». Para no depender de este equipo, mejor vincula antes tu cuenta (en esta misma rueda, «Vincular mi cuenta»): tus datos pasan a tu cuenta y quedan respaldados en la nube.')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react';
 import { notify } from '@/lib/notify';
+import { useLang } from '@/lib/i18n';
 import type { LocalCalendarEvent } from '@/types';
-import { richNoteToLine } from '@/lib/rich-note';
-import { addDays, eventEnd, eventReminderSlots, eventWhenLabel, toKey } from './calendar-model';
-import { tr } from '@/lib/i18n';
+import { addDays, eventEnd, eventReminderSlots, toKey } from './calendar-model';
+import { armedIdFor, onResyncRequest, reclaimPending, syncEventAlarms } from './event-alarms';
+import { reminderContent, reminderMark, reminderTimes, slotContent } from './reminder-content';
 
 // ============================================================
 // Avisos de los eventos del calendario LOCAL.
@@ -31,24 +32,53 @@ import { tr } from '@/lib/i18n';
 // ============================================================
 
 const GRACE_MS = 15 * 60_000;
-
-const clock = (date: Date) =>
-  `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-
-function whenText(at: Date, now: Date): string {
-  const minutes = Math.round((at.getTime() - now.getTime()) / 60_000);
-  if (minutes <= 1) return tr('Ahora · {clock}', { clock: clock(at) });
-  if (minutes < 60) return tr('En {minutes} min · a las {clock}', { minutes, clock: clock(at) });
-  if (toKey(at) === toKey(now)) return tr('Hoy a las {clock}', { clock: clock(at) });
-  return tr('Mañana a las {clock}', { clock: clock(at) });
-}
+/** Espera tras un cambio de los eventos antes de rehacer el encargo. */
+const RESYNC_DEBOUNCE_MS = 1500;
+/** El horizonte de lo encargado avanza solo, una vez por hora. */
+const RESYNC_EVERY_MS = 60 * 60_000;
 
 /** `scope`: sufijo único del usuario (la clave de sus eventos); null = sin sesión. */
 export function useLocalEventReminders(events: LocalCalendarEvent[], scope: string | null) {
   // Espejo: el temporizador se arma una vez por usuario y lee siempre lo último.
   const eventsRef = useRef(events);
   eventsRef.current = events;
+  // Lo encargado lleva el texto en el idioma de entonces: al cambiarlo, se
+  // vuelve a encargar en el nuevo (la firma `sig` cambia sola).
+  const lang = useLang();
 
+  // ---- Encargo a Android: al cambiar los eventos, al volver y cada hora ----
+  const hadScope = useRef(false);
+  useEffect(() => {
+    if (!scope) {
+      // Solo al cerrar la sesión de verdad (no mientras arranca la app) se
+      // anula lo encargado para la cuenta anterior.
+      if (hadScope.current) void syncEventAlarms([], null);
+      hadScope.current = false;
+      return;
+    }
+    hadScope.current = true;
+    const timer = setTimeout(() => void syncEventAlarms(eventsRef.current, scope), RESYNC_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [events, scope, lang]);
+
+  useEffect(() => {
+    if (!scope) return;
+    const resync = () => void syncEventAlarms(eventsRef.current, scope);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') resync();
+    };
+    const interval = setInterval(resync, RESYNC_EVERY_MS);
+    document.addEventListener('visibilitychange', onVisible);
+    // Al conceder el permiso de avisos (ver FullCalendarView).
+    const offRequest = onResyncRequest(resync);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+      offRequest();
+    };
+  }, [scope]);
+
+  // ---- Reloj de la app ----
   useEffect(() => {
     if (!scope) return;
     const sentKey = `localEventReminderSent_${scope}`;
@@ -78,48 +108,57 @@ export function useLocalEventReminders(events: LocalCalendarEvent[], scope: stri
       const today = toKey(now);
       const sent = { ...readSent(), ...memo };
       let changed = false;
+      /** Vencidos que tenía encargados Android: se miran aparte (ver abajo). */
+      const delegated: { id: number; content: { title: string; body: string } }[] = [];
 
       // --- Recordatorio como el de las tareas (1.6.8) ---
       for (const event of reminded) {
         // El aviso vigente: el último tramo de hoy que ya llegó.
         const due = eventReminderSlots(event, today).filter((slot) => slot.at <= now.getTime()).pop();
         if (!due || sent[due.mark]) continue;
-        const note = event.description ? richNoteToLine(event.description) : '';
-        void notify({
-          text: () => ({ title: event.title, body: `${eventWhenLabel(event, today)}${note ? ` — ${note}` : ''}` }),
-          kind: 'recordatorio',
-          route: '/calendario',
-        });
+        const alarmId = armedIdFor(scope, due.mark, due.at);
+        // Sin alarma nativa avisa Frame mismo (texto como función: la campana
+        // lo guarda en los dos idiomas).
+        if (alarmId === null) void notify({ text: () => slotContent(event, today), kind: 'recordatorio', route: '/calendario' });
+        else delegated.push({ id: alarmId, content: slotContent(event, today) });
         sent[due.mark] = memo[due.mark] = Date.now();
         changed = true;
       }
 
       for (const event of armed) {
-        const [h, m] = (event.time ?? '').split(':').map(Number);
-        if (!Number.isFinite(h) || !Number.isFinite(m)) continue;
         const last = eventEnd(event);
         // Hoy y mañana bastan: el aviso más adelantado es «el día antes».
         for (const day of [today, addDays(today, 1)]) {
           if (day < event.date || day > last) continue;
-          const [y, mo, d] = day.split('-').map(Number);
-          const at = new Date(y, mo - 1, d, h, m);
-          const fireAt = at.getTime() - (event.remindBefore ?? 0) * 60_000;
+          const times = reminderTimes(event, day);
+          if (!times) continue;
+          const { at, fireAt } = times;
           if (now.getTime() < fireAt || now.getTime() > at.getTime() + GRACE_MS) continue;
           // La marca guarda cuándo se dio el aviso, y solo cuenta si fue a partir
           // de la hora de aviso actual: si luego se movió el evento o se acortó
           // la antelación, el aviso cae más tarde y se vuelve a dar.
-          const mark = `${event.id}#${day}`;
+          const mark = reminderMark(event, day);
           if (sent[mark] && sent[mark] >= fireAt) continue;
 
-          const note = event.description ? richNoteToLine(event.description) : '';
-          void notify({
-            text: () => ({ title: event.title, body: `${whenText(at, now)}${note ? ` — ${note}` : ''}` }),
-            kind: 'recordatorio',
-            route: '/calendario',
-          });
+          const content = reminderContent(event, at, now);
+          const alarmId = armedIdFor(scope, mark, fireAt);
+          // Sin alarma nativa avisa Frame mismo, y la campana guarda el aviso
+          // en los dos idiomas (por eso el texto va como función).
+          if (alarmId === null) void notify({ text: () => reminderContent(event, at, now), kind: 'recordatorio', route: '/calendario' });
+          else delegated.push({ id: alarmId, content });
           sent[mark] = memo[mark] = Date.now();
           changed = true;
         }
+      }
+
+      // Lo encargado a Android normalmente ya lo dio él a su hora. Si sigue
+      // pendiente (se retrasó), se anula y avisa la app ahora: nunca dos veces.
+      if (delegated.length) {
+        void reclaimPending(delegated.map((item) => item.id)).then((reclaimed) => {
+          for (const item of delegated) {
+            if (reclaimed.has(item.id)) void notify({ text: () => item.content, kind: 'recordatorio', route: '/calendario' });
+          }
+        });
       }
 
       if (changed) {
@@ -141,9 +180,16 @@ export function useLocalEventReminders(events: LocalCalendarEvent[], scope: stri
 
     const initial = setTimeout(check, 8_000);
     const interval = setInterval(check, 30_000);
+    // Al volver a Frame se mira en el acto: con la app congelada en segundo
+    // plano el reloj no corría.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') check();
+    };
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       clearTimeout(initial);
       clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [scope]);
 }

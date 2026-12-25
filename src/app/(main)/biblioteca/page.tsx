@@ -322,7 +322,7 @@ export default function BibliotecaPage() {
   const nothing = <p className="py-16 text-center text-sm text-muted-foreground">{tr('No hay archivos con ese filtro.')}</p>;
 
   return (
-    <div className="p-6 pt-4 md:p-8 md:pt-4">
+    <div className="p-6 pt-4 md:p-8 md:pt-4 phone:px-4">
       <SelectionBar count={picked.length} total={selectableIds.length} label={archivos(picked.length)} onSelectAll={select.selectAll} onClear={select.clear}>
         <Button size="sm" variant="ghost" className="h-8 px-2 text-xs" onClick={favoritePicked}>
           <Heart className={cn('mr-1 h-4 w-4', allFavorite && 'fill-current')} />

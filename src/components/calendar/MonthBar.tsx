@@ -1,6 +1,8 @@
 import type React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import { TOUCH_ICON } from './CalendarBits';
 import { monthName, type MonthCursor } from './calendar-model';
 import { tr } from '@/lib/i18n';
 
@@ -29,7 +31,7 @@ export default function MonthBar({
   children?: React.ReactNode;
 }) {
   const name = monthName(cursor.month);
-  const arrow = 'h-7 w-7 text-muted-foreground hover:bg-transparent hover:text-primary [&_svg]:size-[18px]';
+  const arrow = cn('h-7 w-7 text-muted-foreground hover:bg-transparent hover:text-primary [&_svg]:size-[18px]', TOUCH_ICON);
   return (
     <div className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3">
       <span aria-hidden />

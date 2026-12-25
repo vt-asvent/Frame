@@ -161,7 +161,7 @@ export default function CourseSpaceDialog() {
                     title={owned ? tr('Ya tienes esta asignatura') : undefined}
                     onClick={() => toggleSubject(subject)}
                     className={cn(
-                      'flex min-w-0 items-center gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      'flex min-w-0 items-center gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring android:min-h-10',
                       chosen
                         ? 'border-primary bg-primary/10 text-primary'
                         : 'border-border/70 bg-card text-foreground hover:border-primary/60 hover:text-primary',

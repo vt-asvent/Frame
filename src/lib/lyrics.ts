@@ -1,4 +1,5 @@
 import { deleteImage, getImage, saveImage } from '@/lib/music-db';
+import { forgetMirroredLyrics, mirrorLyrics, readMirroredLyrics } from '@/lib/music-store';
 
 // ============================================================
 // Letras de las canciones: lectura, guardado y ajuste fino.
@@ -105,8 +106,14 @@ export function betterLyrics(a: SongLyrics | null, b: SongLyrics | null): SongLy
 
 /** Letra guardada de una canción, o null si no tiene. */
 export async function storedLyrics(songId: string): Promise<SongLyrics | null> {
-  const raw = await getImage(lyricsKey(songId)).catch(() => null);
-  if (!raw) return null;
+  let raw = await getImage(lyricsKey(songId)).catch(() => null);
+  if (!raw) {
+    // Android pudo vaciar el almacén del motor web: la copia de la carpeta
+    // propia de Frame la devuelve (y se vuelve a guardar donde estaba).
+    raw = await readMirroredLyrics(songId).catch(() => '');
+    if (!raw) return null;
+    await saveImage(lyricsKey(songId), raw).catch(() => undefined);
+  }
   try {
     const value = JSON.parse(raw) as Partial<SongLyrics>;
     // Marca de «no encontrada» de la antigua búsqueda en internet: sin letra.
@@ -127,8 +134,11 @@ export async function storedLyrics(songId: string): Promise<SongLyrics | null> {
   }
 }
 
-const save = (songId: string, value: SongLyrics) =>
-  saveImage(lyricsKey(songId), JSON.stringify({ v: 4, ...value })).catch(() => undefined);
+const save = (songId: string, value: SongLyrics) => {
+  const json = JSON.stringify({ v: 4, ...value });
+  mirrorLyrics(songId, json);
+  return saveImage(lyricsKey(songId), json).catch(() => undefined);
+};
 
 /**
  * Guarda la letra que trajo una canción (al importarla o después). Solo los
@@ -152,7 +162,6 @@ export async function setLyricsOffset(songId: string, offset: number): Promise<v
 }
 
 /** Canción eliminada (o letra quitada): su letra guardada se va con ella. */
-export const forgetLyrics = (songId: string): Promise<void> => deleteImage(lyricsKey(songId)).catch(() => undefined);
 
 /**
  * Lee un archivo de letra (.lrc o .txt) elegido por el usuario. Respeta la
@@ -171,6 +180,12 @@ export function decodeTextFile(bytes: Uint8Array): string {
     return new TextDecoder('windows-1252').decode(bytes);
   }
 }
+
+/** Canción eliminada: su letra guardada se va con ella. */
+export const forgetLyrics = (songId: string): Promise<void> => {
+  forgetMirroredLyrics(songId);
+  return deleteImage(lyricsKey(songId)).catch(() => undefined);
+};
 
 /** Índice de la línea que suena en `seconds` (-1 antes de la primera). */
 export function activeLineIndex(lines: LyricLine[], seconds: number): number {

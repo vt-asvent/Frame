@@ -9,6 +9,7 @@ import { ConsistencyCard, TasksDoneCard, useWeekPulse, WeekRhythmCard } from '@/
 import { PendingTasks, QuickStudyCard, StreakCard, TopPlaylistCard } from '@/components/dashboard/HomeCards';
 import LooseNotesSection from '@/components/dashboard/LooseNotesSection';
 import ScheduleBoard from '@/components/schedule/ScheduleBoard';
+import { mark } from '@/lib/boot-trace';
 import { tr } from '@/lib/i18n';
 
 // ---------------------------------------------------------------------------
@@ -29,6 +30,16 @@ export default function HomePage() {
   const pulse = useWeekPulse();
   const [streak, setStreak] = useState(0);
 
+  // Últimas migas del arranque: la pantalla de Inicio llegó a montarse y,
+  // un segundo después, seguía en pie. Si Frame muere entre una y otra, el
+  // arranque siguiente lo dirá.
+  useEffect(() => {
+    mark('pantalla-pintada');
+    // Sin cancelarlo al salir de Inicio: ir a otra pantalla antes de 1,5 s
+    // no es un cierre, y el arranque siguiente lo daba por tal (1.1.6).
+    setTimeout(() => mark('listo'), 1500);
+  }, []);
+
   useEffect(() => {
     if (!userProfile || !dailyPerformances || !studySessions) {
       setStreak(0);
@@ -40,7 +51,7 @@ export default function HomePage() {
   }, [userProfile, dailyPerformances, studySessions, streakGoal, studyGoals, todayKey]);
 
   return (
-    <div className="space-y-6 p-6 md:p-8">
+    <div className="space-y-6 p-6 md:p-8 phone:px-4">
       {/* El horario es del perfil (1.6.7): otra cuenta de este equipo nunca ve el de esta. */}
       <ScheduleBoard uid={userProfile?.id ?? 'sin-perfil'} />
 

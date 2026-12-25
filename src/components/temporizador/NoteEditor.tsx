@@ -380,6 +380,11 @@ export default function NoteEditor({
   };
   /** El arrastre empezó dentro de la nota: soltarlo en ella es MOVER. */
   const dragFromInside = useRef(false);
+  /** El teclado en pantalla está componiendo una palabra (subrayada). */
+  const composing = useRef(false);
+  /** Última selección que hubo dentro de la nota: si el sistema la suelta al
+   *  tocar la barra, se recupera antes de dar formato. */
+  const savedRange = useRef<Range | null>(null);
 
   // Valor de fuera (al abrir o al vaciarse tras anotar) → DOM. Es otra nota:
   // el historial empieza de cero.
@@ -424,6 +429,7 @@ export default function NoteEditor({
     const element = ref.current;
     const selection = document.getSelection();
     if (!element || !selection?.anchorNode || !element.contains(selection.anchorNode)) return;
+    if (selection.rangeCount > 0) savedRange.current = selection.getRangeAt(0).cloneRange();
     const next = { ...NOTHING_ACTIVE };
     for (const command of COMMANDS) {
       try {
@@ -491,14 +497,41 @@ export default function NoteEditor({
     return () => element.removeEventListener('beforeinput', onBeforeInput);
   }, [travel]);
 
-  const exec = (command: Command | 'undo' | 'redo') => {
-    if (command === 'undo' || command === 'redo') return travel(command);
-    const element = ref.current;
-    if (!element) return;
-    if (document.activeElement !== element) {
-      element.focus();
+  /** Devuelve la selección a la nota: la que hay si sigue dentro; si no, la
+   *  última guardada; y si tampoco vale, el cursor al final. */
+  const restoreSelection = (element: HTMLElement) => {
+    const selection = window.getSelection();
+    if (!selection) return;
+    if (selection.rangeCount > 0 && selection.anchorNode && element.contains(selection.anchorNode)) return;
+    const saved = savedRange.current;
+    if (saved && element.contains(saved.startContainer) && element.contains(saved.endContainer)) {
+      selection.removeAllRanges();
+      selection.addRange(saved.cloneRange());
+    } else {
       caretToEnd(element);
     }
+  };
+
+  const exec = (command: Command | 'undo' | 'redo') => {
+    const element = ref.current;
+    if (!element) return;
+    // Palabra a medio componer en el teclado de Android: se cierra antes de
+    // tocar el DOM. Quitar y devolver el foco en el mismo instante obliga al
+    // motor web a fijar lo compuesto (el teclado no llega a esconderse).
+    if (composing.current) {
+      const selection = window.getSelection();
+      const range = selection && selection.rangeCount > 0 ? selection.getRangeAt(0).cloneRange() : null;
+      element.blur();
+      element.focus({ preventScroll: true });
+      composing.current = false;
+      if (range && selection && element.contains(range.startContainer)) {
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+    }
+    if (command === 'undo' || command === 'redo') return travel(command);
+    if (document.activeElement !== element) element.focus({ preventScroll: true });
+    restoreSelection(element);
     quietly(() => document.execCommand(command, false));
     emit();
     refreshActive();
@@ -542,7 +575,12 @@ export default function NoteEditor({
     if (quiet.current) return;
     const native = event.nativeEvent as InputEvent;
     const type = native.inputType ?? '';
-    if (type === 'insertText' && native.data === ' ') quietly(autoList);
+    // «- » o «1. »: el espacio llega como `insertText` también desde el
+    // teclado de Android (los signos no se componen). Nunca a mitad de una
+    // composición: tocar el DOM entonces descoloca al teclado.
+    if (type === 'insertText' && native.data === ' ' && !native.isComposing && !composing.current) {
+      quietly(autoList);
+    }
     // Teclear y borrar seguido se deshace de una vez; mover arrastrando
     // (quitar de un sitio y poner en otro), también.
     const group =
@@ -621,8 +659,10 @@ export default function NoteEditor({
   };
 
   // Alto de `rows` líneas (como el textarea de antes) y, como mucho, algo más
-  // del doble: a partir de ahí, scroll dentro del recuadro.
-  const minHeight = Math.round(rows * (dense ? 15 : 22.75) + (dense ? 14 : 18));
+  // del doble: a partir de ahí, scroll dentro del recuadro. En la variante
+  // compacta la letra es de 12 px (no 11 como en la laptop): en el teléfono
+  // la interfaz entera se reduce y 11 px quedaba ilegible al escribir.
+  const minHeight = Math.round(rows * (dense ? 16.5 : 22.75) + (dense ? 14 : 18));
 
   const tool = (
     command: Command | 'undo' | 'redo',
@@ -643,22 +683,27 @@ export default function NoteEditor({
       onClick={() => exec(command)}
       className={cn(
         'flex shrink-0 items-center justify-center rounded transition-colors disabled:pointer-events-none disabled:opacity-40',
-        dense ? 'h-5 w-5' : 'h-6 w-6',
-        pressed ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-background hover:text-foreground'
+        // Al alcance del dedo (en la laptop eran de 20-24 px).
+        dense ? 'h-8 w-8' : 'h-9 w-9',
+        pressed
+          ? 'bg-primary text-primary-foreground'
+          : 'text-muted-foreground hover:bg-background hover:text-foreground active:bg-background'
       )}
     >
-      <Icon className={dense ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
+      <Icon className={dense ? 'h-3 w-3 android:h-3.5 android:w-3.5' : 'h-3.5 w-3.5 android:h-4 android:w-4'} />
     </button>
   );
   const divider = toolbarSide ? (
-    <span aria-hidden className="my-0.5 h-px w-4 shrink-0 bg-border" />
+    <span aria-hidden className="my-0.5 h-px w-4 shrink-0 bg-border android:w-5" />
   ) : (
-    <span aria-hidden className={cn('mx-0.5 w-px shrink-0 bg-border', dense ? 'h-3' : 'h-4')} />
+    <span aria-hidden className={cn('mx-0.5 w-px shrink-0 bg-border', dense ? 'h-3 android:h-4' : 'h-4 android:h-5')} />
   );
 
   return (
     <div className={cn('flex min-h-0', toolbarSide ? 'flex-row items-stretch gap-3' : 'flex-col gap-1.5', className)}>
-      <div className={cn(toolbarSide ? 'flex shrink-0' : 'flex items-center justify-between gap-2')}>
+      {/* Apilados a la izquierda, o en fila; en fila, si no cabe junto a lo de
+          la derecha (teléfono en vertical), baja. */}
+      <div className={cn(toolbarSide ? 'flex shrink-0' : 'flex flex-wrap items-center justify-between gap-2')}>
         <div
           role="toolbar"
           aria-label={tr('Formato del texto')}
@@ -696,12 +741,27 @@ export default function NoteEditor({
           suppressContentEditableWarning
           tabIndex={0}
           spellCheck
+          // Teclado en pantalla: mayúscula al empezar frase, autocorrector y
+          // la tecla Intro como salto (no como «Enviar»).
+          autoCapitalize="sentences"
+          autoCorrect="on"
+          inputMode="text"
+          enterKeyHint="enter"
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={() => {
+            composing.current = false;
+          }}
           onInput={handleInput}
           onKeyDown={handleKeyDown}
           onKeyUp={refreshActive}
           onMouseUp={refreshActive}
           onFocus={refreshActive}
-          onBlur={() => setActive(NOTHING_ACTIVE)}
+          onBlur={() => {
+            composing.current = false;
+            setActive(NOTHING_ACTIVE);
+          }}
           onPaste={handlePaste}
           onDragStart={() => {
             dragFromInside.current = true;
@@ -715,7 +775,7 @@ export default function NoteEditor({
             'min-h-0 w-full flex-1 cursor-text select-text overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-input bg-background text-foreground outline-none transition-colors focus:border-primary',
             // Las listas se ven como listas (el reset de Tailwind las deja sin marca).
             '[&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-4 [&_li]:pl-0.5 marker:text-primary',
-            dense ? 'px-2 py-1.5 text-[11px] leading-snug' : 'px-3 py-2 text-sm leading-relaxed'
+            dense ? 'px-2 py-1.5 text-[11px] leading-snug android:text-xs' : 'px-3 py-2 text-sm leading-relaxed'
           )}
         />
         {empty && placeholder && (
@@ -725,7 +785,7 @@ export default function NoteEditor({
             className={cn(
               'pointer-events-none absolute truncate text-muted-foreground',
               dense
-                ? 'left-[9px] right-[9px] top-[7px] text-[11px] leading-snug'
+                ? 'left-[9px] right-[9px] top-[7px] text-[11px] leading-snug android:text-xs'
                 : 'left-[13px] right-[13px] top-[9px] text-sm leading-relaxed'
             )}
           >

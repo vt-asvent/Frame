@@ -172,8 +172,10 @@ export default function TaskComposer({
           />
         </div>
 
-        <div className="flex items-center gap-2 pt-6">
-          <div className="flex items-center gap-2">
+        {/* En un teléfono en vertical los botones no caben en una fila con
+            «Añadir»: la fila se parte y el botón baja a la derecha (1.1.8). */}
+        <div className="flex flex-wrap items-center gap-2 pt-6">
+          <div className="flex flex-wrap items-center gap-2">
             {/* Orden (1.6.5): fecha, tipo, importancia, dificultad, tiempo
                 estimado, recordatorio, documentos y enlaces. */}
             <Popover open={isCalendarOpen} onOpenChange={setCalendarOpen}>
@@ -339,7 +341,7 @@ export default function TaskComposer({
             onClick={submit}
             disabled={!name.trim() || disabled}
             title={disabled ? disabledReason : undefined}
-            className={cn((!name.trim() || disabled) && 'bg-primary/20 text-primary border border-primary')}
+            className={cn('android:ml-auto', (!name.trim() || disabled) && 'bg-primary/20 text-primary border border-primary')}
           >
             <PlusCircle className="mr-2 h-4 w-4" />
             {submitLabel}

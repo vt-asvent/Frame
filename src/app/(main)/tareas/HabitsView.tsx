@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Plus, Trash2, Pencil, Archive, RefreshCcw, ArchiveRestore } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { cn, IS_PHONE } from '@/lib/utils';
 import { Tooltip, TooltipProvider, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   addWeeks,
@@ -26,6 +26,7 @@ import {
 import { useTodayKey } from '@/hooks/use-today';
 import HabitsInsights from '@/components/habits/HabitsInsights';
 import { tr } from '@/lib/i18n';
+import { useMediaQuery } from '@/hooks/use-media-query';
 import { dayInitials } from '@/lib/day-names';
 
 /** Un hábito puede llamarse con una frase entera: si no cabe, se desplaza solo. */
@@ -292,6 +293,7 @@ function HabitRowCells({ habit, isEditing, index, weekDates, weekOffset, isStrea
 
 export default function HabitsView({ weekOffset }: { weekOffset: number }) {
   const { habits, addHabit } = useCourse();
+  const wideTable = useMediaQuery('(min-width: 640px)');
   const [isEditing, setIsEditing] = useState(false);
   const [isStreakView, setIsStreakView] = useState(false);
   const [isArchiveMode, setIsArchiveMode] = useState(false);
@@ -381,10 +383,21 @@ export default function HabitsView({ weekOffset }: { weekOffset: number }) {
   }, [activeHabits, weeklyDailySuccessRates, weekDates]);
 
   return (
-    <div className="px-6 pb-8 md:px-8 space-y-16">
-        <div 
-          className="grid border"
-          style={{ gridTemplateColumns: '42px minmax(0, 1fr) repeat(7, 68px) 70px' }}
+    <div className="px-6 pb-8 phone:px-4 md:px-8 space-y-16">
+        {/* En un celular (2.0.1, Diego) la tabla no se aprieta al ancho de la pantalla: conserva el nombre
+            del hábito y cada día, y se desplaza a lo ancho con su barra abajo. */}
+        <div className={cn(IS_PHONE && 'frame-scrollbar overflow-x-auto pb-2')}>
+        <div
+          className={cn('grid border', IS_PHONE && 'min-w-[670px]')}
+          // En una tablet en vertical (menos de 640 px) las casillas se estrechan para que el nombre del
+          // hábito conserve su sitio (1.1.8).
+          style={{
+            gridTemplateColumns: wideTable
+              ? '42px minmax(0, 1fr) repeat(7, 68px) 70px'
+              : IS_PHONE
+                ? '36px minmax(180px, 1fr) repeat(7, 56px) 60px'
+                : '32px minmax(0, 1fr) repeat(7, 38px) 48px',
+          }}
         >
             {/* Header Row */}
             <div className="group col-span-2 border-r border-b bg-card/50 flex items-center justify-center p-2 relative min-h-[48px]">
@@ -508,6 +521,7 @@ export default function HabitsView({ weekOffset }: { weekOffset: number }) {
                   <span className="text-primary font-semibold">{`${finalAverageSuccessRate}%`}</span>
               )}
             </div>
+        </div>
         </div>
 
 

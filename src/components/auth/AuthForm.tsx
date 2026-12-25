@@ -1,3 +1,4 @@
+import { IS_ANDROID } from '@/lib/platform';
 import { useEffect, useState } from 'react';
 import { CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -30,7 +31,7 @@ import {
   signInWithGoogle,
   signInWithGoogleIdToken,
 } from '@/lib/supabase/auth';
-import { googleSignIn, isGoogleConfigured } from '@/lib/google/auth';
+import { cancelGoogleAuth, googleSignIn, isGoogleConfigured, reopenGoogleAuth, type GoogleAuthStage } from '@/lib/google/auth';
 import { isTauri } from '@tauri-apps/api/core';
 import AuthShell, { PasswordInput, validateUsername } from '@/components/auth/AuthShell';
 import GoogleGlyph from '@/components/auth/GoogleGlyph';
@@ -54,6 +55,15 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export const SUGGESTED_NAMES_KEY = 'frameSuggestedNames';
 
 const MIN_PASSWORD = 8;
+
+/** Lo que se le cuenta al usuario en cada etapa del acceso con Google. */
+const GOOGLE_STAGE_TEXT: Record<GoogleAuthStage, string> = {
+  get browser() { return tr('Elige tu cuenta en el navegador. Al terminar, vuelve a Frame: el acceso se completa solo.'); },
+  get returning() { return tr('Google ya respondió. Terminando de entrar…'); },
+  get exchanging() { return tr('Conectando tu cuenta de Google…'); },
+  get retrying() { return tr('La conexión falló; reintentando'); },
+  get finishing() { return tr('Entrando en tu cuenta de Frame…'); },
+};
 
 // Al registrarse con Google, el avatar de la app arranca siendo la foto de la
 // cuenta de Google (en alta resolución). Solo si el usuario aún no puso una:
@@ -113,6 +123,9 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
   const [username, setUsername] = useState(() =>
     linkGuest?.username && linkGuest.username !== GUEST_NAME ? linkGuest.username.slice(0, 12) : ''
   );
+  /** Etapa del acceso con Google en curso (null = ninguno). */
+  const [googleStage, setGoogleStage] = useState<GoogleAuthStage | null>(null);
+  const [googleAttempt, setGoogleAttempt] = useState(0);
   const { toast } = useToast();
 
   // Tras entrar, este recuadro sigue girando hasta que la app abre la sesión
@@ -232,7 +245,10 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
     // App de escritorio: flujo OAuth nativo (PKCE) en una ventana de Frame.
     if (isTauri() && isGoogleConfigured) {
       try {
-        const identity = await googleSignIn();
+        const identity = await googleSignIn((stage, detail) => {
+          setGoogleStage(stage);
+          if (detail?.attempt) setGoogleAttempt(detail.attempt);
+        });
         try {
           sessionStorage.setItem(
             SUGGESTED_NAMES_KEY,
@@ -246,6 +262,7 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
         // en la nube (el AppController hidrata el perfil desde esa sesión).
         if (isSupabaseConfigured && identity.idToken) {
           await prepareGuestLink({ picture: identity.picture, firstNames: identity.givenName, lastNames: identity.familyName });
+          setGoogleStage('finishing');
           const { user, error } = await signInWithGoogleIdToken(identity.idToken);
           if (error) {
             abortGuestLink();
@@ -277,8 +294,10 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
         // Cerrar la ventana de Google es una decisión, no un error.
         // (En los dos idiomas: «Inicio de sesión cancelado» / «Sign-in canceled».)
         if (!/cancelado|cancell?ed/i.test(message)) {
-          toast({ variant: 'destructive', title: tr('No se pudo entrar con Google'), description: describeAuthError(message) });
+          toast({ variant: 'destructive', title: tr('No se pudo entrar con Google'), description: describeAuthError(message), duration: 15000 });
         }
+        setGoogleStage(null);
+        setGoogleAttempt(0);
         setIsLoading(false);
         return;
       }
@@ -295,10 +314,38 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
   };
 
   const googleButton = (
-    <Button variant="outline" className="w-full gap-2 bg-background" onClick={handleGoogle} disabled={isLoading}>
-      {isLoading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <GoogleGlyph className="h-[18px] w-[18px]" />}
-      {tr('Continuar con Google')}
-    </Button>
+    <div className="space-y-2">
+      <Button variant="outline" className="w-full gap-2 bg-background" onClick={handleGoogle} disabled={isLoading}>
+        {isLoading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <GoogleGlyph className="h-[18px] w-[18px]" />}
+        {tr('Continuar con Google')}
+      </Button>
+      {/* Qué está pasando mientras Google está en el navegador: sin esto, el
+          círculo girando no dice si hay que esperar o volver a intentarlo. */}
+      {googleStage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="space-y-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2.5 text-center"
+        >
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {GOOGLE_STAGE_TEXT[googleStage]}
+            {googleStage === 'retrying' ? tr(' (intento {n})…', { n: googleAttempt + 1 }) : ''}
+          </p>
+          {googleStage !== 'finishing' && (
+            <div className="flex items-center justify-center gap-2">
+              {googleStage === 'browser' && (
+                <Button type="button" size="sm" variant="outline" className="h-9" onClick={reopenGoogleAuth}>
+                  {tr('Volver a abrir Google')}
+                </Button>
+              )}
+              <Button type="button" size="sm" variant="ghost" className="h-9" onClick={cancelGoogleAuth}>
+                {tr('Cancelar')}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 
   // --- Entrar como invitado: sin cuenta, sin formularios, al instante. ---
@@ -339,7 +386,7 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
       type="button"
       onClick={handleGuest}
       disabled={isLoading}
-      className="mx-auto flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+      className="mx-auto flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50 android:px-3 android:py-2"
     >
       <UserRound className="h-3.5 w-3.5" />
       {tr('Entrar como invitado')}
@@ -351,11 +398,11 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
       <DialogContent className="sm:max-w-md">
         <EchoHeader word={tr('Invitado')}>
           <DialogHeader>
-            <DialogTitle className="text-center text-lg font-bold text-primary">{tr('Ya hay un invitado en este equipo')}</DialogTitle>
+            <DialogTitle className="text-center text-lg font-bold text-primary">{tr(IS_ANDROID ? 'Ya hay un invitado en este dispositivo' : 'Ya hay un invitado en este equipo')}</DialogTitle>
             <DialogDescription className="text-center text-xs">
               {resumeCandidate?.username && resumeCandidate.username !== GUEST_NAME
                 ? tr('Se usó Frame como invitado con el nombre «{username}». ', { username: resumeCandidate.username })
-                : tr('Se usó Frame como invitado en este equipo. ')}
+                : tr(IS_ANDROID ? 'Se usó Frame como invitado en este dispositivo. ' : 'Se usó Frame como invitado en este equipo. ')}
               {tr('Puedes seguir con ese perfil y todo lo que tiene, o empezar uno nuevo (el anterior no se borra).')}
             </DialogDescription>
           </DialogHeader>

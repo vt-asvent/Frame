@@ -1,3 +1,4 @@
+import { IS_ANDROID } from '@/lib/platform';
 import { useEffect, useRef, useState } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import {
@@ -134,7 +135,7 @@ export default function StudyVideoHost() {
 
   const hidden = !theater && !box;
   const style: React.CSSProperties = theater
-    ? { left: 0, top: 0, width: '100vw', height: '100vh' }
+    ? { left: 0, top: 0, width: '100%', height: '100%' }
     : box
       ? {
           left: box.left,
@@ -159,7 +160,7 @@ export default function StudyVideoHost() {
       <iframe
         ref={frameRef}
         key={video.id}
-        src={`https://www.youtube.com/embed/${video.id}?autoplay=1&rel=0&modestbranding=1&fs=0&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}`}
+        src={`https://www.youtube.com/embed/${video.id}?autoplay=1&rel=0&modestbranding=1&fs=0${IS_ANDROID ? '&playsinline=1' : `&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}`}`}
         title={video.title}
         allow="autoplay; encrypted-media"
         className="h-full w-full"
@@ -168,11 +169,15 @@ export default function StudyVideoHost() {
       <button
         type="button"
         onClick={() => setStudyVideoTheater(!theater)}
-        title={theater ? tr('Reducir (Esc)') : tr('Ampliar dentro de Frame')}
+        title={theater ? tr(IS_ANDROID ? 'Reducir' : 'Reducir (Esc)') : tr(IS_ANDROID ? 'Ampliar' : 'Ampliar dentro de Frame')}
         aria-label={theater ? tr('Reducir el vídeo') : tr('Ampliar el vídeo')}
-        className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-md bg-black/60 text-white opacity-0 backdrop-blur transition-opacity hover:bg-black/80 focus-visible:opacity-100 group-hover/video:opacity-100"
+        className={cn(
+          'absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-md bg-black/60 text-white backdrop-blur android:h-11 android:w-11 android:active:bg-black/80',
+          // Con el dedo no hay «pasar por encima»: siempre a la vista.
+          !IS_ANDROID && 'opacity-0 transition-opacity hover:bg-black/80 focus-visible:opacity-100 group-hover/video:opacity-100'
+        )}
       >
-        {theater ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+        {theater ? <Minimize2 className="h-4 w-4 android:h-5 android:w-5" /> : <Maximize2 className="h-4 w-4 android:h-5 android:w-5" />}
       </button>
     </div>
   );

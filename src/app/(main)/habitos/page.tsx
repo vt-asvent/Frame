@@ -27,10 +27,11 @@ export default function HabitosPage() {
 
   return (
     <div className="flex h-full flex-col pt-10">
-      <div className="relative mb-8 px-6 md:px-8">
+      <div className="relative mb-8 flex flex-col items-center gap-3 px-6 sm:block phone:px-4 md:px-8">
         <h1 className="text-center font-headline text-2xl font-bold text-foreground">{tr('Registro de hábitos')}</h1>
-        {/* La semana, discreta, en la esquina superior derecha. */}
-        <div className="absolute right-6 top-1/2 flex -translate-y-1/2 items-center gap-0.5 md:right-8">
+        {/* La semana, discreta, en la esquina superior derecha; en un teléfono
+            en vertical, bajo el título (1.1.8). */}
+        <div className="flex items-center gap-0.5 sm:absolute sm:right-6 sm:top-1/2 sm:-translate-y-1/2 md:right-8">
           <Button
             variant="ghost"
             size="icon"

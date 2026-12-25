@@ -307,7 +307,7 @@ export default function NotificationCenter() {
           title={tr('Notificaciones')}
           data-notification-bell
           className={cn(
-            'relative h-9 w-9 rounded-md border border-primary',
+            'relative h-9 w-9 rounded-md border border-primary android:h-11 android:w-11',
             ping && 'animate-pulse ring-2 ring-amber-500/60'
           )}
         >
