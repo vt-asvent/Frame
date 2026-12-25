@@ -83,23 +83,16 @@ zona('Los documentos que la 2.0.3 dejó enlazados');
   sembrar(MUSICA, {});
   sembrar(ENLACES, { handles: [{ key: 'taskFile_a1', kind: 'handle', handle }, { key: 'taskFile_a2', kind: 'handle', handle }] });
   disco.mapa = { userProfile: `{"id":"${ANA}"}`, ...listas(ANA, { tasks: [{ id: 't', attachments: [{ id: 'a1', kind: 'file' }, { id: 'a2', kind: 'file' }] }] }) };
-  // El programa sabe dónde está el primero; el segundo ya no está ahí.
-  globalThis.chrome = { webview: { postMessageWithAdditionalObjects(texto, objetos) {
-    const { payload: { who, ids } } = JSON.parse(texto);
-    setTimeout(() => ids.forEach((id, i) => {
-      if (id !== 'a1' || objetos[i] !== handle) return window.__almacen.oye('quitar-archivo', `${who}/adjunto/${id}.enlace`);
-      disco.archivos.set(`${who}/adjunto/${id}.enlace`, { bytes: Buffer.from('versión 7, la de hoy'), cambio: 9 });
-      window.__almacen.oye('archivo', `${who}/adjunto/${id}.enlace\n0 20 9`);
-    }), 5);
-  } } };
   let app = await abrir();
-  const desde = performance.now();
   await app.entrar(ANA);
-  mirar('el programa los enlaza él mismo, sin pedir permiso y sin esperar por los que no están', app.archivos.fileOf('adjunto', 'a1', ANA)?.linked === true && performance.now() - desde < 2000, `${Math.round(performance.now() - desde)} ms`);
   mirar('ninguno cuenta como «no está aquí»', (await app.adjuntos.hasAttachment('a1', ANA)) && (await app.adjuntos.hasAttachment('a2', ANA)));
   await app.adjuntos.storeAttachmentCopy('a2', new File(['versión 1, de hace un mes'], 'Ensayo.docx'), ANA); // Wire
   mirar('y una copia que llegue de otro equipo no los sustituye', (await (await app.adjuntos.readAttachment('a2', true, ANA)).text()) === 'versión 7, la de hoy');
-  delete globalThis.chrome;
+  localStorage.setItem(`filesMoved_${ANA}`, String(Date.now() - 40 * DIA));
+  app = await abrir();
+  await app.entrar(ANA);
+  await espera(30);
+  mirar('pasado el mes se va lo demás, y los enlaces no', hayBases().join() === ENLACES && (await (await app.adjuntos.readAttachment('a1', true, ANA)).text()) === 'versión 7, la de hoy', hayBases());
 }
 
 zona('Lo que se borra, se borra');

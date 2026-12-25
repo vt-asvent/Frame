@@ -1,5 +1,4 @@
 import { idle } from '@/lib/cover-shrink';
-import { linkOld } from '@/data/attachments';
 import { adoptFile, allMoved, fileOf, markMoved, passFiles, roomFor, saveFile, type FileKind } from '@/data/files';
 import { dropOldStores, oldDrop, oldDropRows, oldDropSong, oldIds, oldRead, oldRows, oldSongs, oldStoresExist } from '@/data/old-files';
 import { edit, keyOf, stored } from '@/data/stored';
@@ -38,7 +37,7 @@ class NoRoom extends Error {}
 async function move(kind: FileKind, id: string, who: string, name?: string, keep = true): Promise<void> {
   const old = await oldRead(kind, id);
   if (!old) return;
-  if ('handle' in old) return linkOld(id, old.handle, who);
+  if ('handle' in old) return; // un enlace a un archivo de la persona: se queda donde está, para siempre
   if (!fileOf(kind, id, who) && !roomFor(old.blob.size)) throw new NoRoom(`no cabe ${kind} ${id}`);
   await adoptFile(kind, id, who, old, name);
   if (!keep || nativeStore()!.libre() < ROOMY) await oldDrop(kind, id);

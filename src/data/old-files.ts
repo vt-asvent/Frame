@@ -178,9 +178,13 @@ async function runLoose<T>(name: string, store: string, mode: IDBTransactionMode
 export const oldRows = async <T,>(name: string, store: string): Promise<T[]> => (await runLoose(name, store, 'readonly', (s) => s.getAll() as IDBRequest<T[]>)) ?? [];
 export const oldDropRows = (name: string, store: string, keys: IDBValidKey[]): Promise<unknown> => runLoose(name, store, 'readwrite', (s) => keys.forEach((key) => s.delete(key)));
 
-/** Nadie de este equipo las necesita ya. */
-export async function dropOldStores(names = [MUSIC_DB, HANDLES_DB, 'frame-escucha', 'FrameRecordingDraft']): Promise<void> {
-  for (const name of names) {
+/** Nadie de este equipo las necesita ya. Los enlaces a archivos de la persona no caducan: su base se queda con ellos. */
+export async function dropOldStores(): Promise<void> {
+  const rows = await oldRows<OldRow & { key: string }>(HANDLES_DB, HANDLES);
+  const copies = rows.filter((row) => !row.handle);
+  const linked = copies.length < rows.length;
+  if (linked && copies.length > 0) await oldDropRows(HANDLES_DB, HANDLES, copies.map((row) => row.key));
+  for (const name of [MUSIC_DB, ...(linked ? [] : [HANDLES_DB]), 'frame-escucha', 'FrameRecordingDraft']) {
     (await open.get(name)?.catch(() => null))?.close();
     open.delete(name);
     await new Promise<void>((resolve) => {

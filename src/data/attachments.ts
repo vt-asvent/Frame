@@ -34,7 +34,7 @@ const LINK_WAIT_MS = 4000;
  * Le pregunta al programa dónde está cada archivo elegido, y él deja el enlace y
  * lo dice. Devuelve los que quedaron enlazados; los demás no salieron de un disco.
  */
-function link(files: { id: string; file: File | FileSystemFileHandle }[], who: string): Promise<Set<string>> {
+function link(files: { id: string; file: File }[], who: string): Promise<Set<string>> {
   const bridge = (window as { chrome?: { webview?: Bridge } }).chrome?.webview;
   if (!bridge?.postMessageWithAdditionalObjects || files.length === 0) return Promise.resolve(new Set());
   return new Promise((resolve) => {
@@ -58,7 +58,7 @@ function link(files: { id: string; file: File | FileSystemFileHandle }[], who: s
       const message = { cmd: 'enlazar', callback: 0, error: 0, payload: { who, ids: files.map((f) => f.id) }, __TAURI_INVOKE_KEY__: '' };
       bridge.postMessageWithAdditionalObjects!(JSON.stringify(message), files.map((f) => f.file));
     } catch {
-      done(); // este motor web no sabe pasar ese tipo de objeto
+      done(); // alguno no salió de un disco
     }
   });
 }
@@ -112,20 +112,15 @@ export async function storeAttachmentCopy(id: string, file: File, who?: string):
   if (!(await hasAttachment(id, who))) await saveFile('adjunto', id, file, { who, name: file.name });
 }
 
-// --- Los de antes de la 2.0.4, que enlazaba el motor web ---
+// --- Los que enlazó el motor web, antes de la 2.0.4: no dice dónde están, así que siguen leyéndose por él ---
 
 const oldHandle = async (id: string): Promise<FileSystemFileHandle | null> => {
   const old = await oldRead('adjunto', id).catch(() => null);
   return old && 'handle' in old ? old.handle : null;
 };
 
-/** Al mudarse: el programa averigua dónde está y deja su propio enlace. No hace falta el permiso de nadie. */
-export async function linkOld(id: string, handle: FileSystemFileHandle, who: string): Promise<void> {
-  if (!fileOf('adjunto', id, who)) await link([{ id, file: handle }], who);
-}
-
-/** Si el programa no pudo (el archivo ya no está ahí, o el motor web es viejo), como siempre: con el permiso de la persona. */
-async function readOldLink(id: string, ask: boolean, who: string | null): Promise<File | null> {
+/** El permiso que pide el motor web lo contesta el programa (links.rs); con uno viejo, la persona. */
+async function readOldLink(id: string, ask: boolean): Promise<File | null> {
   const found = await oldHandle(id);
   if (!found) return null;
   const handle = found as FileSystemFileHandle & {
@@ -134,9 +129,7 @@ async function readOldLink(id: string, ask: boolean, who: string | null): Promis
   };
   try {
     if (handle.queryPermission && (await handle.queryPermission({ mode: 'read' })) !== 'granted' && (!ask || (await handle.requestPermission?.({ mode: 'read' })) !== 'granted')) return null;
-    const file = await handle.getFile();
-    if (who) void linkOld(id, handle, who);
-    return file;
+    return await handle.getFile();
   } catch {
     return null; // se movió, o ya no existe
   }
@@ -145,7 +138,7 @@ async function readOldLink(id: string, ask: boolean, who: string | null): Promis
 /** El archivo, como está ahora mismo. null si ya no está o no se puede leer. `ask`: la persona lo pidió, se le puede preguntar. */
 export async function readAttachment(id: string, ask = true, who = activeProfileId()): Promise<File | null> {
   const found = await readStored('adjunto', id, who).catch(() => null);
-  if (!found) return readOldLink(id, ask, who);
+  if (!found) return readOldLink(id, ask);
   return new File([found.blob], found.name, { type: found.blob.type, lastModified: found.at });
 }
 
