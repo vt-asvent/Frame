@@ -141,7 +141,7 @@ export default function InterruptedSessionManager({ session, onDone }: Interrupt
     const picked = courses.filter((c) => selectedSubjectIds.includes(c.id));
     // `addStudySession` se lleva consigo las anotaciones de la sesión: es
     // justamente lo que rescata el caso de las anotaciones huérfanas.
-    addStudySession({
+    const saved = addStudySession({
       durationSec: studiedSeconds,
       sessionType: session.timerMode === 'focus' ? 'Temporizador' : 'Cronómetro',
       perception: isRendimiento ? perception : 0,
@@ -154,6 +154,7 @@ export default function InterruptedSessionManager({ session, onDone }: Interrupt
       // en que se estudió y no para hoy.
       endedAt: session.suspendedAt ?? session.updatedAt,
     });
+    if (!saved) return; // no cabía: el rescate sigue abierto
     // Igual que al cerrar una sesión en Estudio: las tareas marcadas suben en
     // proporción duración de la sesión / tiempo estimado de cada una.
     applySessionProgressToTasks(selectedTaskIds, studiedSeconds / 60);

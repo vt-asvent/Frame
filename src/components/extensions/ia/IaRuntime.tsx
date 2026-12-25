@@ -16,8 +16,9 @@ import { useToast } from '@/hooks/use-toast';
 import { useCourse } from '@/context/CourseContext';
 import { extRead, extWrite, onExtensionTeardown, useExtensionOn } from '@/lib/extensions/store';
 import { IA, IA_INSTRUCTIONS, IA_TOOLS, isReadOnly } from '@/lib/extensions/ia/tools';
-import type { IaEnv } from '@/lib/extensions/ia/handlers';
+import type { IaBefore, IaEnv } from '@/lib/extensions/ia/handlers';
 import { IA_CLOUD_CHANGED, readCloudOn, revokeCloud, startCloudLink, type CloudReply } from '@/lib/extensions/ia/cloud';
+import { IA_PEOPLE_CHANGED, iaAllowed } from '@/lib/extensions/ia/permiso';
 import { tr } from '@/lib/i18n';
 
 // ============================================================
@@ -77,6 +78,22 @@ function logActivity(entry: IaActivity) {
   window.dispatchEvent(new Event(IA_ACTIVITY_CHANGED));
 }
 
+// Los textos que cambió una IA, como estaban antes. La clave acaba en `_<uid>`: son de esa
+// persona (nadie más los ve) y se van al eliminar su cuenta (account.ts).
+const MAX_BEFORE = 20;
+const MAX_BEFORE_CHARS = 200_000;
+const beforeKey = (uid: string) => `antes_${uid}`;
+export const readIaBefore = (uid: string | undefined): IaBefore[] => (uid ? extRead<IaBefore[]>(IA, beforeKey(uid), []) : []);
+
+function keepBefore(uid: string, entry: IaBefore): void {
+  let room = MAX_BEFORE_CHARS;
+  const list = [entry, ...readIaBefore(uid)].slice(0, MAX_BEFORE).filter((item) => (room -= item.text.length) >= 0);
+  extWrite(IA, beforeKey(uid), list);
+  // extWrite calla si no cabe: sin copia de lo anterior no se reemplaza nada.
+  if (readIaBefore(uid)[0]?.at !== entry.at) throw new Error('no hay espacio para guardar cómo estaba el texto; no se cambió nada.');
+  window.dispatchEvent(new Event(IA_ACTIVITY_CHANGED));
+}
+
 /** ¿Este equipo atiende a los chats de la web? Cambia en vivo. */
 export function useCloudOn(): boolean {
   const [on, setOn] = useState(readCloudOn);
@@ -86,6 +103,17 @@ export function useCloudOn(): boolean {
     return () => window.removeEventListener(IA_CLOUD_CHANGED, update);
   }, []);
   return on;
+}
+
+/** ¿Permitió esta persona que las IA de este equipo vean sus datos? Cambia en vivo. */
+export function useIaAllowed(uid: string | undefined): boolean {
+  const [, repaint] = useState(0);
+  useEffect(() => {
+    const update = () => repaint((n) => n + 1);
+    window.addEventListener(IA_PEOPLE_CHANGED, update);
+    return () => window.removeEventListener(IA_PEOPLE_CHANGED, update);
+  }, []);
+  return iaAllowed(uid);
 }
 
 const settle = () => new Promise<void>((resolve) => window.setTimeout(resolve, 120));
@@ -99,6 +127,7 @@ export default function IaRuntime() {
   const ctxRef = useRef(course);
   ctxRef.current = course;
   const uid = course.userProfile?.id;
+  const allowed = useIaAllowed(uid);
   // Los chats de la web necesitan una cuenta de Frame: el relé es por cuenta.
   const account = !!uid && course.userProfile?.isGuest !== true;
   const cloudOn = useCloudOn();
@@ -120,12 +149,12 @@ export default function IaRuntime() {
   // Abrir o cerrar el puente.
   useEffect(() => {
     if (!isTauri()) return;
-    if (!on || !uid) {
+    if (!on || !uid || !allowed) {
       void invoke('ia_bridge_stop').catch(() => undefined);
       return;
     }
     void invoke('ia_bridge_start', { tools: IA_TOOLS, instructions: IA_INSTRUCTIONS }).catch((error) => console.error('[frame.ia] puente', error));
-  }, [on, uid]);
+  }, [on, uid, allowed]);
 
   // Una sola cola para el puente local y la nube.
   const queueRef = useRef<Promise<unknown>>(Promise.resolve());
@@ -138,6 +167,11 @@ export default function IaRuntime() {
   const execute = async (tool: string, args: unknown, rawClient: string | undefined, via?: 'nube'): Promise<CloudReply> => {
     const client = clientLabel(rawClient);
     const env: IaEnv = {
+      client,
+      keep: (before) => {
+        const owner = ctxRef.current.userProfile?.id;
+        if (owner) keepBefore(owner, before);
+      },
       ctx: () => ctxRef.current,
       settle,
       confirm: (what) =>
@@ -169,7 +203,7 @@ export default function IaRuntime() {
 
   // Atender las llamadas del puente local, en orden.
   useEffect(() => {
-    if (!isTauri() || !on || !uid) return;
+    if (!isTauri() || !on || !uid || !allowed) return;
     let disposed = false;
     const unlisten = listen<BridgeCall>('ia-bridge-call', (event) => {
       if (disposed) return;
@@ -183,7 +217,7 @@ export default function IaRuntime() {
       disposed = true;
       void unlisten.then((stop) => stop());
     };
-  }, [on, uid, enqueue]);
+  }, [on, uid, allowed, enqueue]);
 
   // Y las de los chats de la web, por el relé (en la misma cola).
   useEffect(() => {

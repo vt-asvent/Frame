@@ -1,5 +1,7 @@
+import { joinHabit } from '@/lib/habit-days';
 import { SCOPED_KEYS, applyLocalData, readCloudForm } from '@/lib/storage-snapshot';
-import { isCollection, noteRemoteChanges, recordId, recordPrint, syncedPrints } from '@/lib/sync-merge';
+import { isCollection, noteRemoteChanges, readMarks, recordId, recordPrint, syncedPrints } from '@/lib/sync-merge';
+import type { Habit } from '@/types';
 
 // ============================================================
 // Cambios que viajan al instante por el canal en vivo (1.6.8).
@@ -260,6 +262,7 @@ export function applyDelta(uid: string, changes: DeltaChange[]): DeltaChange[] {
   if (!base) return [];
   const applied: DeltaChange[] = [];
   const next: Record<string, unknown> = {};
+  const marks = readMarks(uid);
 
   const byKey = new Map<string, DeltaChange[]>();
   for (const change of changes) {
@@ -283,11 +286,20 @@ export function applyDelta(uid: string, changes: DeltaChange[]): DeltaChange[] {
         // Cambio propio pendiente (editado o borrado aquí desde la última
         // sincronización): no se toca; lo decide la fusión completa.
         if (local !== undefined ? prints[change.id] !== recordPrint(local) : prints[change.id] !== undefined) continue;
+        // Llegó tarde: lo que hay aquí (o su borrado) es igual o más nuevo.
+        const mark = marks.collections?.[key]?.[change.id];
+        const known = mark?.d ?? mark?.u;
+        if (known && known >= change.at) continue;
         if (change.deleted) {
-          if (index < 0) continue;
+          if (index < 0) {
+            // El borrado llegó antes que su alta: se recuerda para no resucitarlo.
+            noteRemoteChanges(uid, [change]);
+            continue;
+          }
           rows.splice(index, 1);
         } else if (change.record && typeof change.record === 'object') {
-          if (index >= 0) rows[index] = change.record as Record<string, unknown>;
+          if (index >= 0 && key === 'habits') rows[index] = joinHabit(change.record as unknown as Habit, rows[index] as unknown as Habit, change.at, known) as unknown as Record<string, unknown>;
+          else if (index >= 0) rows[index] = change.record as Record<string, unknown>;
           else rows.push(change.record as Record<string, unknown>);
         } else continue;
         touched = true;
@@ -298,7 +310,7 @@ export function applyDelta(uid: string, changes: DeltaChange[]): DeltaChange[] {
       const change = list[list.length - 1];
       const synced = base.scalars[key];
       const pending = current === undefined ? synced !== undefined : synced !== recordPrint(current);
-      if (pending || change.value === undefined) continue;
+      if (pending || change.value === undefined || (marks.scalars?.[key] ?? '') >= change.at) continue;
       next[key] = change.value;
       applied.push(change);
     }

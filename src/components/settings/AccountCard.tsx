@@ -18,7 +18,7 @@ import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useToast } from '@/hooks/use-toast';
 import { wipeLocalAccountData } from '@/lib/account';
-import { markAccountDeletion } from '@/lib/account-deletion';
+import { leaveDeletedNotice, markAccountDeletion } from '@/lib/account-deletion';
 import { listInstalled } from '@/lib/extensions/store';
 import { IA } from '@/lib/extensions/ia/tools';
 import { revokeCloud } from '@/lib/extensions/ia/cloud';
@@ -45,12 +45,7 @@ const WHAT_IS_LOST = [
   'Imágenes de perfil, portadas y personalización',
 ];
 
-type DeletePhase = 'confirm' | 'working' | 'done';
-
-interface DeleteOutcome {
-  mode: DeleteAccountMode;
-  remoteError: string | null;
-}
+type DeletePhase = 'confirm' | 'working';
 
 /**
  * Rueda de la cuenta (Ajustes) y su menú pequeño, anclado a ella: vincular
@@ -81,8 +76,6 @@ export default function AccountMenu({ userProfile }: { userProfile: UserProfile 
   const [phase, setPhase] = useState<DeletePhase>('confirm');
   const [confirmText, setConfirmText] = useState('');
   const [understood, setUnderstood] = useState(false);
-  const [outcome, setOutcome] = useState<DeleteOutcome | null>(null);
-  const [isWiping, setIsWiping] = useState(false);
 
   // Solo las cuentas de Supabase tienen identificador estable: en las sesiones
   // locales, cerrar sesión generaría un perfil nuevo y dejaría los datos
@@ -101,7 +94,6 @@ export default function AccountMenu({ userProfile }: { userProfile: UserProfile 
   const openDeleteDialog = () => {
     setConfirmText('');
     setUnderstood(false);
-    setOutcome(null);
     setPhase('confirm');
     setDeleteOpen(true);
   };
@@ -171,11 +163,20 @@ export default function AccountMenu({ userProfile }: { userProfile: UserProfile 
       }
 
       if (remoteError) console.error('Borrado remoto parcial:', remoteError);
-      // El cierre de sesión y la purga local se dejan para el botón final: al
-      // cerrar sesión el layout devuelve a la pantalla de acceso y desmontaría
-      // este menú, con lo que el usuario nunca vería el resultado.
-      setOutcome({ mode, remoteError });
-      setPhase('done');
+      // Primero se borra y después se dice (2.0.3): hasta la 2.0.2 el recuadro lo daba por hecho y el borrado del
+      // equipo esperaba a otro botón. Cerrar la sesión desmonta este menú: el resultado lo enseña la pantalla de
+      // acceso tras recargar (AuthForm).
+      const notice = `${outcomeMessage(mode, remoteError)} ${tr('Los archivos que ya hubieras guardado por tu cuenta en carpetas del equipo (audios exportados, música copiada) siguen donde los dejaste.')}`;
+      try {
+        // Fuera la sesión de TODOS los equipos: si solo se purgaron los datos, otro los volvería a subir.
+        if (isCloud) await signOut({ everywhere: true });
+      } catch {
+        /* la sesión ya puede estar invalidada en el servidor */
+      }
+      await wipeLocalAccountData(userProfile.id);
+      leaveDeletedNotice(isCloud && mode === 'full' && !remoteError ? tr('Cuenta eliminada') : tr('Datos eliminados'), notice);
+      // Recarga dura: cualquier desmontaje de React dispararía el respaldo automático del layout y resucitaría los datos.
+      window.location.reload();
     } catch (error) {
       console.error('No se pudo eliminar la cuenta:', error);
       setPhase('confirm');
@@ -187,15 +188,14 @@ export default function AccountMenu({ userProfile }: { userProfile: UserProfile 
     }
   };
 
-  const outcomeMessage = (): string => {
-    if (!outcome) return '';
-    if (outcome.remoteError) {
+  const outcomeMessage = (mode: DeleteAccountMode, remoteError: string | null): string => {
+    if (remoteError) {
       return tr('Se eliminó todo lo guardado en este dispositivo, pero el borrado en la nube quedó incompleto. Escribe a {SUPPORT_EMAIL} para terminarlo.', { SUPPORT_EMAIL });
     }
     if (!isCloud) {
       return tr('Se eliminó todo lo que la aplicación guardaba en este dispositivo. No había ningún dato en la nube.');
     }
-    if (outcome.mode === 'full') {
+    if (mode === 'full') {
       return tr('Tu cuenta y todos tus datos se eliminaron por completo, aquí y en la nube.');
     }
     return tr('Se eliminaron todos tus datos, aquí y en la nube, y se cerró tu sesión. Tu correo sigue registrado como cuenta de acceso: si quieres retirarlo también, escribe a {SUPPORT_EMAIL}.', { SUPPORT_EMAIL });
@@ -301,49 +301,11 @@ export default function AccountMenu({ userProfile }: { userProfile: UserProfile 
       <AlertDialog
         open={deleteOpen}
         onOpenChange={(open) => {
-          // Durante y después del borrado el cierre solo ocurre por el botón.
+          // Durante el borrado no se cierra: termina recargando.
           if (!open && phase === 'confirm') setDeleteOpen(false);
         }}
       >
         <AlertDialogContent className="max-h-[90vh] overflow-y-auto">
-          {phase === 'done' ? (
-            <>
-              <AlertDialogHeader>
-                <AlertDialogTitle>
-                  {isCloud && outcome?.mode === 'full' && !outcome.remoteError
-                    ? tr('Cuenta eliminada')
-                    : tr('Datos eliminados')}
-                </AlertDialogTitle>
-                <AlertDialogDescription>{outcomeMessage()}</AlertDialogDescription>
-              </AlertDialogHeader>
-              <p className="text-xs text-muted-foreground">
-                {tr('Los archivos que ya hubieras guardado por tu cuenta en carpetas del equipo (audios exportados, música copiada) siguen donde los dejaste.')}
-              </p>
-              <AlertDialogFooter>
-                <AlertDialogAction
-                  disabled={isWiping}
-                  onClick={async (event) => {
-                    event.preventDefault();
-                    setIsWiping(true);
-                    try {
-                      // Cuenta borrada: fuera la sesión de TODOS los equipos (si solo
-                      // se purgaron los datos, otro equipo los volvería a subir).
-                      await signOut({ everywhere: true });
-                    } catch {
-                      /* la sesión ya puede estar invalidada en el servidor */
-                    }
-                    await wipeLocalAccountData(userProfile?.id);
-                    // Recarga dura: cualquier desmontaje de React dispararía el
-                    // respaldo automático del layout y resucitaría los datos.
-                    window.location.reload();
-                  }}
-                >
-                  {isWiping && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />}
-                  {tr('Volver a la pantalla de acceso')}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </>
-          ) : (
             <>
               <AlertDialogHeader>
                 <AlertDialogTitle className="text-destructive">{deleteTitle}</AlertDialogTitle>
@@ -419,7 +381,6 @@ export default function AccountMenu({ userProfile }: { userProfile: UserProfile 
                 </AlertDialogAction>
               </AlertDialogFooter>
             </>
-          )}
         </AlertDialogContent>
       </AlertDialog>
     </>

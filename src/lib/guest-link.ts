@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { buildTransferFile, importTransferFile, type ImportResult } from '@/lib/data-transfer';
 import { getImage, saveImage } from '@/lib/music-db';
 import { reassignSongs } from '@/lib/profile-scope';
+import { reassignDrafts } from '@/lib/recording-draft';
 import { moveListening } from '@/lib/listening';
 import { SCOPED_KEYS } from '@/lib/storage-snapshot';
 import type { UserProfile } from '@/types';
@@ -228,6 +229,7 @@ export async function mergeGuestIntoAccount(
   mergeRemainingKeys(guest.id, accountUid);
   // La música no va en el archivo: es del perfil (1.6.7) y pasa a la cuenta.
   await reassignSongs(guest.id, accountUid);
+  await reassignDrafts(guest.id, accountUid).catch(() => undefined);
   // Y lo que escuchó (1.8.0).
   await moveListening(guest.id, accountUid).catch(() => undefined);
   await applyGooglePicture(accountUid, picture);

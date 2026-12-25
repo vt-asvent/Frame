@@ -25,7 +25,9 @@
 // claves ni de filas) para no escribir en la nube lo que ya está allí.
 // ============================================================
 
+import { joinHabit } from '@/lib/habit-days';
 import { KNOWN_KEYS, type LocalSnapshot } from '@/lib/storage-snapshot';
+import type { Habit } from '@/types';
 
 /** Se aplicó algo llegado de la nube (lo emite el layout; ver supabase/sync.ts). Aquí, para no cargar el cliente. */
 export const CLOUD_APPLIED_EVENT = 'frame:cloud-applied';
@@ -324,12 +326,17 @@ export function noteLocalEdits<T extends EditedChange>(uid: string, changes: T[]
   edits.s = edits.s ?? {};
   for (const change of changes) {
     if (change.id === undefined) {
-      change.at = causalStamp(change.at, meta.scalars?.[change.key]);
-      edits.s[change.key] = [change.at, printOf(change.value)];
+      const noted = edits.s[change.key];
+      const print = printOf(change.value);
+      // Ya anotado y sin volver a cambiar (Frame se reabrió sin red): conserva su hora.
+      change.at = causalStamp(noted?.[1] === print ? noted[0] : change.at, meta.scalars?.[change.key]);
+      edits.s[change.key] = [change.at, print];
     } else {
       const previous = meta.collections?.[change.key]?.[change.id];
-      change.at = causalStamp(change.at, previous?.d ?? previous?.u);
-      (edits.c[change.key] = edits.c[change.key] ?? {})[change.id] = [change.at, change.deleted ? null : printOf(change.record)];
+      const noted = edits.c[change.key]?.[change.id];
+      const print = change.deleted ? null : printOf(change.record);
+      change.at = causalStamp(noted && noted[1] === print ? noted[0] : change.at, previous?.d ?? previous?.u);
+      (edits.c[change.key] = edits.c[change.key] ?? {})[change.id] = [change.at, print];
     }
   }
   try {
@@ -345,9 +352,10 @@ export function noteLocalEdits<T extends EditedChange>(uid: string, changes: T[]
  * las marcas. Devuelve el estado listo para fusionar.
  *
  * `now` se pasa como parámetro para que las pruebas y las llamadas encadenadas
- * usen exactamente el mismo instante.
+ * usen exactamente el mismo instante. `sent`: lo que este mismo ciclo ya subió
+ * en un intento anterior; lo que estaba ahí y ya no está también se lapida.
  */
-export function buildLocalState(uid: string, data: LocalSnapshot, now: Iso): SyncState {
+export function buildLocalState(uid: string, data: LocalSnapshot, now: Iso, sent: LocalSnapshot | null = null): SyncState {
   const meta = readJson<SyncMeta>(metaKey(uid), emptyMeta());
   meta.collections = meta.collections ?? {};
   meta.scalars = meta.scalars ?? {};
@@ -396,12 +404,57 @@ export function buildLocalState(uid: string, data: LocalSnapshot, now: Iso): Syn
       for (const id of Object.keys(previous)) {
         if (!seen.has(id)) marks[id] = { d: stamp(edited?.[id], null, marks[id]?.d ?? marks[id]?.u) };
       }
+      // Lo creado y borrado sin llegar a la foto de referencia: pudo viajar entre medias.
+      const gone = new Set<string>(Object.keys(edited ?? {}));
+      for (const record of asArray(sent?.[key])) gone.add(recordId(record) ?? '');
+      gone.delete('');
+      for (const id of gone) {
+        if (!seen.has(id) && previous[id] === undefined) marks[id] = { d: stamp(edited?.[id], null, marks[id]?.d ?? marks[id]?.u) };
+      }
     } else if (first || base?.scalars[key] !== printOf(data[key]) || !meta.scalars[key]) {
       meta.scalars[key] = stamp(edits?.s?.[key], printOf(data[key]), meta.scalars[key]);
     }
   }
 
   return { data, meta, v: 2 };
+}
+
+/**
+ * ¿Está aquí todo lo que la foto de referencia dice que había? Si falta una clave
+ * conocida (lista ilegible, o colección que estrena esta versión), ni la sonda ni el
+ * atajo valen: subir sin ella la borraría de la nube.
+ */
+export function nothingMissing(uid: string, data: LocalSnapshot): boolean {
+  const base = readBase(uid);
+  if (!base) return true;
+  for (const key of Object.keys(base.collections)) if (KNOWN_KEYS.has(key) && !Array.isArray(data[key])) return false;
+  for (const key of Object.keys(base.scalars)) if (KNOWN_KEYS.has(key) && !(key in data)) return false;
+  return true;
+}
+
+/** Las marcas de este dispositivo (sync-delta.ts compara con ellas lo que llega en vivo). */
+export const readMarks = (uid: string): SyncMeta => readJson<SyncMeta>(metaKey(uid), emptyMeta());
+
+/**
+ * Este equipo lleva fuera más que la vida de una lápida: lo que la nube no tiene, no
+ * tiene marca y aquí no cambió desde entonces se borró mientras tanto. Lo quita de
+ * `local` para que la fusión no lo resucite. Una colección que falta entera no cuenta.
+ */
+export function dropSilentlyDeleted(uid: string, local: SyncState, remote: SyncState, seenAt: Iso | null, now: Iso): void {
+  if (!seenAt || Date.parse(now) - Date.parse(seenAt) <= TOMBSTONE_TTL_MS) return;
+  const base = readBase(uid);
+  if (!base) return;
+  for (const [key, prints] of Object.entries(base.collections)) {
+    if (!isCollection(key) || !Array.isArray(remote.data[key]) || !Array.isArray(local.data[key])) continue;
+    const there = new Set(asArray(remote.data[key]).map(recordId));
+    const marks = remote.meta.collections[key] ?? {};
+    local.data[key] = asArray(local.data[key]).filter((record) => {
+      const id = recordId(record);
+      if (!id || there.has(id) || marks[id] || prints[id] !== printOf(record)) return true;
+      delete local.meta.collections[key]?.[id];
+      return false;
+    });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -525,11 +578,20 @@ export function mergeStates(local: SyncState, remote: SyncState, now: Iso): Sync
       // explique), se toma el del otro: sin una lápida explícita NUNCA se
       // pierde un dato. Pasa, por ejemplo, cuando la colección local estaba
       // corrupta y se descartó: quedan sus marcas pero no sus registros.
-      const record =
-        (winner === 'remote' ? remoteById.get(id) : localById.get(id)) ??
-        remoteById.get(id) ??
-        localById.get(id);
+      const mine = localById.get(id);
+      const theirs = remoteById.get(id);
+      const record = (winner === 'remote' ? theirs : mine) ?? theirs ?? mine;
       if (!record) continue;
+      const other = record === mine ? theirs : mine;
+      if (key === 'habits' && other) {
+        // Los días de un hábito, uno a uno. Si sale algo que ninguno tenía, su marca es
+        // posterior a las dos: los dos equipos calculan lo mismo y no se la devuelven.
+        const [winAt, loseAt] = record === mine ? [localStamp, remoteStamp] : [remoteStamp, localStamp];
+        const joined = joinHabit(record as unknown as Habit, other as unknown as Habit, winAt, loseAt) as unknown as Record<string, unknown>;
+        byId.set(id, joined);
+        marks[id] = { u: joined === record ? mark?.u ?? now : justAfter(newer(loseAt, winAt) ? loseAt! : winAt ?? now) };
+        continue;
+      }
       byId.set(id, record);
       marks[id] = { u: mark?.u ?? now };
     }

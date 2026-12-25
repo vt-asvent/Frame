@@ -14,6 +14,8 @@
 // temporizador la tiene abierta.
 // ============================================================
 
+import { announceNoSpace, isQuotaError } from '@/lib/safe-storage';
+
 const DB_NAME = 'FrameFileHandles';
 /** Nombre de la base, para que el borrado de cuenta pueda eliminarla. */
 export const FILE_HANDLES_DB_NAME = DB_NAME;
@@ -37,13 +39,21 @@ const openDB = (): Promise<IDBDatabase> =>
 
 const put = async (entry: StoredEntry): Promise<void> => {
   const db = await openDB();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).put(entry);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-  db.close();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      tx.oncomplete = () => resolve();
+      // Con el disco lleno el motor anula al comprometer y solo avisa por aquí.
+      tx.onabort = () => {
+        const error = tx.error ?? new DOMException('IndexedDB', 'AbortError');
+        if (isQuotaError(error)) announceNoSpace('disk');
+        reject(error);
+      };
+      tx.objectStore(STORE).put(entry);
+    });
+  } finally {
+    db.close();
+  }
 };
 
 const get = async (key: string): Promise<StoredEntry | undefined> => {
@@ -236,6 +246,7 @@ export async function deleteAttachment(attachmentId: string): Promise<void> {
       tx.objectStore(STORE).delete(attachmentKey(attachmentId));
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
+      tx.onabort = () => resolve(); // sin esto, quien lo espera se quedaría colgado
     });
     db.close();
   } catch {

@@ -35,6 +35,8 @@ const COBERTURA = {
   syncStatus: 'equipo · último intento de sincronizar',
   imageSyncBase: 'equipo · qué imágenes se subieron o bajaron aquí',
   imageSyncDeleted: 'equipo · imágenes borradas aquí, hasta avisar a la nube',
+  pendingPurge: 'equipo · archivos de lo borrado aquí que aún hay que limpiar',
+  antes: 'equipo · textos que una IA reemplazó, para recuperarlos',
   imageRefsNotified: 'equipo · avisos de imágenes ya enseñados',
   songKeys: 'equipo · índice id → clave de las canciones de este equipo',
   songFavoritesSeeded: 'equipo · marca de la migración de corazones de la 1.6.9',

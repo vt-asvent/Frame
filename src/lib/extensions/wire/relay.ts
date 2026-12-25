@@ -4,7 +4,7 @@ import { extRead, extWrite, onExtensionTeardown } from '@/lib/extensions/store';
 import { libraryKeys } from '@/lib/song-keys';
 import { getImage, getImageRecord, getRecordingAudio, listRecordingAudioIds, saveImage, saveRecordingAudio } from '@/lib/music-db';
 import { entityOfImage, isEntityImageKey, readImageRefs, reconcileImageRefs, type ImageRef } from '@/lib/image-refs';
-import { fingerprint } from '@/lib/profile-scope';
+import { activeProfileId, fingerprint, profilesOnDevice } from '@/lib/profile-scope';
 import { importLyrics, storedLyrics, type SongLyrics } from '@/lib/lyrics';
 import { hasAttachment, readAttachment, storeAttachmentCopy } from '@/lib/file-handles';
 import { sendPeerMessage } from '@/lib/sync-peers';
@@ -106,6 +106,8 @@ const RECORDINGS_FROM = 3;
 export interface WireConnection {
   email: string;
   connectedAt: string;
+  /** Perfil de Frame que conectó este Drive (2.0.3): en este equipo solo releva para esa persona. */
+  owner?: string;
 }
 
 export interface WireItemView {
@@ -161,7 +163,7 @@ export interface WireStatus {
 
 let status: WireStatus = {
   phase: 'off',
-  account: extRead<WireConnection | null>(WIRE, 'connection', null)?.email ?? null,
+  account: null, // lo pone openWireFor, cuando se sabe quién abrió Frame
   lastSync: null,
   error: null,
   reauth: false,
@@ -203,7 +205,50 @@ export function useWireStatus(): WireStatus {
 // Cuenta de Drive
 // ------------------------------------------------------------
 
-export const wireConnection = () => extRead<WireConnection | null>(WIRE, 'connection', null);
+const savedConnection = () => extRead<WireConnection | null>(WIRE, 'connection', null);
+
+/** El Drive de quien tiene Frame abierta; null si no conectó ninguno, aunque aquí haya uno de otra persona. */
+export const wireConnection = (): WireConnection | null => {
+  const saved = savedConnection();
+  return saved?.owner && saved.owner === activeProfileId() ? saved : null;
+};
+/** Aquí hay un Drive conectado, pero no es de quien tiene Frame abierta. */
+export const wireOfAnother = (): boolean => !!savedConnection() && !wireConnection();
+
+/** Hasta la 2.0.2 la conexión no decía de quién era. Se atribuye solo si no hay duda: hay un único perfil, o uno
+ *  solo de ellos relevó con ella. Si no, de nadie: quien la quiera la conecta otra vez. Nunca «a quien esté abierto». */
+async function ownerOfOldConnection(): Promise<string | null> {
+  const profiles = [...profilesOnDevice()];
+  if (profiles.length === 1) return profiles[0];
+  const used: string[] = [];
+  for (const uid of profiles) if (extRead<unknown>(WIRE, stateName(await userTagOf(uid)), null)) used.push(uid);
+  return used.length === 1 ? used[0] : null;
+}
+
+/** Frame se abrió con esta persona: de quién es el Drive de aquí, y nada en memoria de la anterior. */
+export async function openWireFor(): Promise<void> {
+  const saved = savedConnection();
+  if (saved && !saved.owner) {
+    const owner = await ownerOfOldConnection();
+    if (owner) extWrite(WIRE, 'connection', { ...saved, owner } satisfies WireConnection);
+  }
+  access = null;
+  latest = null;
+  currentUserTag = null;
+  calm();
+  mismatched.clear();
+  deviceCache.clear();
+  recentUploads.clear();
+  const own = wireConnection();
+  patch({ phase: own ? 'idle' : 'off', account: own?.email ?? null, lastSync: null, items: [], devices: [], log: [], pendingDown: 0, pendingUp: 0, transfer: null, error: null, reauth: false, otherDrive: false, outdated: [] });
+}
+
+/** Al eliminar una cuenta: si el Drive de aquí era suyo (o no se sabe de quién), se retira el permiso y se borra su llave. */
+export async function forgetWireOf(uids: Set<string>): Promise<void> {
+  const saved = savedConnection();
+  if (saved && (!saved.owner || uids.has(saved.owner))) await disconnectWire();
+  for (const uid of uids) extWrite(WIRE, stateName(await userTagOf(uid)), null);
+}
 
 /** El relevo está encendido en este equipo (lo dice WireRuntime al montarse y al parar). */
 let runtimeOn = false;
@@ -262,6 +307,8 @@ export const chooseDriveAccount = (...args: Parameters<typeof authorizeDrive>) =
 
 /** Paso 2: el usuario confirmó esa cuenta. También sirve para volver a conectar. */
 export async function confirmDriveAccount(grant: Awaited<ReturnType<typeof authorizeDrive>>): Promise<void> {
+  // El de otra persona deja de usarse aquí: se retira su permiso, no se hereda.
+  if (wireOfAnother()) await disconnectWire();
   const before = wireConnection();
   const sameAccount = !!before && before.email.toLowerCase() === grant.email.toLowerCase();
   // Si aquí no había una llave legible, este equipo es nuevo para el relevo aunque sus datos
@@ -280,7 +327,7 @@ export async function confirmDriveAccount(grant: Awaited<ReturnType<typeof autho
   access = { token: grant.accessToken, expiresAt: grant.expiresAt };
   calm();
   mismatched.clear();
-  extWrite(WIRE, 'connection', { email: grant.email, connectedAt: sameAccount && hadKey ? before!.connectedAt : new Date().toISOString() } satisfies WireConnection);
+  extWrite(WIRE, 'connection', { email: grant.email, connectedAt: sameAccount && hadKey ? before!.connectedAt : new Date().toISOString(), owner: activeProfileId() ?? undefined } satisfies WireConnection);
   await device();
   patch({ account: grant.email, phase: 'idle', error: null, reauth: false, otherDrive: false });
   note('info', tr('Conectado a Google Drive ({email}).', { email: grant.email }));

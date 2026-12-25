@@ -18,7 +18,11 @@
 // playlist reescribe esa sola.
 // ============================================================
 
-import type { Playlist } from '@/types';
+/** Lo que se ordena arrastrando: playlists, tareas y recursos (2.0.3). */
+interface Ordered {
+  id: string;
+  order?: number;
+}
 
 /** Por debajo de esta separación entre vecinas, se renumera todo una vez. */
 const MIN_GAP = 1e-6;
@@ -54,9 +58,9 @@ function longestIncreasing(values: (number | null)[]): Set<number> {
  * final, como estaba), con `order` cambiado SOLO en las playlists que hace
  * falta. Las demás son el mismo objeto de antes.
  */
-export function reorderPlaylists(previous: Playlist[], orderedIds: string[]): Playlist[] {
+export function reorderPlaylists<T extends Ordered>(previous: T[], orderedIds: string[]): T[] {
   const byId = new Map(previous.map((playlist) => [playlist.id, playlist]));
-  const next: Playlist[] = [];
+  const next: T[] = [];
   for (const id of orderedIds) {
     const found = byId.get(id);
     if (found) {
@@ -91,12 +95,19 @@ export function reorderPlaylists(previous: Playlist[], orderedIds: string[]): Pl
       assigned[i + k - 1] = value;
     }
     if (left !== null && right !== null && (right - left) / (count + 1) < MIN_GAP) renumber = true;
+    // Tareas y recursos llevan la hora como número (~1,8 billones): ahí ya no caben decimales tan finos
+    // y el número de en medio sale igual que el de un lado mucho antes de llegar a MIN_GAP.
+    for (let k = i; k < j; k++) if ((k > 0 && assigned[k] <= assigned[k - 1]) || (right !== null && assigned[k] >= right)) renumber = true;
     i = j;
   }
 
-  // Sin números útiles (listas de antes de la 1.6.8) o sin hueco entre dos
-  // vecinas tras muchísimos arrastres: 0, 1, 2… una vez.
-  if (renumber) for (let i = 0; i < next.length; i++) assigned[i] = i;
+  // Sin números útiles (listas de antes de la 1.6.8) o sin hueco entre dos vecinas tras muchos
+  // arrastres: enteros seguidos una vez, desde donde ya estaba la lista (así las tareas de una
+  // asignatura no saltan por delante de las demás). Una lista sin números queda 0, 1, 2…
+  if (renumber) {
+    const slots = values.map((value) => Math.ceil(value ?? 0)).sort((x, y) => x - y);
+    for (let i = 0; i < next.length; i++) assigned[i] = i === 0 ? slots[0] : Math.max(slots[i], assigned[i - 1] + 1);
+  }
 
   return next.map((playlist, i) => (playlist.order === assigned[i] ? playlist : { ...playlist, order: assigned[i] }));
 }

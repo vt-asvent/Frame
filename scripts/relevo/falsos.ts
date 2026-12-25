@@ -92,6 +92,9 @@ export const entityOfImage = (_uid: string, id: string) => ({ name: id });
 export const reconcileImageRefs = async () => undefined;
 
 // --- @/lib/profile-scope ---
+/** El perfil abierto en el equipo: el dueño de su contexto. */
+export const activeProfileId = () => equipo().uid ?? null;
+export const profilesOnDevice = () => new Set([activeProfileId()].filter(Boolean));
 export async function fingerprint(dataUrl: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(dataUrl));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 16);

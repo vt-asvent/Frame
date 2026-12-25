@@ -31,6 +31,7 @@ import { clampLimit, loadRecordingLimit, sanitizeRecordingLimit } from '@/compon
 import { useCourse } from '@/context/CourseContext';
 import { deleteRecordingAudio, saveRecordingAudio } from '@/lib/music-db';
 import { QUICK_RECORDING_EVENT } from '@/lib/quick-recording';
+import { draftWriter, takeRescue, type DraftWriter } from '@/lib/recording-draft';
 import { useToast } from '@/hooks/use-toast';
 import type { Recording, RecordingImportance, RecordingKind } from '@/types';
 import { ImportancePicker, KindPicker } from '@/components/recordings/RecordingPickers';
@@ -43,6 +44,7 @@ import {
   minutesLabel,
   saveRecordingSettings,
   setRecorderBusy,
+  setRecorderFinisher,
   type RecordingSettings,
 } from '@/lib/recordings';
 import { dateLocale, tr, useLang } from '@/lib/i18n';
@@ -60,6 +62,10 @@ type SegmentReason = StopReason | 'rotate' | 'rotate-fallback';
 /** Contexto privado de cada grabadora: evita carreras entre el cierre de una
  *  parte y el arranque de la siguiente. */
 interface SegmentCtx {
+  /** El id que tendrán su audio y su ficha. */
+  id: string;
+  /** La copia que se va guardando en el equipo (sin perfil, no la hay). */
+  draft: DraftWriter | null;
   startedAt: string;
   durationMs: number;
   reason: SegmentReason;
@@ -80,6 +86,8 @@ interface SegmentDraft {
   audioPersisted: boolean;
   /** Pre-guardado en curso: descartar espera a que termine para no dejar restos. */
   persisting?: Promise<void>;
+  /** Quita la copia de seguridad: ya se guardó o se descartó. */
+  drop?: () => Promise<void>;
   saved: boolean;
 }
 
@@ -271,6 +279,10 @@ export default function RecordingDialog({
 
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
+  const uidRef = useRef(userProfile?.id);
+  uidRef.current = userProfile?.id;
+  /** Alguien (la despedida de Frame) espera a que se guarde. */
+  const finishRef = useRef<((saved: boolean) => void) | null>(null);
 
   // Los ajustes se recargan al abrir un recuadro nuevo. Sin perfil (invitado)
   // se conservan en memoria: no hay dónde persistirlos. Reabrirlo con una
@@ -392,22 +404,27 @@ export default function RecordingDialog({
 
       if (blob.size > 0 && ctx.durationMs >= MIN_PART_MS) {
         const segment: SegmentDraft = {
-          id: crypto.randomUUID(),
+          id: ctx.id,
           blob,
           recordedAt: ctx.startedAt,
           durationSec: Math.max(1, Math.round(ctx.durationMs / 1000)),
           audioPersisted: false,
+          drop: ctx.draft?.drop,
           saved: false,
         };
         segmentsRef.current.push(segment);
         // Los bytes quedan a salvo en IndexedDB en cuanto la parte cierra, sin
         // esperar al formulario (put es idempotente con el guardado final).
+        // Con el audio entero dentro sobran los trozos; si no cupo, se quedan.
+        ctx.draft?.flush(ctx.durationMs);
         segment.persisting = saveRecordingAudio(segment.id, segment.blob)
           .then(() => {
             segment.audioPersisted = true;
+            void ctx.draft?.complete(ctx.durationMs);
           })
           .catch((e) => console.error('No se pudo pre-guardar la parte', e));
       } else {
+        void ctx.draft?.drop();
         // Parte descartada: sus ms no deben seguir contando en el cronómetro.
         closedMsRef.current = Math.max(0, closedMsRef.current - ctx.durationMs);
       }
@@ -435,10 +452,15 @@ export default function RecordingDialog({
     mimeRef.current = recorder.mimeType || 'audio/webm';
 
     const chunks: Blob[] = [];
-    const ctx: SegmentCtx = { startedAt: new Date().toISOString(), durationMs: 0, reason: 'user' };
+    const ctx: SegmentCtx = { id: crypto.randomUUID(), draft: null, startedAt: new Date().toISOString(), durationMs: 0, reason: 'user' };
+    const uid = uidRef.current;
+    if (uid) ctx.draft = draftWriter({ id: ctx.id, uid, mime: mimeRef.current, recordedAt: ctx.startedAt });
 
     recorder.ondataavailable = (e) => {
-      if (e.data && e.data.size > 0) chunks.push(e.data);
+      if (!e.data || e.data.size === 0) return;
+      chunks.push(e.data);
+      const live = recorder.state === 'recording' ? Date.now() - clockStartRef.current : 0;
+      ctx.draft?.add(e.data, segAccumMsRef.current + live);
     };
     recorder.onerror = (e) => {
       console.error('Error del MediaRecorder', e);
@@ -664,10 +686,10 @@ export default function RecordingDialog({
           ...(total > 1 ? { sessionId, partIndex: i + 1, partCount: total } : {}),
         };
 
-        // 1) Audio siempre disponible dentro de la app (IndexedDB).
+        // 1) Audio dentro de la app (IndexedDB). Si no cabe, aún queda el archivo.
+        await segment.persisting;
         if (!segment.audioPersisted) {
-          await saveRecordingAudio(segment.id, segment.blob);
-          segment.audioPersisted = true;
+          segment.audioPersisted = await saveRecordingAudio(segment.id, segment.blob).then(() => true, () => false);
         }
 
         // 2) Archivo permanente en disco (Documentos\Frame\Grabaciones).
@@ -688,10 +710,10 @@ export default function RecordingDialog({
             recording.filePath = saved.path;
             recording.fileFormat = saved.format;
           } catch (e) {
-            console.error('save_recording falló (se conserva la copia interna)', e);
+            console.error('save_recording falló', e);
             // Antes solo iba a la consola: el estudiante creía tener el archivo en su
             // carpeta de Grabaciones y no estaba.
-            toast({
+            if (segment.audioPersisted) toast({
               variant: 'destructive',
               title: tr('No se pudo guardar el archivo en el disco'),
               description: tr('La grabación está a salvo dentro de Frame. Puedes descargarla desde su ficha.'),
@@ -700,8 +722,12 @@ export default function RecordingDialog({
           }
         }
 
-        addRecording(recording);
+        // Ni dentro ni fuera: sin ficha. El audio sigue en memoria y el recuadro, abierto.
+        if (!segment.audioPersisted && !recording.filePath) throw new Error('sin espacio');
+
+        if (!addRecording(recording)) throw new Error('sin espacio');
         segment.saved = true;
+        void segment.drop?.();
       }
 
       const courseName = courseId !== 'none' ? courses.find((c) => c.id === courseId)?.name : null;
@@ -715,6 +741,8 @@ export default function RecordingDialog({
       console.error('No se pudo guardar la grabación', e);
       savingRef.current = false;
       setSaveProgress(null);
+      finishRef.current?.(false); // quien esperaba para cerrar, que no cierre
+      finishRef.current = null;
       setPhase('form');
       toast({
         variant: 'destructive',
@@ -734,6 +762,7 @@ export default function RecordingDialog({
       segments.map(async (segment) => {
         await segment.persisting?.catch(() => undefined);
         await deleteRecordingAudio(segment.id).catch((e) => console.error('No se pudo borrar el audio descartado', e));
+        await segment.drop?.();
       })
     );
     setConfirmDiscard(false);
@@ -759,8 +788,57 @@ export default function RecordingDialog({
   // está cerrado, el formulario de guardar se abre sin esperar: el audio no
   // puede quedar pendiente sin que el usuario se entere.
   useEffect(() => {
-    if (phase === 'form' && !open) onOpenChange(true);
+    if (phase === 'form' && !open && !finishRef.current) onOpenChange(true);
   }, [onOpenChange, open, phase]);
+
+  // «Guardar y cerrar» desde la despedida de Frame: termina, guarda y contesta.
+  const doSaveRef = useRef(doSave);
+  doSaveRef.current = doSave;
+  useEffect(() => {
+    setRecorderFinisher(
+      () =>
+        new Promise<boolean>((resolve) => {
+          if (phaseRef.current === 'confirm') return resolve(true);
+          finishRef.current = resolve;
+          if (phaseRef.current === 'recording') stopSessionRef.current('user');
+          else if (phaseRef.current === 'form') void doSaveRef.current();
+        })
+    );
+    return () => setRecorderFinisher(null);
+  }, []);
+  useEffect(() => {
+    if (!finishRef.current) return;
+    if (phase === 'form') void doSaveRef.current();
+    else if (phase === 'confirm') {
+      finishRef.current(true);
+      finishRef.current = null;
+    }
+  }, [phase]);
+
+  // Lo que se quedó sin guardar la última vez vuelve al mismo formulario.
+  useEffect(() => {
+    const uid = userProfile?.id;
+    if (!uid) return;
+    let alive = true;
+    void takeRescue(uid)
+      .then((found) => {
+        if (!alive || !found || phaseRef.current !== 'confirm') return;
+        const durationSec = Math.max(1, Math.round(found.durationMs / 1000));
+        mimeRef.current = found.mime;
+        sessionStartedAtRef.current = found.recordedAt;
+        finishedRef.current = true;
+        segmentsRef.current = [{ id: found.id, blob: found.blob, recordedAt: found.recordedAt, durationSec, audioPersisted: true, drop: found.drop, saved: false }];
+        setParts([{ id: found.id, recordedAt: found.recordedAt, durationSec }]);
+        setTotalDuration(durationSec);
+        setName(autoNameFor(found.recordedAt));
+        setPhase('form');
+        toast({ title: tr('Hay una grabación sin guardar'), description: tr('Frame se cerró antes de guardarla. Ponle nombre y guárdala, o descártala.') });
+      })
+      .catch((e) => console.error('No se pudo mirar si quedó una grabación sin guardar', e));
+    return () => {
+      alive = false;
+    };
+  }, [toast, userProfile?.id]);
 
   // Cerrar el recuadro ya no corta nada:
   //  · grabando → el recuadro se oculta y la grabación SIGUE; el micrófono

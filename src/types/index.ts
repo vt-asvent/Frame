@@ -138,6 +138,8 @@ export interface Habit {
    */
   days?: number[];
   completedOn: string[]; // Array of 'YYYY-MM-DD' date strings
+  /** Cuándo se marcó (+) o se desmarcó (−) cada día, en segundos; solo los últimos 60 días (lib/habit-days.ts). */
+  dayAt?: Record<string, number>;
   /** Alta del hábito (ISO). Los informes no cuentan como "fallados" los días
    *  anteriores. Ausente en los hábitos creados antes de la 1.4.6. */
   createdAt?: string;

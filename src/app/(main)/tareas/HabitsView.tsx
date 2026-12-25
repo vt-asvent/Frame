@@ -5,6 +5,7 @@ import { PHASE_ICON, PhaseMenu } from '@/components/habits/HabitPhases';
 import ScheduleMenu from '@/components/habits/ScheduleMenu';
 import NewHabitDialog, { MAX_HABITS_PER_PHASE } from '@/components/habits/NewHabitDialog';
 import { isScheduled } from '@/lib/habit-schedule';
+import { markHabitDay } from '@/lib/habit-days';
 import { HABIT_PHASES, phaseLabel, phaseRank, phaseStarted, usesPhases } from '@/lib/habit-phases';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -106,11 +107,7 @@ function HabitRowCells({ habit, isEditing, index, weekDates, weekOffset, isStrea
     const dateToToggle = weekDates[dayIndex];
     const dateString = format(dateToToggle, 'yyyy-MM-dd');
 
-    const newCompletedOn = habit.completedOn.includes(dateString)
-      ? habit.completedOn.filter(d => d !== dateString)
-      : [...habit.completedOn, dateString];
-      
-    updateHabit(habit.id, { completedOn: newCompletedOn });
+    updateHabit(habit.id, markHabitDay(habit, dateString, !habit.completedOn.includes(dateString)));
   };
   
   const handleArchive = () => {

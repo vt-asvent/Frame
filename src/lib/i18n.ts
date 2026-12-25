@@ -123,11 +123,24 @@ function apply(lang: Lang) {
   notify();
 }
 
-/** Antes del primer pintado: deja listo el diccionario del idioma guardado. */
+/**
+ * Antes del primer pintado: deja listo el diccionario del idioma guardado.
+ *
+ * La primera vez no hay ninguno guardado y vale el del sistema: se guarda ya. Si
+ * no, al siguiente arranque existe `userProfile` y `readStored` tomaría a esta
+ * persona por alguien de antes de la 1.6.7, en español.
+ */
 export async function prepareLang(): Promise<void> {
-  await loadDictionary(current).catch(() => {
-    current = 'es'; // sin diccionario, español antes que una mezcla
-  });
+  const loaded = await loadDictionary(current).then(() => true, () => false);
+  if (loaded) {
+    try {
+      if (localStorage.getItem(LANG_STORAGE_KEY) === null) localStorage.setItem(LANG_STORAGE_KEY, current);
+    } catch {
+      /* sin almacenamiento, el idioma vale para esta sesión */
+    }
+  } else {
+    current = 'es'; // sin diccionario, español antes que una mezcla; no se guarda: mañana puede cargar
+  }
   if (typeof document !== 'undefined') document.documentElement.lang = current;
   tellNative(current);
 }

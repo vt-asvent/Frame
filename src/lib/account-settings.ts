@@ -73,10 +73,21 @@ function current(previous: AccountSettings | null): AccountSettings {
   };
 }
 
+/** El mismo texto para el mismo contenido, venga en el orden que venga. */
+const inOrder = (value: unknown): string =>
+  JSON.stringify(value, (_key, part: unknown) =>
+    part && typeof part === 'object' && !Array.isArray(part)
+      ? Object.fromEntries(Object.entries(part).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : part
+  );
+
 function write(uid: string, settings: AccountSettings): void {
-  const text = JSON.stringify(settings);
+  // Solo si algo cambió de verdad. Postgres devuelve los campos en otro orden, y
+  // reescribirlos con el de aquí (basta con que se actualice la ciudad del clima)
+  // hacía parecer que se acababan de elegir: ganaban al idioma puesto en otro equipo.
+  if (inOrder(read(uid)) === inOrder(settings)) return;
   try {
-    if (localStorage.getItem(storageKey(uid)) !== text) localStorage.setItem(storageKey(uid), text);
+    localStorage.setItem(storageKey(uid), JSON.stringify(settings));
   } catch {
     /* sin espacio: el ajuste vale en este dispositivo */
   }

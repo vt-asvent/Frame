@@ -107,6 +107,8 @@ const engines = {
   actual: await compile('dispositivo.ts'),
   '1.6.8': await compile('dispositivo-1.6.8.ts', {
     '@/lib/supabase/sync': path.join(dir, 'sync-1.6.8.ts'),
+    // El canal en vivo tal como era antes de la 2.0.3: el de ahora pide a la fusión algo que la vieja no tiene.
+    '@/lib/sync-delta': path.join(dir, 'sync-delta-1.6.8.ts'),
     '@/lib/storage-snapshot': path.join(dir, 'storage-snapshot-1.6.8.ts'),
     '@/lib/sync-merge': path.join(dir, 'sync-merge-1.6.8.ts'),
     '@/lib/sync-check': path.join(dir, 'sync-check-1.6.8.ts'),
@@ -172,6 +174,11 @@ class Query {
     this.payload = payload;
     return this;
   }
+  insert(payload) {
+    this.mode = 'insert';
+    this.payload = payload;
+    return this;
+  }
   eq(column, value) {
     this.filters.push([column, value]);
     return this;
@@ -214,7 +221,11 @@ class Query {
     cloud.onWrite?.(this.dev); // para provocar un cambio justo mientras se sube otro
     const body = JSON.stringify(this.payload.data);
     cloud.up += body.length; // el cuerpo viaja aunque la condición no encaje
-    if (this.mode === 'upsert') {
+    if (this.mode === 'insert' && row) {
+      cloud.lost++;
+      return { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "backups_pkey"' } };
+    }
+    if (this.mode === 'upsert' || this.mode === 'insert') {
       cloud.writes++;
       cloud.writers.push(this.dev.name);
       cloud.row = { user_id: this.payload.user_id, data: JSON.parse(body), updated_at: this.payload.updated_at };

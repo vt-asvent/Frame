@@ -21,13 +21,20 @@ import { tr } from '@/lib/i18n';
 const BACKUP_SUFFIX = '__bak';
 
 /** Aviso al usuario cuando el disco se llena; lo engancha la app al arrancar. */
-type QuotaListener = (key: string) => void;
+type QuotaListener = (key: string, where: 'storage' | 'disk') => void;
 let quotaListener: QuotaListener | null = null;
 export const onStorageQuotaError = (listener: QuotaListener | null): void => {
   quotaListener = listener;
 };
+/** IndexedDB sin espacio (audios, imágenes, adjuntos): lo dice, como mucho, cada 10 min (Wire reintenta sin parar). */
+let saidAt = -Infinity;
+export const announceNoSpace = (where: 'disk'): void => {
+  if (performance.now() - saidAt < 600_000) return;
+  saidAt = performance.now();
+  quotaListener?.('', where);
+};
 
-const isQuotaError = (error: unknown): boolean =>
+export const isQuotaError = (error: unknown): boolean =>
   error instanceof DOMException &&
   (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED');
 
@@ -68,7 +75,22 @@ export function safeWrite<T>(key: string, value: T): boolean {
       }
     }
 
-    window.localStorage.setItem(key, payload);
+    try {
+      window.localStorage.setItem(key, payload);
+    } catch (error) {
+      if (!isQuotaError(error)) throw error;
+      // No cabe con su copia al lado: se suelta la copia y se prueba otra vez.
+      // Si ni así, la copia vuelve a su sitio (la versión anterior sigue en `key`).
+      const backupKey = `${key}${BACKUP_SUFFIX}`;
+      const backup = window.localStorage.getItem(backupKey);
+      window.localStorage.removeItem(backupKey);
+      try {
+        window.localStorage.setItem(key, payload);
+      } catch (stillFull) {
+        if (backup !== null) window.localStorage.setItem(backupKey, backup);
+        throw stillFull;
+      }
+    }
 
     // Releer y comparar: una escritura truncada se detecta AQUÍ y no meses
     // después, cuando ya no hay nada que recuperar.
@@ -78,7 +100,7 @@ export function safeWrite<T>(key: string, value: T): boolean {
     return true;
   } catch (error) {
     console.warn(`Error al guardar “${key}”:`, error);
-    if (isQuotaError(error)) quotaListener?.(key);
+    if (isQuotaError(error)) quotaListener?.(key, 'storage');
     return false;
   }
 }

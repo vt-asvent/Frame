@@ -42,6 +42,7 @@ import {
   runWireCycle,
   togglePin,
   useWireStatus,
+  wireOfAnother,
   WIRE,
   type WireItemView,
 } from '@/lib/extensions/wire/relay';
@@ -165,6 +166,7 @@ export function WirePanel() {
         </>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
+          {wireOfAnother() && <p className="w-full text-muted-foreground">{tr('Wire está conectada en este equipo por otra persona. Si eliges tu Drive, el suyo deja de usarse aquí.')}</p>}
           <Button size="sm" onClick={() => void connect()} disabled={busy}>
             {busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <HardDrive className="mr-2 h-4 w-4" />}
             {tr('Elegir cuenta de Google Drive…')}

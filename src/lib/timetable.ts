@@ -241,17 +241,32 @@ function sanitize(raw: unknown): Timetable | null {
   };
 }
 
-export function readTimetables(uid: string): Timetable[] {
+/** La lista tal como está guardada, sin tocarla. */
+function storedList(uid: string): unknown[] {
   try {
     const parsed = JSON.parse(localStorage.getItem(listKey(uid)) ?? '[]');
-    return Array.isArray(parsed) ? parsed.map(sanitize).filter((item): item is Timetable => item !== null) : [];
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
 }
 
+export function readTimetables(uid: string): Timetable[] {
+  return storedList(uid)
+    .map(sanitize)
+    .filter((item): item is Timetable => item !== null);
+}
+
+/**
+ * Las fichas que no cambian se guardan TAL CUAL estaban. Postgres devuelve los
+ * campos en otro orden y la sincronización reconoce «editado» por el texto
+ * (sync-merge.ts, printOf): reescribirlas todas con el orden de `sanitize` las
+ * hacía parecer editadas ahora, y le ganaban a lo que otro equipo había
+ * cambiado antes en otro mes.
+ */
 function writeTimetables(uid: string, list: Timetable[]): void {
-  localStorage.setItem(listKey(uid), JSON.stringify(list));
+  const stored = new Map(storedList(uid).map((raw) => [JSON.stringify(sanitize(raw)), raw] as const));
+  localStorage.setItem(listKey(uid), JSON.stringify(list.map((item) => stored.get(JSON.stringify(item)) ?? item)));
   changed();
 }
 

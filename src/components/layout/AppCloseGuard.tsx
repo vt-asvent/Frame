@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { PauseCircle } from 'lucide-react';
+import { Mic, PauseCircle } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogContent,
@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { useActiveSessionSeconds, useCourse } from '@/context/CourseContext';
 import { useRouter } from '@/lib/navigation';
 import { formatHMS } from '@/lib/duration';
+import { finishRecorder, isRecorderBusy } from '@/lib/recordings';
 import { tr } from '@/lib/i18n';
 
 /**
@@ -31,6 +32,8 @@ export default function AppCloseGuard() {
   const activeSessionSeconds = useActiveSessionSeconds();
   const router = useRouter();
   const [askOpen, setAskOpen] = useState(false);
+  const [recorderOpen, setRecorderOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const quit = useCallback(() => {
     void invoke('quit_app').catch(() => window.close());
@@ -43,16 +46,36 @@ export default function AppCloseGuard() {
   const secondsRef = useRef(activeSessionSeconds);
   secondsRef.current = activeSessionSeconds;
 
+  /** Lo que sigue cuando la grabadora no estorba: la sesión en curso, o cerrar. */
+  const goOn = useCallback(() => {
+    if (secondsRef.current > 0) setAskOpen(true);
+    else quit();
+  }, [quit]);
+
   useEffect(() => {
     if (!isTauri()) return;
     const unlisten = listen('main-close-requested', () => {
-      if (secondsRef.current > 0) setAskOpen(true);
-      else quit();
+      if (isRecorderBusy()) setRecorderOpen(true);
+      else goOn();
     });
     return () => {
       void unlisten.then((off) => off());
     };
-  }, [quit]);
+  }, [goOn]);
+
+  const handleSaveRecording = async () => {
+    setSaving(true);
+    const saved = await finishRecorder();
+    setSaving(false);
+    setRecorderOpen(false);
+    if (saved) goOn();
+    else void invoke('cancel_quit').catch(() => {}); // la grabadora ya dijo por qué y sigue abierta
+  };
+
+  const handleKeepRecording = () => {
+    setRecorderOpen(false);
+    void invoke('cancel_quit').catch(() => {});
+  };
 
   const handleSuspend = () => {
     suspendActiveSession();
@@ -72,6 +95,26 @@ export default function AppCloseGuard() {
   };
 
   return (
+    <>
+    <AlertDialog open={recorderOpen} onOpenChange={(open) => !open && !saving && handleKeepRecording()}>
+      <AlertDialogContent className="sm:max-w-md">
+        <AlertDialogHeader className="items-center text-center">
+          <span className="mb-1 rounded-full bg-primary/15 p-3">
+            <Mic className="h-7 w-7 text-primary" />
+          </span>
+          <AlertDialogTitle>{tr('Hay una grabación sin guardar')}</AlertDialogTitle>
+          <AlertDialogDescription>{tr('Guárdala antes de cerrar Frame. Podrás cambiarle el nombre después.')}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <div className="flex flex-col gap-2 pt-2">
+          <Button onClick={() => void handleSaveRecording()} disabled={saving}>
+            {saving ? tr('Guardando…') : tr('Guardar y cerrar')}
+          </Button>
+          <Button variant="ghost" onClick={handleKeepRecording} disabled={saving}>
+            {tr('No cerrar')}
+          </Button>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
     <AlertDialog open={askOpen} onOpenChange={(open) => !open && handleStay()}>
       <AlertDialogContent className="sm:max-w-md">
         <AlertDialogHeader className="items-center text-center">
@@ -103,5 +146,6 @@ export default function AppCloseGuard() {
         </p>
       </AlertDialogContent>
     </AlertDialog>
+    </>
   );
 }

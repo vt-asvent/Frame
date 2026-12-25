@@ -1,4 +1,5 @@
 import type { Song } from '@/types';
+import { announceNoSpace, isQuotaError } from '@/lib/safe-storage';
 
 const DB_NAME = 'AetherMusicDB';
 const METADATA_STORE_NAME = 'song_metadata';
@@ -72,6 +73,27 @@ export const closeMusicDB = (): void => {
 /** Nombre de la base de datos, para el borrado total de cuenta. */
 export const MUSIC_DB_NAME = DB_NAME;
 
+/**
+ * Una escritura. Termina cuando el motor la dio por COMPROMETIDA: con el disco
+ * lleno, el éxito de la petición llega antes y luego la anula. Rechaza con el
+ * error del motor (un DOMException, que se puede reconocer), y si es de espacio
+ * lo dice en pantalla: varios de quienes guardan callan sus fallos.
+ */
+const write = async (storeName: string, change: (store: IDBObjectStore) => void): Promise<void> => {
+  const db = await openDB();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction(storeName, 'readwrite');
+    transaction.oncomplete = () => resolve();
+    // También llega aquí el fallo de la petición: anula la transacción.
+    transaction.onabort = () => {
+      const error = transaction.error ?? new DOMException('IndexedDB', 'AbortError');
+      if (isQuotaError(error)) announceNoSpace('disk');
+      reject(error);
+    };
+    change(transaction.objectStore(storeName));
+  });
+};
+
 /** Ids de las canciones cuyo audio está guardado (sin leer los audios). */
 export const listSongFileIds = async (): Promise<Set<string>> => {
   const db = await openDB();
@@ -82,17 +104,8 @@ export const listSongFileIds = async (): Promise<Set<string>> => {
   });
 };
 
-export const addSongFileToDB = async (id: string, file: File): Promise<void> => {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(FILES_STORE_NAME, 'readwrite');
-    const store = transaction.objectStore(FILES_STORE_NAME);
-    const request = store.put({ id, file });
-
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject('Error adding song file to DB: ' + request.error);
-  });
-};
+export const addSongFileToDB = (id: string, file: File): Promise<void> =>
+  write(FILES_STORE_NAME, (store) => store.put({ id, file }));
 
 export const getSongFileFromDB = async (id: string): Promise<File | undefined> => {
   const db = await openDB();
@@ -112,31 +125,13 @@ export const getSongFileFromDB = async (id: string): Promise<File | undefined> =
   });
 };
 
-export const deleteSongFileFromDB = async (id: string): Promise<void> => {
-    const db = await openDB();
-    return new Promise((resolve, reject) => {
-        const transaction = db.transaction(FILES_STORE_NAME, 'readwrite');
-        const store = transaction.objectStore(FILES_STORE_NAME);
-        const request = store.delete(id);
-
-        request.onsuccess = () => resolve();
-        request.onerror = () => reject('Error deleting song file from DB: ' + request.error);
-    });
-};
+export const deleteSongFileFromDB = (id: string): Promise<void> =>
+  write(FILES_STORE_NAME, (store) => store.delete(id));
 
 // --- METADATA OPERATIONS ---
 
-export const saveSongMetadata = async (song: Song): Promise<void> => {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(METADATA_STORE_NAME, 'readwrite');
-    const store = transaction.objectStore(METADATA_STORE_NAME);
-    const request = store.put(song);
-    
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(`Error saving metadata for song ${song.id}: ` + request.error);
-  });
-};
+export const saveSongMetadata = (song: Song): Promise<void> =>
+  write(METADATA_STORE_NAME, (store) => store.put(song));
 
 export const getAllSongMetadata = async (): Promise<Song[]> => {
   const db = await openDB();
@@ -152,31 +147,13 @@ export const getAllSongMetadata = async (): Promise<Song[]> => {
   });
 };
 
-export const deleteSongMetadata = async (id: string): Promise<void> => {
-    const db = await openDB();
-    return new Promise((resolve, reject) => {
-        const transaction = db.transaction(METADATA_STORE_NAME, 'readwrite');
-        const store = transaction.objectStore(METADATA_STORE_NAME);
-        const request = store.delete(id);
-
-        request.onsuccess = () => resolve();
-        request.onerror = () => reject('Error deleting song metadata from DB: ' + request.error);
-    });
-};
+export const deleteSongMetadata = (id: string): Promise<void> =>
+  write(METADATA_STORE_NAME, (store) => store.delete(id));
 
 // --- RECORDING AUDIO OPERATIONS ---
 
-export const saveRecordingAudio = async (id: string, blob: Blob): Promise<void> => {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(RECORDINGS_STORE_NAME, 'readwrite');
-    const store = transaction.objectStore(RECORDINGS_STORE_NAME);
-    const request = store.put({ id, blob });
-
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(`Error saving recording ${id}: ` + request.error);
-  });
-};
+export const saveRecordingAudio = (id: string, blob: Blob): Promise<void> =>
+  write(RECORDINGS_STORE_NAME, (store) => store.put({ id, blob }));
 
 /** Ids de las grabaciones cuyo audio está en este dispositivo (sin leer los audios). */
 export const listRecordingAudioIds = async (): Promise<Set<string>> => {
@@ -200,17 +177,8 @@ export const getRecordingAudio = async (id: string): Promise<Blob | undefined> =
   });
 };
 
-export const deleteRecordingAudio = async (id: string): Promise<void> => {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(RECORDINGS_STORE_NAME, 'readwrite');
-    const store = transaction.objectStore(RECORDINGS_STORE_NAME);
-    const request = store.delete(id);
-
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject('Error deleting recording audio: ' + request.error);
-  });
-};
+export const deleteRecordingAudio = (id: string): Promise<void> =>
+  write(RECORDINGS_STORE_NAME, (store) => store.delete(id));
 
 // --- GENERAL IMAGE STORAGE OPERATIONS ---
 
@@ -244,17 +212,11 @@ const announceImage = (detail: ImageUpdatedDetail) => {
 };
 
 export const saveImage = async (key: string, dataUrl: string, options: ImageWriteOptions = {}): Promise<void> => {
-  const db = await openDB();
-  await new Promise<void>((resolve, reject) => {
-    const transaction = db.transaction(IMAGES_STORE_NAME, 'readwrite');
-    const store = transaction.objectStore(IMAGES_STORE_NAME);
-    // `at`: cuándo cambió la imagen. Las guardadas antes de la 1.5.5 no lo
-    // tienen (y así se sabe que su fecha es desconocida).
-    const request = store.put({ key, dataUrl, at: options.at ?? Date.now(), ...(options.recipe ? { recipe: options.recipe } : {}) });
-
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(`Error saving image ${key}: ` + request.error);
-  });
+  // `at`: cuándo cambió la imagen. Las guardadas antes de la 1.5.5 no lo
+  // tienen (y así se sabe que su fecha es desconocida).
+  await write(IMAGES_STORE_NAME, (store) =>
+    store.put({ key, dataUrl, at: options.at ?? Date.now(), ...(options.recipe ? { recipe: options.recipe } : {}) })
+  );
   announceImage({ key, deleted: false, fromSync: Boolean(options.fromSync) });
 };
 
@@ -305,15 +267,7 @@ export const getImage = async (key: string): Promise<string | null> => {
 };
 
 export const deleteImage = async (key: string, options: ImageWriteOptions = {}): Promise<void> => {
-    const db = await openDB();
-    await new Promise<void>((resolve, reject) => {
-        const transaction = db.transaction(IMAGES_STORE_NAME, 'readwrite');
-        const store = transaction.objectStore(IMAGES_STORE_NAME);
-        const request = store.delete(key);
-
-        request.onsuccess = () => resolve();
-        request.onerror = () => reject('Error deleting image from DB: ' + request.error);
-    });
+    await write(IMAGES_STORE_NAME, (store) => store.delete(key));
     announceImage({ key, deleted: true, fromSync: Boolean(options.fromSync) });
 };
 

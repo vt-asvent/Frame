@@ -11,6 +11,7 @@ import { addDays, format } from 'date-fns';
 import type { useCourse } from '@/context/CourseContext';
 import type { Course, Habit, HabitPhase, LocalCalendarEvent, LocalEventKind, Note, Song, StudySession, Task, TaskDifficulty, TaskKind, TaskPriority } from '@/types';
 import { localDayKey, parseIsoSafe } from '@/lib/dates';
+import { markHabitDay } from '@/lib/habit-days';
 import { isScheduled } from '@/lib/habit-schedule';
 import { isSessionEditable } from '@/lib/session-edit';
 import { DEFAULT_EVENT_COLOR, EVENT_KIND_META, getEventsForDay, kindLabelOf } from '@/lib/calendar-events';
@@ -26,7 +27,23 @@ import { tr } from '@/lib/i18n';
 
 export type IaCtx = ReturnType<typeof useCourse>;
 
+export type TextKind = 'tarea' | 'evento' | 'sesion' | 'recurso';
+
+/** Cómo estaba un texto antes de que una IA lo reemplazara. */
+export interface IaBefore {
+  at: string;
+  client: string;
+  kind: TextKind;
+  id: string;
+  name: string;
+  text: string;
+}
+
 export interface IaEnv {
+  /** Quién llama («Claude», «ChatGPT»…). */
+  client: string;
+  /** Guarda el texto que se va a reemplazar. Lanza si no se pudo: entonces no se cambia nada. */
+  keep: (before: IaBefore) => void;
   /** El contexto MÁS RECIENTE: cambia tras cada render. */
   ctx: () => IaCtx;
   /** Espera a que React aplique lo último que se cambió. */
@@ -48,6 +65,40 @@ type Args = Record<string, unknown>;
 const json = (value: unknown) => JSON.stringify(value);
 const fold = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+
+// ------------------------------------------------------------
+// Textos largos: el listado los da recortados (por no gastar contexto) y lo
+// dice; para reemplazarlos hay que haberlos leído enteros con leer_texto. Van
+// con su formato (lib/rich-note.ts), que es el que hay que devolver.
+// ------------------------------------------------------------
+
+/** Hasta dónde se enseña cada texto en un listado. */
+const SHOWN: Record<TextKind, number> = { tarea: 300, evento: 300, sesion: 400, recurso: 500 };
+/** Lo más largo que se escribe de una vez. Lo que pase se rechaza: nunca se recorta lo de la persona. */
+const MAX_TEXT = 100_000;
+
+function excerpt(field: string, kind: TextKind, raw: string | undefined): Record<string, unknown> {
+  const text = (raw ?? '').trim();
+  if (text.length <= SHOWN[kind]) return { [field]: text };
+  return { [field]: clip(text, SHOWN[kind]), recortado: true, caracteres: text.length };
+}
+
+/** Lo que cada chat leyó entero, tal como estaba. Vive mientras Frame esté abierta: después lo lee otra vez. */
+const readWhole = new Map<string, string>();
+const wholeKey = (env: IaEnv, kind: TextKind, id: string) => `${env.client}|${kind}|${id}`;
+
+/** Antes de reemplazar un texto: que el chat lo haya visto entero, que quepa, y que quede guardado cómo estaba. */
+function replaceText(env: IaEnv, kind: TextKind, id: string, name: string, current: string | undefined, next: string): string {
+  const text = (current ?? '').trim();
+  if (next.length > MAX_TEXT) fail(`No se cambió nada: el texto tiene ${next.length} caracteres y el máximo es ${MAX_TEXT}.`);
+  if (text.length > SHOWN[kind] && readWhole.get(wholeKey(env, kind, id)) !== text) {
+    fail(`No se cambió nada: ese texto tiene ${text.length} caracteres y lo viste recortado, o cambió después de leerlo. Léelo entero con leer_texto (tipo «${kind}», id «${id}») y envía el texto completo ya corregido.`);
+  }
+  if (text && text !== next) env.keep({ at: new Date().toISOString(), client: env.client, kind, id, name: clip(name, 80), text });
+  readWhole.set(wholeKey(env, kind, id), next);
+  return next;
+}
+
 const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 
 function str(args: Args, key: string): string | undefined {
@@ -177,7 +228,7 @@ const taskView = (t: Task & { archivedAt?: string }) =>
     dificultad: t.difficulty,
     progreso: t.progress,
     minutos_estimados: t.estimatedMinutes || undefined,
-    descripcion: t.description ? clip(t.description.trim(), 300) : undefined,
+    ...excerpt('descripcion', 'tarea', t.description),
     archivada: t.archivedAt ? format(new Date(t.archivedAt), 'yyyy-MM-dd HH:mm') : undefined,
   });
 
@@ -207,7 +258,7 @@ const eventView = (e: LocalCalendarEvent) =>
     fecha_fin: e.endDate,
     hora: e.time,
     tipo: kindLabelOf(e),
-    descripcion: e.description ? clip(e.description, 300) : undefined,
+    ...excerpt('descripcion', 'evento', e.description),
   });
 
 const sessionMinutes = (s: StudySession) => (s.durationSec ?? s.duration * 60) / 60;
@@ -224,7 +275,7 @@ function sessionView(s: StudySession) {
     tipo: s.sessionType,
     asignaturas: s.subjects?.length ? s.subjects : undefined,
     percepcion: s.perception,
-    notas: s.notes ? clip(richNoteToPlain(s.notes), 400) : undefined,
+    ...excerpt('notas', 'sesion', s.notes),
     editable: isSessionEditable(s),
   });
 }
@@ -233,7 +284,7 @@ const noteView = (n: Note) =>
   withoutEmpty({
     id: n.id,
     tipo: n.kind === 'url' ? 'enlace' : n.kind === 'file' ? 'archivo' : 'anotación',
-    texto: n.content ? clip(richNoteToPlain(n.content), 500) : undefined,
+    ...excerpt('texto', 'recurso', n.content),
     enlace: n.url,
     archivo: n.fileName,
     creado: n.createdAt ? localDayKey(n.createdAt) : undefined,
@@ -435,7 +486,7 @@ const HANDLERS: Record<string, Handler> = {
     const name = str(args, 'nombre')?.trim();
     if (name) updates.name = clip(name, 300);
     const description = str(args, 'descripcion');
-    if (description !== undefined) updates.description = description.trim();
+    if (description !== undefined) updates.description = replaceText(env, 'tarea', task.id, task.name, task.description, description.trim());
     const due = dueArg(args, 'fecha_limite');
     if (due !== undefined) updates.dueDate = due;
     const priority = choice(args, 'prioridad', TASK_PRIORITIES);
@@ -631,7 +682,7 @@ const HANDLERS: Record<string, Handler> = {
     const done = flag(args, 'hecho') ?? true;
     const has = habit.completedOn.includes(day);
     if (done !== has) {
-      ctx.updateHabit(habit.id, { completedOn: done ? [...habit.completedOn, day] : habit.completedOn.filter((d) => d !== day) });
+      ctx.updateHabit(habit.id, markHabitDay(habit, day, done));
       env.notice(done ? tr('marcó «{name}» como hecho', { name: habit.name }) : tr('quitó la marca de «{name}»', { name: habit.name }));
     }
     return `${habit.name}: ${done ? 'hecho' : 'sin marcar'} el ${day}.`;
@@ -708,7 +759,7 @@ const HANDLERS: Record<string, Handler> = {
     const kindLabel = str(args, 'nombre_tipo')?.trim();
     if (kindLabel !== undefined) updates.kindLabel = kindLabel || undefined;
     const description = str(args, 'descripcion');
-    if (description !== undefined) updates.description = description.trim() || undefined;
+    if (description !== undefined) updates.description = replaceText(env, 'evento', event.id, event.title, event.description, description.trim()) || undefined;
     const color = colorArg(args);
     if (color) updates.color = color;
     if (Object.keys(updates).length === 0) fail('No se indicó nada que cambiar.');
@@ -750,7 +801,7 @@ const HANDLERS: Record<string, Handler> = {
       perception: perception ?? session.perception,
       subjects: session.subjects,
       subjectIds: session.subjectIds,
-      notes: notes !== undefined ? notes.trim() : session.notes,
+      notes: notes !== undefined ? replaceText(env, 'sesion', session.id, session.subjects?.join(', ') ?? '', session.notes, notes.trim()) : session.notes,
     });
     if (!ok) fail('Frame no dejó corregirla (ya está cerrada).');
     env.notice(tr('corrigió una sesión de estudio'));
@@ -765,6 +816,25 @@ const HANDLERS: Record<string, Handler> = {
     if (!(await env.confirm(what))) fail('El usuario no lo permitió.');
     env.ctx().deleteStudySession(session.id);
     return 'Borrada.';
+  },
+
+  // --- Un texto entero, para leerlo o corregirlo ---
+  leer_texto: (args, env) => {
+    const ctx = env.ctx();
+    const kind = choice(args, 'tipo', ['tarea', 'evento', 'sesion', 'recurso'] as const) ?? fail('Falta «tipo».');
+    const id = required(args, 'id');
+    const raw =
+      kind === 'tarea'
+        ? byId([...ctx.tasks, ...ctx.archivedTasks, ...ctx.incompleteTasks], id, 'ninguna tarea').description
+        : kind === 'evento'
+          ? byId(ctx.localEvents, id, 'ningún evento').description
+          : kind === 'sesion'
+            ? byId(ctx.studySessions, id, 'ninguna sesión').notes
+            : byId(ctx.notes, id, 'ningún recurso').content;
+    const text = (raw ?? '').trim();
+    if (text.length > MAX_TEXT) fail(`Ese texto tiene ${text.length} caracteres: es demasiado largo para leerlo o cambiarlo desde aquí.`);
+    readWhole.set(wholeKey(env, kind, id), text);
+    return json({ tipo: kind, id, caracteres: text.length, texto: text });
   },
 
   // --- Recursos ---
@@ -783,7 +853,8 @@ const HANDLERS: Record<string, Handler> = {
     const link = linkArg(args);
     const content = str(args, 'texto')?.trim();
     if (!link && !content) fail('Indica «texto», «enlace» o ambos.');
-    const body = clip(content || link!, 20000);
+    const body = content || link!;
+    if (body.length > MAX_TEXT) fail(`No se creó: el texto tiene ${body.length} caracteres y el máximo es ${MAX_TEXT}.`);
     ctx.addNote(course.id, body, link ? { kind: 'url', url: link } : { kind: 'text' });
     await env.settle();
     const created = [...env.ctx().notes].reverse().find((n) => n.courseId === course.id && n.content === body);
@@ -797,7 +868,10 @@ const HANDLERS: Record<string, Handler> = {
     if (note.kind === 'file' && args.enlace !== undefined) fail('Un archivo no tiene enlace.');
     const updates: Partial<Pick<Note, 'content' | 'url'>> = {};
     const content = str(args, 'texto');
-    if (content !== undefined && content.trim()) updates.content = clip(content.trim(), 20000);
+    if (content !== undefined && content.trim()) {
+      const name = note.fileName || note.url || richNoteToPlain(note.content ?? '').split('\n')[0];
+      updates.content = replaceText(env, 'recurso', note.id, name, note.content, content.trim());
+    }
     const link = linkArg(args);
     if (link) {
       if (note.kind !== 'url') fail('Solo los enlaces tienen URL.');

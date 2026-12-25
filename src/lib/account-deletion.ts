@@ -13,3 +13,25 @@ export const markAccountDeletion = (): void => {
 };
 
 export const isAccountDeletionInProgress = (): boolean => deletionInProgress;
+
+const NOTICE_KEY = 'frameAccountDeleted';
+
+/** Qué se borró, para enseñarlo en la pantalla de acceso DESPUÉS de haberlo borrado y recargado. */
+export const leaveDeletedNotice = (title: string, text: string): void => {
+  try {
+    sessionStorage.setItem(NOTICE_KEY, JSON.stringify({ title, text }));
+  } catch {
+    /* sin almacenamiento: se vuelve al acceso sin el aviso */
+  }
+};
+
+/** El aviso, una sola vez. */
+export const takeDeletedNotice = (): { title: string; text: string } | null => {
+  try {
+    const saved = sessionStorage.getItem(NOTICE_KEY);
+    sessionStorage.removeItem(NOTICE_KEY);
+    return saved ? (JSON.parse(saved) as { title: string; text: string }) : null;
+  } catch {
+    return null;
+  }
+};

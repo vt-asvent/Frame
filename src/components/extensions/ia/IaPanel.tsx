@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { Check, CircleAlert, Copy, Globe, LoaderCircle, Monitor, Plug, Unplug } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useCourse } from '@/context/CourseContext';
 import { useToast } from '@/hooks/use-toast';
 import { IA_TOOLS } from '@/lib/extensions/ia/tools';
+import { allowIa } from '@/lib/extensions/ia/permiso';
 import { errorText, tr } from '@/lib/i18n';
 import { IaCloudSection } from './IaCloudSection';
-import { IA_ACTIVITY_CHANGED, readIaActivity, type IaActivity } from './IaRuntime';
+import { IA_ACTIVITY_CHANGED, readIaActivity, readIaBefore, useIaAllowed, type IaActivity } from './IaRuntime';
 
 // ============================================================
 // Conexiones con IA (1.7.3) en su página de Extensiones: configuración de
@@ -139,7 +141,10 @@ export function IaPanel() {
   const desktop = isTauri();
   const [exe, setExe] = useState<string | null>(null);
   const [states, setStates] = useState<Partial<Record<Target, TargetState>>>({});
-  const activity = useActivity();
+  const activity = useActivity(); // repinta también al guardarse un texto anterior
+  const uid = useCourse().userProfile?.id;
+  const allowed = useIaAllowed(uid);
+  const before = readIaBefore(uid);
 
   const refresh = useCallback(async () => {
     if (!desktop) return;
@@ -186,6 +191,27 @@ export function IaPanel() {
       </div>
     ) : null;
 
+  const kept =
+    before.length > 0 ? (
+      <div className="space-y-1">
+        <p className="font-medium">{tr('Textos que cambió una IA')}</p>
+        <ul className="max-h-40 space-y-0.5 overflow-y-auto">
+          {before.map((entry) => (
+            <li key={entry.at} className="flex items-center gap-2 text-muted-foreground">
+              <span className="tabular-nums">{new Date(entry.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</span>
+              <span className="min-w-0 flex-1 truncate">
+                {entry.client} · {entry.name}
+              </span>
+              <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => copy(entry.text, entry.name)}>
+                <Copy className="mr-1 h-3.5 w-3.5" />
+                {tr('Copiar el texto anterior')}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ) : null;
+
   const intro = (
     <p className="text-muted-foreground">
       {tr('Activa: {n} herramientas para tareas, asignaturas, hábitos, calendario, sesiones, recursos, música e informes. Para borrar, Frame siempre te pregunta.', { n: IA_TOOLS.length })}
@@ -198,6 +224,7 @@ export function IaPanel() {
         {intro}
         <IaCloudSection />
         <p className="text-muted-foreground">{tr('Claude Desktop, Gemini CLI y las demás IA de escritorio se conectan desde Frame para Windows.')}</p>
+        {kept}
         {log}
       </div>
     );
@@ -216,6 +243,11 @@ export function IaPanel() {
           <p className="flex-1 text-sm font-medium">{tr('En este equipo')}</p>
         </div>
         <p className="text-muted-foreground">{tr('Las IA instaladas aquí se conectan directo a Frame: nada sale del equipo.')}</p>
+        {uid && (
+          <Button size="sm" variant={allowed ? 'ghost' : 'default'} className="h-7 text-xs" onClick={() => allowIa(uid, !allowed)}>
+            {allowed ? tr('Dejar de permitirlo con mis datos') : tr('Permitir que vean y cambien mis datos')}
+          </Button>
+        )}
         <div className="space-y-1.5">
           {TARGETS.map((target) => (
             <ConnectRow key={target.id} target={target} exe={exe ?? ''} state={states[target.id]} onChange={() => void refresh()} />
@@ -236,6 +268,7 @@ export function IaPanel() {
 
       <IaCloudSection />
 
+      {kept}
       {log}
     </div>
   );

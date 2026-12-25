@@ -151,12 +151,14 @@ function AppLayout({ children, userProfile }: { children: ReactNode; userProfile
     // guardado falla, la app sigue como si nada y el trabajo del día se
     // esfuma al recargar. Aquí se avisa en cuanto ocurre.
     useEffect(() => {
-        onStorageQuotaError((key) => {
+        onStorageQuotaError((_key, where) => {
             toast({
                 variant: 'destructive',
                 title: tr('No hay espacio para guardar'),
                 description:
-                    tr('Frame no pudo guardar «{key}». Libera espacio en el equipo o borra grabaciones y música que ya no uses; hasta entonces tus cambios podrían no conservarse.', { key }),
+                    where === 'disk'
+                        ? tr('Lo último no se guardó. Libera espacio en el equipo o borra grabaciones y música que ya no uses.')
+                        : tr('Lo último no se guardó: el almacén de tareas y sesiones está lleno. Vacía la cola de «Añadir música» o desactiva la Biblioteca.'),
             });
         });
         return () => onStorageQuotaError(null);

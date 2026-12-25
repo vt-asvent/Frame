@@ -105,7 +105,12 @@ function fakeDatabase(name: string) {
       base.keyPaths.set(storeName, options.keyPath);
     },
     deleteObjectStore: (storeName: string) => base.stores.delete(storeName),
-    transaction: () => ({ objectStore: store }),
+    // Como el motor real: avisa de que terminó cuando ya no le quedan peticiones. Quien guarda espera a esto.
+    transaction: () => {
+      const tx = { objectStore: store, error: null, oncomplete: null as (() => void) | null, onabort: null as (() => void) | null, onerror: null as (() => void) | null };
+      setTimeout(() => setTimeout(() => tx.oncomplete?.(), 0), 0);
+      return tx;
+    },
     close: () => undefined,
   };
 }

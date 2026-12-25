@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useCourse } from '@/context/CourseContext';
 import { useExtensionOn } from '@/lib/extensions/store';
-import { forgetWireChecks, noteWirePeer, requestWireCycle, runWireCycle, setWireRuntime, WIRE, type WireContext } from '@/lib/extensions/wire/relay';
+import { forgetWireChecks, noteWirePeer, openWireFor, requestWireCycle, runWireCycle, setWireRuntime, WIRE, type WireContext } from '@/lib/extensions/wire/relay';
 import { onPeerMessage } from '@/lib/sync-peers';
 import { SYNC_DEEP_EVENT, SYNC_NOW_EVENT } from '@/lib/sync-status';
 
@@ -42,7 +42,12 @@ export default function WireRuntime() {
       if (ctxRef.current && document.visibilityState === 'visible') await runWireCycle(ctxRef.current);
       if (!stop) timer = window.setTimeout(() => void loop(), wireLive.visible ? LIVE_MS : SLOW_MS);
     };
-    timer = window.setTimeout(() => void loop(), 4000);
+    // Antes de nada, de quién es el Drive conectado en este equipo (2.0.3).
+    void openWireFor()
+      .catch(() => undefined)
+      .then(() => {
+        if (!stop) timer = window.setTimeout(() => void loop(), 4000);
+      });
     const onVisible = () => {
       if (document.visibilityState === 'visible' && ctxRef.current) requestWireCycle(1500);
     };

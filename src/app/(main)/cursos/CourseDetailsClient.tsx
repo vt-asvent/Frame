@@ -702,7 +702,6 @@ export default function CourseDetailsClient({ id }: { id: string }) {
   const {
     courses,
     tasks: allTasks,
-    notes: allNotes,
     getNotesForCourse,
     updateCourse,
     deleteCourse,
@@ -945,13 +944,8 @@ export default function CourseDetailsClient({ id }: { id: string }) {
         // Update local state for immediate UI feedback
         setTasks(reorderedCourseTasks);
 
-        // Create new global list and call context update
-        // This is destructive to global order but consistent with the Tareas page.
-        const otherCoursesTasks = allTasks
-          .filter(t => t.courseId !== id)
-          .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-        const newGlobalOrder = [...otherCoursesTasks, ...reorderedCourseTasks];
-        updateTasksOrder(newGlobalOrder);
+        // Solo las de esta asignatura: las demás no cambian de sitio ni se reescriben.
+        updateTasksOrder(reorderedCourseTasks);
     }
   };
 
@@ -965,11 +959,7 @@ export default function CourseDetailsClient({ id }: { id: string }) {
 
         setNotes(reorderedCourseNotes);
 
-        const otherCourseNotes = allNotes
-          .filter(n => n.courseId !== id)
-          .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-        const newGlobalNoteOrder = [...otherCourseNotes, ...reorderedCourseNotes];
-        updateNotesOrder(newGlobalNoteOrder);
+        updateNotesOrder(reorderedCourseNotes);
     }
   };
 

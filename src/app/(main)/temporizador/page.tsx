@@ -264,14 +264,16 @@ export default function TimerPage() {
   }, [dailyPerformances, todayPerformance]);
 
 
-  const handleSessionComplete = async (
+  /** false: no quedó guardada. */
+  const handleSessionComplete = (
     sessionData: Omit<StudySession, 'id' | 'startTime' | 'endTime' | 'duration' | 'durationSec'> & { durationSec: number }
-  ) => {
-    if (!userProfile || sessionData.durationSec <= 0) return;
-    addStudySession(sessionData);
+  ): boolean => {
+    if (!userProfile || sessionData.durationSec <= 0) return true;
+    if (!addStudySession(sessionData)) return false;
     // El avance de las tareas seleccionadas sube en proporción directa
     // duración de la sesión / tiempo estimado de cada tarea.
     applySessionProgressToTasks(sessionData.taskIds ?? [], sessionData.durationSec / 60);
+    return true;
   };
 
   const totalGoalSeconds = totalGoalMinutes * 60;

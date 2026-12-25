@@ -151,6 +151,7 @@ export function startLiveSync(uid: string): () => void {
       failed();
     } finally {
       running = false;
+      for (const changes of late.splice(0)) applyArrived(changes);
       if (again && !stopped) {
         again = false;
         schedule(300);
@@ -256,6 +257,16 @@ export function startLiveSync(uid: string): () => void {
       return;
     }
     if (changes.length === 0) return;
+    // A media sincronización esperan a que termine: al confirmarla, commitState guarda la contabilidad
+    // de cuando empezó y olvidaría de dónde salieron (parecerían propios y resucitarían lo borrado).
+    if (running) late.push(changes);
+    else applyArrived(changes);
+  };
+
+  /** Cambios de otro equipo que llegaron a media sincronización. */
+  const late: DeltaChange[][] = [];
+  const applyArrived = (changes: DeltaChange[]) => {
+    if (stopped) return;
     const cursor = readCursor(uid);
     const wasSynced = cursor !== null && cursor.localPrint === printOfLocal(uid);
     const applied = applyDelta(uid, changes);

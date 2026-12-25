@@ -1,7 +1,9 @@
-import { closeMusicDB, MUSIC_DB_NAME } from '@/lib/music-db';
+import { closeMusicDB, getAllSongMetadata, MUSIC_DB_NAME } from '@/lib/music-db';
 import { disconnectGoogle } from '@/lib/google/auth';
 import { FILE_HANDLES_DB_NAME } from '@/lib/file-handles';
-import { wipeProfileMedia } from '@/lib/profile-scope';
+import { RECORDING_DRAFT_DB_NAME, wipeDrafts } from '@/lib/recording-draft';
+import { guestsOf, profilesOnDevice, wipeProfileMedia } from '@/lib/profile-scope';
+import { forgetWireOf } from '@/lib/extensions/wire/relay';
 import { closeListeningDb, deleteListening, LISTENING_DB_NAME } from '@/lib/listening';
 import { forgetAllExtensions } from '@/lib/extensions/store';
 
@@ -56,21 +58,12 @@ function deleteIndexedDb(name: string): Promise<void> {
  *
  * Llamar siempre después de `signOut()` y del borrado remoto.
  */
-/** ¿Hay en este equipo datos de OTRO perfil (un hermano, el perfil de invitado
- *  que se usó antes de crear la cuenta)? */
-function otherProfilesOnDevice(uid: string): boolean {
-  try {
-    if (localStorage.getItem('lastLocalProfile')) return true;
-    const suffix = `_${uid}`;
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i) ?? '';
-      const match = key.match(/^(courses|tasks|studySessions|habits)_(.+)$/);
-      if (match && !key.endsWith(suffix)) return true;
-    }
-  } catch {
-    /* ante la duda se borra todo, que es lo que se pidió */
-  }
-  return false;
+/** ¿Hay en este equipo algo de otra persona? Su música cuenta aunque no tenga nada más. Ante la duda, sí:
+ *  la vía completa arrasa con todo y lo de los demás no tiene copia. */
+async function othersOnDevice(mine: Set<string>): Promise<boolean> {
+  for (const uid of profilesOnDevice()) if (!mine.has(uid)) return true;
+  const songs = await getAllSongMetadata().catch(() => null);
+  return !songs || songs.some((song) => !!song.owner && !mine.has(song.owner));
 }
 
 /**
@@ -82,7 +75,11 @@ function otherProfilesOnDevice(uid: string): boolean {
  * las asignaturas, la música y los adjuntos del otro perfil, sin avisar.
  */
 export async function wipeLocalAccountData(uid?: string): Promise<void> {
-  if (uid && otherProfilesOnDevice(uid)) {
+  // Los invitados que esta cuenta absorbió son ella misma.
+  const mine = new Set(uid ? [uid, ...guestsOf(uid)] : []);
+  // La llave de Drive de Wire, si la conectó esta persona: se retira el permiso y se borra.
+  if (uid) await forgetWireOf(mine).catch(() => undefined);
+  if (uid && (await othersOnDevice(mine))) {
     try {
       disconnectGoogle();
     } catch {
@@ -90,17 +87,19 @@ export async function wipeLocalAccountData(uid?: string): Promise<void> {
     }
     // Su música e imágenes también (1.6.7: son de cada perfil). Antes que sus
     // claves, porque de ellas salen los ids.
-    await wipeProfileMedia(uid).catch(() => undefined);
+    await wipeProfileMedia(mine).catch(() => undefined);
+    for (const id of mine) await wipeDrafts(id).catch(() => undefined);
     // Su escucha (1.8.0): cuánto oyó cada canción, playlist y artista.
-    await deleteListening(uid).catch(() => undefined);
+    for (const id of mine) await deleteListening(id).catch(() => undefined);
     try {
-      const suffix = `_${uid}`;
       const doomed: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i) ?? '';
-        if (key.endsWith(suffix) || key.endsWith(`${suffix}__bak`) || key.includes(`${suffix}_`)) doomed.push(key);
+        // `<clave>_<id>`, su copia, `<clave>_<id>_<algo>` y, en las extensiones, `…:<id>`.
+        if ([...mine].some((id) => key.endsWith(`_${id}`) || key.endsWith(`_${id}__bak`) || key.includes(`_${id}_`) || key.endsWith(`:${id}`))) doomed.push(key);
       }
-      doomed.push('userProfile', 'aether-auth');
+      // El perfil abierto era el suyo: también sus copias, que llevan correo y nombres.
+      doomed.push('userProfile', 'userProfile__bak', 'userProfile__corrupt', 'aether-auth');
       doomed.forEach((key) => localStorage.removeItem(key));
       window.sessionStorage.clear();
     } catch {
@@ -130,6 +129,7 @@ export async function wipeLocalAccountData(uid?: string): Promise<void> {
     // Copias y manejadores de los archivos adjuntos a tareas. Se quedaba atrás:
     // "eliminar todo mi rastro" dejaba en el equipo los documentos adjuntados.
     deleteIndexedDb(FILE_HANDLES_DB_NAME),
+    deleteIndexedDb(RECORDING_DRAFT_DB_NAME),
   ]);
 
   try {

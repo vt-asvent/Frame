@@ -113,7 +113,7 @@ export const IA_TOOLS: IaTool[] = [
       id: ID,
       nombre: text('Nombre nuevo.'),
       asignatura: text('Asignatura nueva (id o nombre); cadena vacía para dejarla suelta.'),
-      descripcion: text('Detalle nuevo.'),
+      descripcion: text('Detalle nuevo. Reemplaza al anterior ENTERO.'),
       fecha_limite: DUE,
       prioridad: PRIORITY,
       tipo: KIND,
@@ -224,7 +224,7 @@ export const IA_TOOLS: IaTool[] = [
       hora: text('Hora HH:mm o cadena vacía.'),
       tipo: EVENT_KIND,
       nombre_tipo: text('Nombre del tipo cuando tipo = "otro".'),
-      descripcion: text('Detalle nuevo.'),
+      descripcion: text('Detalle nuevo. Reemplaza al anterior ENTERO.'),
       color: text('Color hex nuevo.'),
     },
     ['id'],
@@ -245,11 +245,20 @@ export const IA_TOOLS: IaTool[] = [
     'editar_sesion',
     'Editar sesión',
     'Corrige la percepción o la nota de una sesión. Solo las de hoy: las anteriores quedan cerradas.',
-    { id: ID, percepcion: int('Enfoque percibido, de 1 a 20.', 1, 20), notas: text('Anotación de lo que se hizo.') },
+    { id: ID, percepcion: int('Enfoque percibido, de 1 a 20.', 1, 20), notas: text('Anotación de lo que se hizo. Reemplaza a la anterior ENTERA.') },
     ['id'],
     WRITE
   ),
   tool('borrar_sesion', 'Borrar sesión', 'Borra una sesión de hoy (las anteriores no se pueden borrar). Frame pide confirmación al usuario.', { id: ID }, ['id'], ERASE),
+
+  tool(
+    'leer_texto',
+    'Leer un texto entero',
+    'Devuelve completo, y con su formato, el texto de una tarea, un evento, una sesión o un recurso. Obligatorio antes de cambiar uno que en el listado venga con «recortado: true».',
+    { tipo: oneOf(['tarea', 'evento', 'sesion', 'recurso'], 'De qué es el texto.'), id: ID },
+    ['tipo', 'id'],
+    READ
+  ),
 
   // --- Recursos de las asignaturas ---
   tool(
@@ -268,7 +277,7 @@ export const IA_TOOLS: IaTool[] = [
     ['asignatura'],
     WRITE
   ),
-  tool('editar_recurso', 'Editar recurso', 'Cambia el texto o el enlace de un recurso.', { id: ID, texto: text('Texto nuevo.'), enlace: text('URL nueva.') }, ['id'], WRITE),
+  tool('editar_recurso', 'Editar recurso', 'Cambia el texto o el enlace de un recurso.', { id: ID, texto: text('Texto nuevo. Reemplaza al anterior ENTERO.'), enlace: text('URL nueva.') }, ['id'], WRITE),
   tool('borrar_recurso', 'Borrar recurso', 'Quita un recurso de su asignatura (queda en el archivo de la asignatura). Frame pide confirmación al usuario.', { id: ID }, ['id'], ERASE),
 
   // --- Música ---
@@ -341,6 +350,7 @@ export const IA_TOOLS: IaTool[] = [
 export const IA_INSTRUCTIONS =
   'Frame es la app de estudio del usuario. Estas herramientas leen y cambian sus datos en este equipo: tareas, asignaturas, colecciones, hábitos, calendario, sesiones de estudio, recursos, música e informes. ' +
   'Empieza por resumen_de_hoy para saber la fecha. Usa los id que devuelven los listados. Las herramientas que borran piden confirmación al usuario dentro de Frame; si la rechaza, no insistas. ' +
+  'Un texto con «recortado: true» viene a medias: léelo entero con leer_texto antes de cambiarlo y devuelve siempre el texto completo. Conserva su formato: **negrita**, *cursiva*, __subrayado__, «- » y «1. ». ' +
   'No cambies nada que el usuario no haya pedido.';
 
 export const isReadOnly = (name: string): boolean => IA_TOOLS.some((t) => t.name === name && t.annotations.readOnlyHint);

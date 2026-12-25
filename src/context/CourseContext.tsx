@@ -29,7 +29,6 @@ import {
   getAllSongMetadata,
   saveSongMetadata,
   deleteSongMetadata, saveImage,
-  deleteImage,
   deleteRecordingAudio
 } from '@/lib/music-db';
 import { toast } from '@/hooks/use-toast';
@@ -41,8 +40,8 @@ import { notify } from '@/lib/notify';
 import { useLocalEventReminders } from '@/components/calendar/useEventReminders';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { deleteAttachment } from '@/lib/file-handles';
-import { forgetLyrics } from '@/lib/lyrics';
-import { noteSongRemoved } from '@/lib/extensions/wire/removed';
+import { forgetRemovedSongs, noteSongRemoved } from '@/lib/extensions/wire/removed';
+import { cancelPurge, notePurge, runPurge, type Leftovers } from '@/lib/pending-purge';
 import { UNKNOWN_ARTIST } from '@/lib/enum-labels';
 import { reviewStoredSong } from '@/lib/music-review';
 import { foldName, isJunkTag } from '@/lib/song-names';
@@ -75,9 +74,8 @@ const getFromLocalStorage = <T,>(key: string, defaultValue: T): T => safeRead(ke
 /** Lectura de una COLECCIÓN: siempre un array de objetos, con respaldo. */
 const getArrayFromLocalStorage = <T,>(key: string): T[] => safeReadArray<T>(key);
 
-const setInLocalStorage = <T,>(key: string, value: T) => {
-  safeWrite(key, value);
-};
+/** `false`: no quedó guardado (el aviso de falta de espacio ya salió). */
+const setInLocalStorage = <T,>(key: string, value: T): boolean => safeWrite(key, value);
 
 const defaultStudyGoals: StudyGoals = {
   monday: 240,
@@ -147,6 +145,20 @@ function purgeTaskFiles(gone: Array<{ attachments?: { id: string; kind: string }
   }
 }
 
+/**
+ * La lista con `moved` en su orden nuevo, reescribiendo solo las fichas que cambian de sitio
+ * (lib/playlist-order.ts): renumerarlas todas pisaba lo que otro equipo acababa de editar en
+ * ellas. Queda también ordenada en sí: hay pantallas que la recorren sin mirar `order`.
+ * Devuelve `list` si no cambia nada.
+ */
+function withOrder<T extends { id: string; order?: number }>(list: T[], moved: T[]): T[] {
+  const ids = moved.map((item) => item.id);
+  const moving = new Set(ids);
+  const next = new Map(reorderPlaylistsMinimal(list.filter((item) => moving.has(item.id)), ids).map((item) => [item.id, item]));
+  if (list.every((item) => (next.get(item.id) ?? item) === item)) return list;
+  return list.map((item) => next.get(item.id) ?? item).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+}
+
 /** Las playlists en el orden que eligió el usuario (1.6.8: el orden es un
  *  campo que viaja); las que no lo tienen, detrás y en su orden de siempre. */
 function byOrder(list: Playlist[]): Playlist[] {
@@ -167,6 +179,20 @@ function restoreIds(current: string[], original: string[], removed: string[]): s
   for (const id of current) if (!placed.has(id)) out.push(id);
   return out;
 }
+
+/**
+ * Guarda y pinta un cambio de una colección. Parte del DISCO, que es lo que
+ * queda al cerrar; si no cabe, no pinta nada y devuelve false.
+ */
+function editList<T>(key: string, set: React.Dispatch<React.SetStateAction<T[]>>, change: (list: T[]) => T[]): boolean {
+  if (!safeWrite(key, change(getArrayFromLocalStorage<T>(key)))) return false;
+  set(change);
+  return true;
+}
+
+/** Ids de los archivos adjuntos de unas tareas. */
+const taskFiles = (list: Array<{ attachments?: { id: string; kind: string }[] }>): string[] =>
+  list.flatMap(t => (t.attachments ?? []).filter(a => a.kind === 'file').map(a => a.id));
 
 interface CourseContextType {
   userProfile: UserProfile | null;
@@ -230,7 +256,8 @@ interface CourseContextType {
   setDayColors: (days: string[], color: string | null) => void;
   /** Grabaciones de voz: sueltas (Inicio) o asignadas a una asignatura. */
   recordings: Recording[];
-  addRecording: (recording: Recording) => void;
+  /** false: no cupo y no hay ficha. */
+  addRecording: (recording: Recording) => boolean;
   updateRecording: (id: string, updates: Partial<Recording>) => void;
   /** Borra la grabación, su audio en IndexedDB y su archivo en disco. */
   deleteRecording: (id: string) => void;
@@ -291,7 +318,7 @@ interface CourseContextType {
        *  que se registran horas o días después de haber ocurrido. */
       endedAt?: string;
     }
-  ) => void;
+  ) => boolean;
   /** Elimina una sesión de estudio. Además invalida la calificación
    *  guardada de ese día para que Enfoque la recalcule. */
   /** Corrige una sesión YA REGISTRADA. Solo el mismo día: a partir del día
@@ -575,11 +602,10 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
   // La misma acción, legible fuera de React (al llegar cambios de la nube).
   const pendingActionRef = useRef<{ undo: () => void; commit: () => void } | null>(null);
 
-  // Registra una acción deshacible confirmando ANTES la anterior pendiente.
-  // Sin esto, encadenar borrados (p. ej. varias canciones seguidas) cancelaba
-  // el commit del anterior: la canción nunca se borraba de IndexedDB y
-  // "resucitaba" al reabrir la app. Fuera del actualizador de estado: React
-  // puede repetirlo, y el commit sumaba dos veces la tarea culminada.
+  // Registra una acción deshacible y da por firme la anterior. El cambio ya está
+  // en el disco cuando se llama: `undo` lo devuelve escribiendo otra vez y
+  // `commit` hace lo que no tiene vuelta atrás (archivos, imágenes, audios y la
+  // métrica). Fuera del actualizador de estado: React puede repetirlo.
   const pushUndoableAction = useCallback(
     (action: { undo: () => void; commit: () => void }) => {
       const prev = pendingActionRef.current;
@@ -596,6 +622,12 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
     pendingActionRef.current = null;
     setLastUndoableAction(null);
   }, []);
+
+  /** Lo último ya no se puede deshacer: lo irreversible se hace ahora. */
+  const settleUndoable = useCallback(() => {
+    pendingActionRef.current?.commit();
+    clearUndoableAction();
+  }, [clearUndoableAction]);
 
   
   const storageKeys = useMemo(() => {
@@ -737,20 +769,11 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
   }, [storageKeys]);
 
   useEffect(() => {
-    // Un borrado aún deshacible (7 s) solo está en memoria: se confirma antes
-    // de releer el disco, o lo releído lo resucitaba y el siguiente guardado
-    // lo devolvía a la nube (y una tarea culminada quedaba duplicada).
-    const onCloud = () => {
-      const pending = pendingActionRef.current;
-      if (pending) {
-        try { pending.commit(); } catch (e) { console.error('commit of pending action failed', e); }
-        clearUndoableAction();
-      }
-      loadBusinessState();
-    };
-    window.addEventListener(CLOUD_APPLIED_EVENT, onCloud);
-    return () => window.removeEventListener(CLOUD_APPLIED_EVENT, onCloud);
-  }, [loadBusinessState, clearUndoableAction]);
+    // Lo borrado ya está en el disco: releerlo no lo resucita y «Deshacer»
+    // sigue valiendo aunque llegue algo de otro equipo.
+    window.addEventListener(CLOUD_APPLIED_EVENT, loadBusinessState);
+    return () => window.removeEventListener(CLOUD_APPLIED_EVENT, loadBusinessState);
+  }, [loadBusinessState]);
 
   /**
    * Reduce las portadas que se guardaron a tamaño completo (ver
@@ -851,6 +874,7 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
       setAreSongsLoading(true);
       try {
         const uid = userProfile!.id;
+        await runPurge(uid); // borrados que quedaron a medias al cerrar
         const allSongs = await getAllSongMetadata();
 
         // De quién es cada canción (1.6.7). Hasta la 1.6.6 la música era del
@@ -1113,24 +1137,21 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
     return () => window.removeEventListener('keydown', handleUndo);
   }, [lastUndoableAction, clearUndoableAction]);
 
-  useEffect(() => {
-    if (lastUndoableAction) {
-      const timer = setTimeout(() => {
-        lastUndoableAction.commit();
-        clearUndoableAction();
-      }, UNDO_TIMEOUT);
-      return () => clearTimeout(timer);
-    }
-  }, [lastUndoableAction, clearUndoableAction]);
-
-  // Si la app se cierra dentro de la ventana de deshacer, el borrado
-  // pendiente se confirma igual (si no, la canción "resucitaría" al reabrir).
+  // A los 7 s, o si la página se va, lo pendiente queda firme. Se pregunta a la
+  // referencia: recién pulsado Ctrl+Z, el plazo no debe borrar los archivos de
+  // lo que se acaba de devolver.
   useEffect(() => {
     if (!lastUndoableAction) return;
-    const commitOnExit = () => lastUndoableAction.commit();
-    window.addEventListener('beforeunload', commitOnExit);
-    return () => window.removeEventListener('beforeunload', commitOnExit);
-  }, [lastUndoableAction]);
+    const settle = () => {
+      if (pendingActionRef.current === lastUndoableAction) settleUndoable();
+    };
+    const timer = setTimeout(settle, UNDO_TIMEOUT);
+    window.addEventListener('beforeunload', settle);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('beforeunload', settle);
+    };
+  }, [lastUndoableAction, settleUndoable]);
 
   // --- Telemetría profesional (Supabase): desde el registro, cada usuario
   // reporta indicadores agregados y anónimos (ID, país, sesiones/tareas
@@ -1544,72 +1565,63 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
   }, [storageKeys, courses]);
 
   const deleteCourse = useCallback((id: string) => {
-    if (!storageKeys) return;
+    if (!storageKeys || !userProfile) return;
+    const uid = userProfile.id;
+    const before = {
+      courses: getArrayFromLocalStorage<Course>(storageKeys.courses),
+      tasks: getArrayFromLocalStorage<Task>(storageKeys.tasks),
+      notes: getArrayFromLocalStorage<Note>(storageKeys.notes),
+      archivedTasks: getArrayFromLocalStorage<ArchivedTask>(storageKeys.archivedTasks),
+      archivedNotes: getArrayFromLocalStorage<ArchivedNote>(storageKeys.archivedNotes),
+      spaces: getArrayFromLocalStorage<Space>(storageKeys.spaces),
+      recordings: getArrayFromLocalStorage<Recording>(storageKeys.recordings),
+    };
+    const courseName = before.courses.find(c => c.id === id)?.name || tr('Asignatura');
+    const its = <T extends { courseId?: string | null }>(list: T[]) => list.filter(x => x.courseId === id);
+    const others = <T extends { courseId?: string | null }>(list: T[]) => list.filter(x => x.courseId !== id);
+    const itsRecordings = new Set(its(before.recordings).map(r => r.id));
+    // Adjuntos, archivos de recursos (vivos y archivados) e imagen: a los 7 s.
+    const left: Leftovers = {
+      files: taskFiles([...its(before.tasks), ...its(before.archivedTasks)]),
+      images: [
+        `courseImage_${id}`,
+        ...[...its(before.notes), ...its(before.archivedNotes)].filter(n => n.kind === 'file').map(n => `noteFile_${n.id}`),
+      ],
+    };
 
-    const originalCourses = courses;
-    const originalTasks = tasks;
-    const originalNotes = notes;
-    const courseName = originalCourses.find(c => c.id === id)?.name || tr('Asignatura');
-
-    // Optimistic UI update
-    setCourses(prev => prev.filter(c => c.id !== id));
-    setTasks(prev => prev.filter(t => t.courseId !== id));
-    setNotes(prev => prev.filter(n => n.courseId !== id));
+    if (!editList<Course>(storageKeys.courses, setCourses, list => list.filter(c => c.id !== id))) return;
+    notePurge(uid, left);
+    editList<Task>(storageKeys.tasks, setTasks, others);
+    editList<Note>(storageKeys.notes, setNotes, others);
+    editList<ArchivedTask>(storageKeys.archivedTasks, setArchivedTasks, others);
+    editList<ArchivedNote>(storageKeys.archivedNotes, setArchivedNotes, others);
+    // Colecciones: sin esto seguían contando una asignatura que ya no existe.
+    editList<Space>(storageKeys.spaces, setSpaces, list => list.map(s =>
+      s.courseIds.includes(id) ? { ...s, courseIds: s.courseIds.filter(c => c !== id) } : s));
+    // Las grabaciones de la asignatura NO se destruyen: quedan sueltas
+    // (vuelven a la sección Grabaciones de Inicio).
+    editList<Recording>(storageKeys.recordings, setRecordings, list => list.map(r =>
+      r.courseId === id ? { ...r, courseId: null } : r));
 
     const undo = () => {
-      setCourses(prev => restoreRecords(prev, originalCourses, originalCourses.filter(c => c.id === id)));
-      setTasks(prev => restoreRecords(prev, originalTasks, originalTasks.filter(t => t.courseId === id)));
-      setNotes(prev => restoreRecords(prev, originalNotes, originalNotes.filter(n => n.courseId === id)));
+      cancelPurge(uid, left);
+      editList<Course>(storageKeys.courses, setCourses, list => restoreRecords(list, before.courses, before.courses.filter(c => c.id === id)));
+      editList<Task>(storageKeys.tasks, setTasks, list => restoreRecords(list, before.tasks, its(before.tasks)));
+      editList<Note>(storageKeys.notes, setNotes, list => restoreRecords(list, before.notes, its(before.notes)));
+      editList<ArchivedTask>(storageKeys.archivedTasks, setArchivedTasks, list => restoreRecords(list, before.archivedTasks, its(before.archivedTasks)));
+      editList<ArchivedNote>(storageKeys.archivedNotes, setArchivedNotes, list => restoreRecords(list, before.archivedNotes, its(before.archivedNotes)));
+      editList<Space>(storageKeys.spaces, setSpaces, list => list.map(s => {
+        const was = before.spaces.find(o => o.id === s.id)?.courseIds ?? [];
+        return was.includes(id) ? { ...s, courseIds: restoreIds(s.courseIds, was, [id]) } : s;
+      }));
+      editList<Recording>(storageKeys.recordings, setRecordings, list => list.map(r =>
+        itsRecordings.has(r.id) && !r.courseId ? { ...r, courseId: id } : r));
       toast({ title: tr('Acción deshecha'), description: tr('La asignatura "{courseName}" ha sido restaurada.', { courseName }) });
     };
 
-    const commit = () => {
-      // Estado persistido más reciente + limpieza PROFUNDA: adjuntos de los
-      // recursos vivos, archivo completo de la asignatura (queda inaccesible
-      // al desaparecer el curso) con sus adjuntos, y la imagen de portada.
-      const latestCourses = getFromLocalStorage<Course[]>(storageKeys.courses, originalCourses);
-      const latestTasks = getFromLocalStorage<Task[]>(storageKeys.tasks, originalTasks);
-      const latestNotes = getFromLocalStorage<Note[]>(storageKeys.notes, originalNotes);
-      setInLocalStorage(storageKeys.courses, latestCourses.filter(c => c.id !== id));
-      setInLocalStorage(storageKeys.tasks, latestTasks.filter(t => t.courseId !== id));
-      setInLocalStorage(storageKeys.notes, latestNotes.filter(n => n.courseId !== id));
-      purgeTaskFiles(latestTasks.filter(t => t.courseId === id));
-      latestNotes
-        .filter(n => n.courseId === id && n.kind === 'file')
-        .forEach(n => { void deleteImage(`noteFile_${n.id}`); });
-
-      const latestArchTasks = getArrayFromLocalStorage<ArchivedTask>(storageKeys.archivedTasks);
-      const latestArchNotes = getArrayFromLocalStorage<ArchivedNote>(storageKeys.archivedNotes);
-      latestArchNotes
-        .filter(n => n.courseId === id && n.kind === 'file')
-        .forEach(n => { void deleteImage(`noteFile_${n.id}`); });
-      purgeTaskFiles(latestArchTasks.filter(t => t.courseId === id));
-      setInLocalStorage(storageKeys.archivedTasks, latestArchTasks.filter(t => t.courseId !== id));
-      setInLocalStorage(storageKeys.archivedNotes, latestArchNotes.filter(n => n.courseId !== id));
-      setArchivedTasks(prev => prev.filter(t => t.courseId !== id));
-      setArchivedNotes(prev => prev.filter(n => n.courseId !== id));
-      void deleteImage(`courseImage_${id}`);
-
-      // Colecciones: sin esto seguían contando una asignatura que ya no existe.
-      const latestSpaces = getArrayFromLocalStorage<Space>(storageKeys.spaces);
-      if (latestSpaces.some(space => space.courseIds.includes(id))) {
-        const kept = latestSpaces.map(space => ({ ...space, courseIds: space.courseIds.filter(c => c !== id) }));
-        setInLocalStorage(storageKeys.spaces, kept);
-        setSpaces(kept);
-      }
-
-      // Las grabaciones de la asignatura NO se destruyen: quedan sueltas
-      // (vuelven a la sección Grabaciones de Inicio).
-      const latestRecordings = getArrayFromLocalStorage<Recording>(storageKeys.recordings);
-      const orphaned = latestRecordings.map(r => (r.courseId === id ? { ...r, courseId: null } : r));
-      setInLocalStorage(storageKeys.recordings, orphaned);
-      setRecordings(prev => prev.map(r => (r.courseId === id ? { ...r, courseId: null } : r)));
-    };
-
-    pushUndoableAction({ undo, commit });
+    pushUndoableAction({ undo, commit: () => void runPurge(uid, left) });
     toast({ title: tr('Asignatura eliminada'), description: tr('Presiona Ctrl+Z para deshacer.') });
-
-  }, [storageKeys, courses, tasks, notes]);
+  }, [storageKeys, userProfile, pushUndoableAction]);
 
 
   const addTask = useCallback((taskData: Omit<Task, 'id'> & { id?: string }) => {
@@ -1651,44 +1663,38 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
 
   const deleteTask = useCallback((id: string) => {
     if (!storageKeys) return;
-
-    const originalTasks = tasks;
-    const originalCount = completedTasksCount; // Capture original count
-    const originalByCourse = completedTasksByCourse;
-    const originalArchived = archivedTasks;
-    const taskToDelete = originalTasks.find(t => t.id === id);
-    if (!taskToDelete) return; // Safety check
+    const before = getArrayFromLocalStorage<Task>(storageKeys.tasks);
+    const taskToDelete = before.find(t => t.id === id);
+    if (!taskToDelete) return;
     const taskName = taskToDelete.name || tr('Tarea');
     const courseId = taskToDelete.courseId;
-    const newByCourse = { ...originalByCourse, [courseId]: (originalByCourse[courseId] || 0) + 1 };
     // La tarea culminada NO desaparece: pasa al archivo con fecha/hora.
     const archivedEntry: ArchivedTask = { ...taskToDelete, archivedAt: new Date().toISOString() };
-    const newArchived = [archivedEntry, ...originalArchived];
+    const count = (by: 1 | -1) => {
+      const total = Math.max(0, getFromLocalStorage<number>(storageKeys.completedTasks, 0) + by);
+      const each = getFromLocalStorage<Record<string, number>>(storageKeys.completedTasksByCourse, {});
+      const byCourse = { ...each, [courseId]: Math.max(0, (each[courseId] || 0) + by) };
+      setInLocalStorage(storageKeys.completedTasks, total);
+      setInLocalStorage(storageKeys.completedTasksByCourse, byCourse);
+      setCompletedTasksCount(total);
+      setCompletedTasksByCourse(byCourse);
+    };
 
-    // Optimistic UI update
-    setTasks(prev => prev.filter(t => t.id !== id));
-    setCompletedTasksCount(prev => prev + 1);
-    setCompletedTasksByCourse(newByCourse);
-    setArchivedTasks(newArchived);
+    // Primero entra en el archivo y después sale de pendientes: si falta espacio
+    // o se corta en medio está dos veces; al revés, no estaría en ninguna.
+    if (!editList<ArchivedTask>(storageKeys.archivedTasks, setArchivedTasks, list => [archivedEntry, ...list.filter(a => a.id !== id)])) return;
+    editList<Task>(storageKeys.tasks, setTasks, list => list.filter(t => t.id !== id));
+    count(1);
 
     const undo = () => {
-        setTasks(prev => restoreRecords(prev, originalTasks, [taskToDelete]));
-        setCompletedTasksCount(prev => Math.max(0, prev - 1));
-        setCompletedTasksByCourse(prev => ({ ...prev, [courseId]: Math.max(0, (prev[courseId] || 0) - 1) }));
-        setArchivedTasks(prev => prev.filter(a => !(a.id === archivedEntry.id && a.archivedAt === archivedEntry.archivedAt)));
-        toast({ title: tr('Acción deshecha'), description: tr('Tarea "{taskName}" restaurada.', { taskName }) });
+      editList<Task>(storageKeys.tasks, setTasks, list => restoreRecords(list, before, [taskToDelete]));
+      editList<ArchivedTask>(storageKeys.archivedTasks, setArchivedTasks, list =>
+        list.filter(a => !(a.id === id && a.archivedAt === archivedEntry.archivedAt)));
+      count(-1);
+      toast({ title: tr('Acción deshecha'), description: tr('Tarea "{taskName}" restaurada.', { taskName }) });
     };
 
     const commit = () => {
-        // Se parte del estado PERSISTIDO más reciente (no de la instantánea
-        // capturada al borrar): así una tarea creada durante la ventana de
-        // deshacer no se pierde, y una purga del archivo no se revierte.
-        const latestTasks = getFromLocalStorage<Task[]>(storageKeys.tasks, originalTasks);
-        setInLocalStorage(storageKeys.tasks, latestTasks.filter(t => t.id !== id));
-        // Contadores desde lo PERSISTIDO, no desde la foto: dos tareas culminadas
-        // seguidas partían del mismo número y la segunda pisaba a la primera.
-        const latestCount = getFromLocalStorage<number>(storageKeys.completedTasks, originalCount);
-        setInLocalStorage(storageKeys.completedTasks, latestCount + 1);
         // Se cuenta al CONFIRMAR, no al pulsar: una tarea deshecha con Ctrl+Z
         // no fue una tarea terminada.
         const dueAt = taskToDelete.dueDate ? new Date(taskToDelete.dueDate) : null;
@@ -1710,39 +1716,31 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
           daysEarly: dayDiff,
           estimate: taskToDelete.estimatedMinutes ?? null,
         });
-        const latestByCourse = getFromLocalStorage<Record<string, number>>(storageKeys.completedTasksByCourse, originalByCourse);
-        setInLocalStorage(storageKeys.completedTasksByCourse, { ...latestByCourse, [courseId]: (latestByCourse[courseId] || 0) + 1 });
-        const latestArchived = getArrayFromLocalStorage<ArchivedTask>(storageKeys.archivedTasks);
-        setInLocalStorage(storageKeys.archivedTasks, [archivedEntry, ...latestArchived.filter(a => a.id !== archivedEntry.id)]);
     };
 
     pushUndoableAction({ undo, commit });
     toast({ title: tr('Tarea culminada'), description: tr('Queda en tus tareas culminadas. Ctrl+Z para deshacer.') });
-  }, [storageKeys, tasks, completedTasksCount, completedTasksByCourse, archivedTasks]);
+  }, [storageKeys, pushUndoableAction]);
   
   // «No se pudo completar»: la tarea sale de pendientes SIN contar como
   // culminada. Va a su propia colección para no contaminar ninguna métrica
   // (tareas culminadas, puntualidad, informes, indicadores de uso).
   const markTaskIncomplete = useCallback((id: string) => {
     if (!storageKeys) return;
-    const originalTasks = tasks;
-    const target = originalTasks.find(t => t.id === id);
+    const before = getArrayFromLocalStorage<Task>(storageKeys.tasks);
+    const target = before.find(t => t.id === id);
     if (!target) return;
     const entry: ArchivedTask = { ...target, archivedAt: new Date().toISOString(), outcome: 'incomplete' };
 
-    setTasks(prev => prev.filter(t => t.id !== id));
-    setIncompleteTasks(prev => [entry, ...prev.filter(t => t.id !== id)]);
+    if (!editList<ArchivedTask>(storageKeys.incompleteTasks, setIncompleteTasks, list => [entry, ...list.filter(t => t.id !== id)])) return;
+    editList<Task>(storageKeys.tasks, setTasks, list => list.filter(t => t.id !== id));
 
     const undo = () => {
-      setTasks(prev => restoreRecords(prev, originalTasks, [target]));
-      setIncompleteTasks(prev => prev.filter(t => t.id !== id));
+      editList<Task>(storageKeys.tasks, setTasks, list => restoreRecords(list, before, [target]));
+      editList<ArchivedTask>(storageKeys.incompleteTasks, setIncompleteTasks, list => list.filter(t => t.id !== id));
       toast({ title: tr('Acción deshecha'), description: tr('Tarea "{name}" devuelta a pendientes.', { name: target.name }) });
     };
     const commit = () => {
-      const latestTasks = getFromLocalStorage<Task[]>(storageKeys.tasks, originalTasks);
-      setInLocalStorage(storageKeys.tasks, latestTasks.filter(t => t.id !== id));
-      const latest = getArrayFromLocalStorage<ArchivedTask>(storageKeys.incompleteTasks);
-      setInLocalStorage(storageKeys.incompleteTasks, [entry, ...latest.filter(t => t.id !== id)]);
       trackEvent('task_incomplete', {
         priority: target.priority,
         kind: target.kind ?? 'Tarea',
@@ -1752,7 +1750,7 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
     };
     pushUndoableAction({ undo, commit });
     toast({ title: tr('Marcada como incompleta'), description: tr('La encuentras en Tareas → Archivadas. Ctrl+Z para deshacer.') });
-  }, [storageKeys, tasks, pushUndoableAction]);
+  }, [storageKeys, pushUndoableAction]);
 
   const restoreIncompleteTask = useCallback((id: string) => {
     if (!storageKeys) return;
@@ -1776,6 +1774,7 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
 
   const deleteIncompleteTask = useCallback((id: string) => {
     if (!storageKeys) return;
+    settleUndoable(); // si no, Ctrl+Z la devolvería sin sus adjuntos
     setIncompleteTasks(prev => {
       const gone = prev.find(t => t.id === id);
       if (!gone) return prev;
@@ -1784,7 +1783,7 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
       setInLocalStorage(storageKeys.incompleteTasks, updated);
       return updated;
     });
-  }, [storageKeys]);
+  }, [storageKeys, settleUndoable]);
 
   const updateIncompleteTask = useCallback((id: string, updates: Partial<Task>) => {
     if (!storageKeys) return;
@@ -1797,12 +1796,11 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
 
   const updateTasksOrder = useCallback((orderedTasks: Task[]) => {
     if (!storageKeys) return;
-     const newOrderedTasks = orderedTasks.map((task, index) => ({
-      ...task,
-      order: Date.now() + index, // Ensure order is unique and reflects new position
-    }));
-    setTasks(newOrderedTasks);
-    setInLocalStorage(storageKeys.tasks, newOrderedTasks);
+    setTasks(prev => {
+      const updated = withOrder(prev, orderedTasks);
+      if (updated !== prev) setInLocalStorage(storageKeys.tasks, updated);
+      return updated;
+    });
   }, [storageKeys]);
 
   const addNote = useCallback((
@@ -1823,7 +1821,9 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
       fileMime: extra?.fileMime,
     };
     if (extra?.fileDataUrl) {
-      void saveImage(`noteFile_${newNote.id}`, extra.fileDataUrl);
+      // Sin su archivo, la ficha promete algo que no está: se retira (el aviso ya salió).
+      void saveImage(`noteFile_${newNote.id}`, extra.fileDataUrl).catch(() =>
+        editList<Note>(storageKeys.notes, setNotes, list => list.filter(n => n.id !== newNote.id)));
     }
     setNotes(prev => {
         const updated = [...prev, newNote];
@@ -1847,63 +1847,49 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
 
   const deleteNote = useCallback((id: string) => {
     if (!storageKeys) return;
-
-    const originalNotes = notes;
-    const originalArchived = archivedNotes;
-    const noteToDelete = originalNotes.find(n => n.id === id);
+    const before = getArrayFromLocalStorage<Note>(storageKeys.notes);
+    const noteToDelete = before.find(n => n.id === id);
     if (!noteToDelete) return;
     // El recurso NO se destruye: pasa al archivo de la asignatura. Su
     // adjunto de IndexedDB se conserva hasta purgar el archivo.
     const archivedEntry: ArchivedNote = { ...noteToDelete, archivedAt: new Date().toISOString() };
-    const newArchived = [archivedEntry, ...originalArchived];
 
-    // Optimistic UI update
-    setNotes(prev => prev.filter(n => n.id !== id));
-    setArchivedNotes(newArchived);
+    if (!editList<ArchivedNote>(storageKeys.archivedNotes, setArchivedNotes, list => [archivedEntry, ...list.filter(a => a.id !== id)])) return;
+    editList<Note>(storageKeys.notes, setNotes, list => list.filter(n => n.id !== id));
 
     const undo = () => {
-        setNotes(prev => restoreRecords(prev, originalNotes, [noteToDelete]));
-        setArchivedNotes(prev => prev.filter(a => !(a.id === archivedEntry.id && a.archivedAt === archivedEntry.archivedAt)));
-        toast({ title: tr('Acción deshecha'), description: tr('Recurso restaurado.') });
+      editList<Note>(storageKeys.notes, setNotes, list => restoreRecords(list, before, [noteToDelete]));
+      editList<ArchivedNote>(storageKeys.archivedNotes, setArchivedNotes, list =>
+        list.filter(a => !(a.id === id && a.archivedAt === archivedEntry.archivedAt)));
+      toast({ title: tr('Acción deshecha'), description: tr('Recurso restaurado.') });
     };
 
-    const commit = () => {
-        // Estado persistido más reciente: no pisa recursos creados durante
-        // la ventana de deshacer ni resucita un archivo recién purgado.
-        const latestNotes = getFromLocalStorage<Note[]>(storageKeys.notes, originalNotes);
-        setInLocalStorage(storageKeys.notes, latestNotes.filter(n => n.id !== id));
-        const latestArchived = getArrayFromLocalStorage<ArchivedNote>(storageKeys.archivedNotes);
-        setInLocalStorage(storageKeys.archivedNotes, [archivedEntry, ...latestArchived.filter(a => a.id !== archivedEntry.id)]);
-    };
-
-    pushUndoableAction({ undo, commit });
+    pushUndoableAction({ undo, commit: () => undefined });
     toast({ title: tr('Recurso archivado'), description: tr('Presiona Ctrl+Z para deshacer.') });
-  }, [storageKeys, notes, archivedNotes]);
+  }, [storageKeys, pushUndoableAction]);
 
   // Elimina una tarea SIN archivarla: para descartar tareas (p. ej. vencidas
   // que ya no se harán) sin que cuenten como completadas ni queden en el
   // archivo de la asignatura.
   const removeTask = useCallback((id: string) => {
-    if (!storageKeys) return;
-    const originalTasks = tasks;
-    const taskToRemove = originalTasks.find(t => t.id === id);
+    if (!storageKeys || !userProfile) return;
+    const uid = userProfile.id;
+    const before = getArrayFromLocalStorage<Task>(storageKeys.tasks);
+    const taskToRemove = before.find(t => t.id === id);
     if (!taskToRemove) return;
+    const left: Leftovers = { files: taskFiles([taskToRemove]) };
 
-    setTasks(prev => prev.filter(t => t.id !== id));
+    if (!editList<Task>(storageKeys.tasks, setTasks, list => list.filter(t => t.id !== id))) return;
+    notePurge(uid, left);
 
     const undo = () => {
-      setTasks(prev => restoreRecords(prev, originalTasks, [taskToRemove]));
+      cancelPurge(uid, left);
+      editList<Task>(storageKeys.tasks, setTasks, list => restoreRecords(list, before, [taskToRemove]));
       toast({ title: tr('Acción deshecha'), description: tr('Tarea "{name}" restaurada.', { name: taskToRemove.name }) });
     };
-    const commit = () => {
-      const latestTasks = getFromLocalStorage<Task[]>(storageKeys.tasks, originalTasks);
-      setInLocalStorage(storageKeys.tasks, latestTasks.filter(t => t.id !== id));
-      // Eliminada de verdad (ya no cabe el Ctrl+Z): sus archivos adjuntos también.
-      purgeTaskFiles([taskToRemove]);
-    };
-    pushUndoableAction({ undo, commit });
+    pushUndoableAction({ undo, commit: () => void runPurge(uid, left) });
     toast({ title: tr('Tarea eliminada'), description: tr('No se archivó. Ctrl+Z para deshacer.') });
-  }, [storageKeys, tasks]);
+  }, [storageKeys, userProfile, pushUndoableAction]);
 
   // Reparte los minutos de una sesión de estudio entre las tareas avanzadas:
   // 60 min sobre una tarea estimada en 120 min ⇒ +50% de progreso.
@@ -1970,13 +1956,9 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
   useLocalEventReminders(localEvents, storageKeys?.localEvents ?? null);
 
   // --- Grabaciones de voz ---
-  const addRecording = useCallback((recording: Recording) => {
-    if (!storageKeys) return;
-    setRecordings(prev => {
-      const updated = [...prev, recording];
-      setInLocalStorage(storageKeys.recordings, updated);
-      return updated;
-    });
+  const addRecording = useCallback((recording: Recording): boolean => {
+    if (!storageKeys) return false;
+    return editList<Recording>(storageKeys.recordings, setRecordings, list => [...list, recording]);
   }, [storageKeys]);
 
   const updateRecording = useCallback((id: string, updates: Partial<Recording>) => {
@@ -2005,12 +1987,11 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
 
   const updateNotesOrder = useCallback((orderedNotes: Note[]) => {
     if (!storageKeys) return;
-     const newOrderedNotes = orderedNotes.map((note, index) => ({
-      ...note,
-      order: Date.now() + index, 
-    }));
-    setNotes(newOrderedNotes);
-    setInLocalStorage(storageKeys.notes, newOrderedNotes);
+    setNotes(prev => {
+      const updated = withOrder(prev, orderedNotes);
+      if (updated !== prev) setInLocalStorage(storageKeys.notes, updated);
+      return updated;
+    });
   }, [storageKeys]);
 
   const addHabit = useCallback((name: string, phase?: HabitPhase, days?: number[]) => {
@@ -2086,8 +2067,8 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
       durationSec: number;
       endedAt?: string;
     }
-  ) => {
-    if (!storageKeys) return;
+  ): boolean => {
+    if (!storageKeys) return false;
     const { endedAt, ...rest } = sessionData;
     const durationSec = Math.max(0, Math.round(rest.durationSec));
 
@@ -2118,6 +2099,9 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
         // relato de cómo se avanzó, no una nota suelta.
         progressNotes: sessionNotes.length > 0 ? sessionNotes : undefined,
     };
+    // Primero se guarda. Si no cabe, no se toca nada más: las anotaciones, el
+    // reloj y su latido siguen, y se puede volver a registrar.
+    if (!editList<StudySession>(storageKeys.studySessions, setStudySessions, list => [...list, newSession])) return false;
     trackEvent('study_session_end', {
       minutes: Math.round(durationSec / 60),
       focus: newSession.mode === 'tiempo' ? null : (newSession.perception ?? null),
@@ -2127,11 +2111,6 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
       subjects: newSession.subjects?.length ?? 0,
       tasks: newSession.taskIds?.length ?? 0,
       notes: (newSession.progressNotes?.length ?? 0) + (newSession.notes ? 1 : 0),
-    });
-    setStudySessions(prev => {
-        const updated = [...prev, newSession];
-        setInLocalStorage(storageKeys.studySessions, updated);
-        return updated;
     });
     if (sessionNotes.length > 0) {
       setSessionNotes([]);
@@ -2154,6 +2133,7 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
     } catch {
       /* fecha ilegible: no hay calificación que invalidar */
     }
+    return true;
   }, [storageKeys, sessionNotes]);
 
   /**
@@ -2341,6 +2321,8 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
         
         const updatedPlaylists = originalPlaylists.map(p => p.id === id ? { ...p, ...updates } : p);
 
+        // Siempre en el acto; quitar canciones además se puede deshacer.
+        setInLocalStorage(storageKeys.playlists, updatedPlaylists);
         if (wasSongRemoval) {
             // Defer side-effects to after the render phase to avoid state update during render errors.
             setTimeout(() => {
@@ -2349,28 +2331,15 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
                 const removedIds = originalIds.filter(songId => !keptIds.has(songId));
 
                 const undo = () => {
-                    setPlaylists(prev => prev.map(p =>
+                    editList<Playlist>(storageKeys.playlists, setPlaylists, list => list.map(p =>
                       p.id === id ? { ...p, songIds: restoreIds(p.songIds, originalIds, removedIds) } : p
                     ));
                     toast({ title: tr('Acción deshecha'), description: tr('Canción restaurada a la playlist.') });
                 };
 
-                // Se parte de lo PERSISTIDO: guardar la foto de hace siete segundos
-                // pisaba las playlists creadas o fusionadas entretanto (una
-                // importación añade canciones a playlists mientras avanza).
-                const commit = () => {
-                    const removedSet = new Set(removedIds);
-                    const latest = getArrayFromLocalStorage<Playlist>(storageKeys.playlists);
-                    setInLocalStorage(storageKeys.playlists, latest.map(p =>
-                      p.id === id ? { ...p, songIds: p.songIds.filter(songId => !removedSet.has(songId)) } : p
-                    ));
-                };
-        
-                pushUndoableAction({ undo, commit });
+                pushUndoableAction({ undo, commit: () => undefined });
                 toast({ title: tr('Canción eliminada'), description: tr('Presiona Ctrl+Z para deshacer.') });
             }, 0);
-        } else {
-          setInLocalStorage(storageKeys.playlists, updatedPlaylists);
         }
 
         return updatedPlaylists;
@@ -2393,31 +2362,25 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
   }, [storageKeys]);
 
   const deletePlaylist = useCallback((id: string) => {
-    if (!storageKeys) return;
+    if (!storageKeys || !userProfile) return;
+    const uid = userProfile.id;
+    const before = getArrayFromLocalStorage<Playlist>(storageKeys.playlists);
+    const playlistName = before.find(p => p.id === id)?.name || tr('Playlist');
+    // La imagen de cabecera de la playlist no debe quedar huérfana en el equipo.
+    const left: Leftovers = { images: [`playlistImage_${id}`] };
 
-    const originalPlaylists = playlists;
-    const playlistName = originalPlaylists.find(p => p.id === id)?.name || tr('Playlist');
-
-    setPlaylists(prev => prev.filter(p => p.id !== id));
+    if (!editList<Playlist>(storageKeys.playlists, setPlaylists, list => list.filter(p => p.id !== id))) return;
+    notePurge(uid, left);
 
     const undo = () => {
-      setPlaylists(prev => restoreRecords(prev, originalPlaylists, originalPlaylists.filter(p => p.id === id)));
+      cancelPurge(uid, left);
+      editList<Playlist>(storageKeys.playlists, setPlaylists, list => restoreRecords(list, before, before.filter(p => p.id === id)));
       toast({ title: tr('Acción deshecha'), description: tr('Playlist "{playlistName}" restaurada.', { playlistName }) });
     };
 
-    const commit = () => {
-      // Desde lo persistido: la foto de hace siete segundos no conoce las
-      // playlists creadas después.
-      const latest = getArrayFromLocalStorage<Playlist>(storageKeys.playlists);
-      setInLocalStorage(storageKeys.playlists, latest.filter(p => p.id !== id));
-      // La imagen de cabecera de la playlist no debe quedar huérfana en el equipo.
-      void deleteImage(`playlistImage_${id}`);
-    };
-
-    pushUndoableAction({ undo, commit });
+    pushUndoableAction({ undo, commit: () => void runPurge(uid, left) });
     toast({ title: tr('Playlist eliminada'), description: tr('Presiona Ctrl+Z para deshacer.') });
-
-  }, [storageKeys, playlists]);
+  }, [storageKeys, userProfile, pushUndoableAction]);
   
   // --- Space Methods ---
   const addSpace = useCallback((name: string, courseIds: string[]) => {
@@ -2523,7 +2486,7 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
 
   /** Borra una o varias canciones (2.0.2: varias de una vez, con un solo «deshacer»). */
   const deleteSongs = useCallback(async (ids: string[]) => {
-    if (!storageKeys) return;
+    if (!storageKeys || !userProfile) return;
 
     const originalSongs = songs;
     const originalPlaylists = playlists;
@@ -2541,19 +2504,27 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
     // (la música no viaja: borrarla aquí no la borra allí).
     // La clave de ESTA copia (con su número si hay dos con el mismo título y
     // artista, 1.7.3), no la de la primera.
-    const keyOf = new Map(doomed.map(s => [s.id, userProfile ? songKeyIn(userProfile.id, s) : s.id]));
+    const uid = userProfile.id;
+    const keyOf = new Map(doomed.map(s => [s.id, songKeyIn(uid, s)]));
     const keepKey = (list: string[]) => [...new Set(list.map(songId => keyOf.get(songId) ?? songId))];
     const touches = (p: Playlist) => p.songIds.some(songId => gone.has(songId));
+    // Ficha, audio y letra se van a los 7 s, o al abrir si Frame se cierra antes.
+    const left: Leftovers = { songs: [...gone] };
+    notePurge(uid, left);
+    // Wire: es un borrado del usuario, no una pérdida; no se vuelve a traer a este equipo.
+    for (const song of doomed) noteSongRemoved(uid, song.id, keyOf.get(song.id)!);
     setSongs(prev => prev.filter(s => !gone.has(s.id)));
-    setPlaylists(prev => prev.map(p => (touches(p) ? { ...p, songIds: keepKey(p.songIds) } : p)));
+    editList<Playlist>(storageKeys.playlists, setPlaylists, list => list.map(p => (touches(p) ? { ...p, songIds: keepKey(p.songIds) } : p)));
     // La cola y el historial también la sueltan: si no, «siguiente» o «anterior»
     // acababan intentando reproducir un archivo que ya no existe.
     setPlaybackQueue(prev => prev.filter(s => !gone.has(s.id)));
     setPlaybackHistory(prev => prev.filter(s => !gone.has(s.id)));
 
     const undo = () => {
+      cancelPurge(uid, left);
+      forgetRemovedSongs(uid, gone);
       setSongs(prev => restoreRecords(prev, originalSongs, doomed));
-      setPlaylists(prev => prev.map(p => {
+      editList<Playlist>(storageKeys.playlists, setPlaylists, list => list.map(p => {
         const before = originalPlaylists.find(o => o.id === p.id);
         const back = before ? before.songIds.filter(songId => gone.has(songId) && !p.songIds.includes(songId)) : [];
         if (!before || back.length === 0) return p;
@@ -2569,23 +2540,7 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
       });
     };
 
-    const commit = async () => {
-      try {
-        for (const song of doomed) {
-          await deleteSongFileFromDB(song.id);
-          await deleteSongMetadata(song.id);
-          void forgetLyrics(song.id);
-          // Wire: es un borrado del usuario, no una pérdida; no se vuelve a traer a este equipo.
-          if (userProfile) noteSongRemoved(userProfile.id, song.id, keyOf.get(song.id)!);
-        }
-        // Desde lo persistido (ver deletePlaylist): no pisa playlists nuevas.
-        const latest = getArrayFromLocalStorage<Playlist>(storageKeys.playlists);
-        setInLocalStorage(storageKeys.playlists, latest.map(p => (touches(p) ? { ...p, songIds: keepKey(p.songIds) } : p)));
-      } catch (e) {
-        console.error("Failed to commit song deletion:", e);
-        undo(); // Revert if commit fails
-      }
-    };
+    const commit = () => void runPurge(uid, left);
 
     pushUndoableAction({ undo, commit });
     toast({

@@ -38,7 +38,7 @@ const TIME_RANGE = MAX_TIME - MIN_TIME;
 interface TimerDisplayProps {
   onSessionComplete: (
     sessionData: Omit<StudySession, 'id' | 'startTime' | 'endTime' | 'duration' | 'durationSec'> & { durationSec: number }
-  ) => void;
+  ) => boolean;
   disabled?: boolean;
 }
 
@@ -162,13 +162,15 @@ export default function TimerDisplay({ onSessionComplete, disabled = false }: Ti
     taskIds: string[];
     notes: string;
   }) => {
-    onSessionComplete({
+    const saved = onSessionComplete({
       durationSec: Math.max(0, Math.round(finishedDuration)), // finishedDuration ya está en segundos
       sessionType: mode === 'focus' ? 'Temporizador' : 'Cronómetro',
       mode: selectionMode,
       ...data
     });
-    
+    // No cabía: el formulario sigue abierto con lo escrito (el aviso ya salió).
+    if (!saved) return;
+
     // Reset state after submitting
     setIsFinishing(false);
     setFinishedDuration(0);

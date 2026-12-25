@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { takeDeletedNotice } from '@/lib/account-deletion';
 import { clearGuestLinkPending, guestLinkedTo, markGuestLinkPending } from '@/lib/guest-link';
 import { GUEST_NAME } from '@/lib/enum-labels';
 import { flushEvents, trackEvent } from '@/lib/telemetry';
@@ -305,6 +306,8 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
   // directamente en la app. Después se vincula Google desde dentro sin perder
   // nada (la «G» del pie del menú o Ajustes → Cuenta: GuestLinkDialog).
   const [resumeCandidate, setResumeCandidate] = useState<UserProfile | null>(null);
+  /** Se acaba de eliminar una cuenta en este equipo: qué se borró. */
+  const [deletedNotice] = useState(takeDeletedNotice);
 
   const enterAsGuest = (resume: UserProfile | null) => {
     try {
@@ -376,6 +379,12 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
 
   return (
     <AuthShell inDialog={Boolean(linkGuest)}>
+        {deletedNotice && (
+          <div role="status" className="mx-6 mt-5 space-y-1 rounded-md border bg-muted/40 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
+            <p className="font-semibold text-foreground">{deletedNotice.title}</p>
+            <p>{deletedNotice.text}</p>
+          </div>
+        )}
         {isSupabaseConfigured ? (
           <CardContent className="space-y-4 pt-5">
             {googleButton}

@@ -9,6 +9,9 @@ import {
   saveImage,
   saveSongMetadata,
 } from '@/lib/music-db';
+import { deleteAttachment } from '@/lib/file-handles';
+import { deleteRecordingAudio } from '@/lib/music-db';
+import { SCOPED_KEYS } from '@/lib/storage-snapshot';
 import type { Song } from '@/types';
 
 // ============================================================
@@ -111,18 +114,54 @@ function idsOf(collection: string, uid: string): Set<string> {
   }
 }
 
-/** Perfiles con datos en este equipo, sin contar invitados ya vinculados. */
-function profilesOnDevice(): Set<string> {
+/** Id de perfil: 12 cifras (invitado) o UUID (cuenta). */
+const PROFILE_ID = '\\d{12}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+let profileKeys: RegExp | null = null;
+/** El perfil de una clave que solo escribe un perfil que existe: todo lo que viaja, y el índice de su
+ *  música. Las copias `__bak` no cuentan: pasaban por otra persona (24-dic-2026). */
+const profileOf = (key: string): string | undefined =>
+  (profileKeys ??= new RegExp(`^(?:${[...SCOPED_KEYS, 'songKeys'].join('|')})_(${PROFILE_ID})$`, 'i')).exec(key)?.[1];
+
+/** Perfiles que existen en este equipo, aunque solo usen música o calendario. Sin contar invitados ya
+ *  vinculados: lo suyo es de su cuenta (`guestsOf`). */
+export function profilesOnDevice(): Set<string> {
   const uids = new Set<string>();
+  const add = (uid: unknown) => {
+    if (typeof uid === 'string' && uid && !read(`guestLinkedTo_${uid}`)) uids.add(uid);
+  };
   try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const match = DATA_KEYS.exec(localStorage.key(i) ?? '');
-      if (match && !read(`guestLinkedTo_${match[2]}`)) uids.add(match[2]);
-    }
+    for (let i = 0; i < localStorage.length; i++) add(profileOf(localStorage.key(i) ?? ''));
+    // El invitado que cerró sesión y puede volver a entrar.
+    add((JSON.parse(read('lastLocalProfile') ?? 'null') as { id?: unknown } | null)?.id);
   } catch {
     /* sin almacenamiento */
   }
   return uids;
+}
+
+/** Los invitados que esta cuenta absorbió (guest-link.ts): lo que dejaron en el equipo es suyo. */
+export function guestsOf(uid: string): string[] {
+  const prefix = 'guestLinkedTo_';
+  const out: string[] = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i) ?? '';
+    if (key.startsWith(prefix) && read(key) === uid) out.push(key.slice(prefix.length));
+  }
+  return out;
+}
+
+/** Los archivos adjuntos (tareas y eventos) de un perfil. */
+function attachmentsOf(uid: string): Set<string> {
+  const ids = new Set<string>();
+  for (const collection of ['tasks', 'archivedTasks', 'incompleteTasks', 'localEvents']) {
+    try {
+      const list = JSON.parse(read(`${collection}_${uid}`) ?? '[]') as { attachments?: { id?: string; kind?: string }[] }[];
+      for (const row of Array.isArray(list) ? list : []) for (const file of row?.attachments ?? []) if (file?.kind === 'file' && file.id) ids.add(file.id);
+    } catch {
+      /* lista ilegible: sin ids que sacar de ella */
+    }
+  }
+  return ids;
 }
 
 /** SHA-256 recortado de una imagen guardada (la misma huella que usa la nube). */
@@ -213,23 +252,29 @@ export async function reassignSongs(fromUid: string, toUid: string): Promise<num
 
 /**
  * Al eliminar una cuenta en un equipo con más perfiles: fuera su música (con
- * sus letras) y sus imágenes. Lo que otro perfil también usa (una asignatura
- * que un invitado pasó a su cuenta) se queda. Llamar ANTES de borrar sus
- * claves: de ellas salen los ids.
+ * sus letras), sus imágenes, sus grabaciones y sus adjuntos. `uids`: la cuenta
+ * y los invitados que absorbió. Lo que otra persona también usa se queda.
+ * Llamar ANTES de borrar sus claves: de ellas salen los ids.
  */
-export async function wipeProfileMedia(uid: string): Promise<void> {
-  const others = [...profilesOnDevice()].filter((other) => other !== uid);
+export async function wipeProfileMedia(uids: Set<string>): Promise<void> {
+  const others = [...profilesOnDevice()].filter((other) => !uids.has(other));
   const usedElsewhere = (collection: string, id: string) => others.some((other) => idsOf(collection, other).has(id));
-  const keys = [scheduleImageKey(uid), `profileAvatar_${uid}`];
-  for (const [prefix, collection] of ENTITY_IMAGES) {
-    for (const id of idsOf(collection, uid)) if (!usedElsewhere(collection, id)) keys.push(prefix + id);
-  }
-  for (const collection of ['notes', 'archivedNotes']) {
-    for (const id of idsOf(collection, uid)) if (!usedElsewhere(collection, id)) keys.push(`noteFile_${id}`);
+  const othersFiles = new Set(others.flatMap((other) => [...attachmentsOf(other)]));
+  const keys: string[] = [];
+  for (const uid of uids) {
+    keys.push(scheduleImageKey(uid), `profileAvatar_${uid}`);
+    for (const [prefix, collection] of ENTITY_IMAGES) {
+      for (const id of idsOf(collection, uid)) if (!usedElsewhere(collection, id)) keys.push(prefix + id);
+    }
+    for (const collection of ['notes', 'archivedNotes']) {
+      for (const id of idsOf(collection, uid)) if (!usedElsewhere(collection, id)) keys.push(`noteFile_${id}`);
+    }
+    for (const id of idsOf('recordings', uid)) if (!usedElsewhere('recordings', id)) await deleteRecordingAudio(id).catch(() => undefined);
+    for (const id of attachmentsOf(uid)) if (!othersFiles.has(id)) await deleteAttachment(id);
   }
   for (const key of keys) await deleteImage(key, { fromSync: true }).catch(() => undefined);
   for (const song of await getAllSongMetadata().catch(() => [] as Song[])) {
-    if (song.owner !== uid) continue;
+    if (!song.owner || !uids.has(song.owner)) continue;
     await deleteSongMetadata(song.id).catch(() => undefined);
     await deleteSongFileFromDB(song.id).catch(() => undefined);
     await forgetLyrics(song.id);

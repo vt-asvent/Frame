@@ -2,11 +2,13 @@ import { getSupabase } from './client';
 import { collectLocalData, applyLocalData, type LocalSnapshot } from '@/lib/storage-snapshot';
 import {
   buildLocalState,
+  dropSilentlyDeleted,
   mergeStates,
   normalizeRemote,
   commitState,
   fingerprint,
   localStatePrint,
+  nothingMissing,
   statePrint,
   withForeign,
   type SyncState,
@@ -119,6 +121,10 @@ export const sameInstant = (a: string | null, b: string | null): boolean => {
   return !Number.isNaN(ta) && ta === tb;
 };
 
+/** La versión de la fila es una hora: si coincide con la que reemplaza, un milisegundo más. */
+const versionAfter = (now: string, previous: string | null | undefined): string =>
+  previous && sameInstant(now, previous) ? new Date(Date.parse(now) + 1).toISOString() : now;
+
 export const printOfLocal = (uid: string): string => fingerprint(JSON.stringify(collectLocalData(uid)));
 
 /** Un ciclo completo de sincronización: leer, fusionar y escribir. */
@@ -144,6 +150,8 @@ async function syncOnce(uid: string): Promise<SyncResult> {
     return { ok: false, applied: false, error: tr('Sesión inválida.') };
   }
 
+  /** Lo que un intento anterior de este ciclo ya pudo subir. */
+  let sent: LocalSnapshot | null = null;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     const now = new Date().toISOString();
     const localData = collectLocalData(uid);
@@ -162,7 +170,7 @@ async function syncOnce(uid: string): Promise<SyncResult> {
       if (probeError) return { ok: false, applied: false, error: probeError.message };
       // Se comparan INSTANTES, no cadenas: Postgres devuelve la fecha como
       // «…+00:00» y aquí se guardó como «…Z»; son el mismo momento.
-      if (probe && sameInstant(probe.updated_at, cursor.remoteAt)) {
+      if (probe && sameInstant(probe.updated_at, cursor.remoteAt) && nothingMissing(uid, localData)) {
         remoteUnchanged = true;
         probedAt = probe.updated_at;
         if (cursor.localPrint === localPrint) return { ok: true, applied: false, error: null, wrote: false };
@@ -182,7 +190,7 @@ async function syncOnce(uid: string): Promise<SyncResult> {
     //     marcas nuevas ES la fusión. No hace falta bajar nada. ---
     if (remoteUnchanged && cursor) {
       // Con lo que la nube tiene de versiones más nuevas: subir sin ello lo borraría.
-      const local = withForeign(uid, buildLocalState(uid, localData, now));
+      const local = withForeign(uid, buildLocalState(uid, localData, now, sent));
       const print = statePrint(local);
       // Lo de aquí solo cambió de forma (el orden de una lista, al reescribirla
       // la interfaz): la nube ya tiene exactamente esto.
@@ -190,18 +198,19 @@ async function syncOnce(uid: string): Promise<SyncResult> {
         writeCursor(uid, { ...cursor, localPrint });
         return { ok: true, applied: false, error: null, wrote: false };
       }
+      const version = versionAfter(now, probedAt);
       const guarded =
         probedAt === null
-          ? supabase.from(TABLE).update({ data: local, updated_at: now }).eq('user_id', uid).is('updated_at', null)
-          : supabase.from(TABLE).update({ data: local, updated_at: now }).eq('user_id', uid).eq('updated_at', probedAt);
+          ? supabase.from(TABLE).update({ data: local, updated_at: version }).eq('user_id', uid).is('updated_at', null)
+          : supabase.from(TABLE).update({ data: local, updated_at: version }).eq('user_id', uid).eq('updated_at', probedAt);
       const { data: written, error } = await guarded.select('user_id');
       if (error) return { ok: false, applied: false, error: error.message };
       if (written && written.length > 0) {
         commitState(uid, local);
         // La huella de lo que se SUBIÓ, no la de ahora: si el usuario cambió algo
         // mientras tanto, el ciclo siguiente lo verá distinto y lo subirá.
-        writeCursor(uid, { remoteAt: now, localPrint, cloudPrint: print });
-        return { ok: true, applied: false, error: null, wrote: true, remoteAt: now, print };
+        writeCursor(uid, { remoteAt: version, localPrint, cloudPrint: print });
+        return { ok: true, applied: false, error: null, wrote: true, remoteAt: version, print };
       }
       // Otro dispositivo escribió justo entre la sonda y la escritura: fusión completa.
     }
@@ -215,22 +224,28 @@ async function syncOnce(uid: string): Promise<SyncResult> {
 
     // Lo mismo tras la lectura: datos y contabilidad del mismo instante.
     if (printOfLocal(uid) !== localPrint) continue;
-    const local = withForeign(uid, buildLocalState(uid, localData, now));
+    const local = withForeign(uid, buildLocalState(uid, localData, now, sent));
     const remote = row ? normalizeRemote(row.data, row.updated_at) : null;
+    if (remote) dropSilentlyDeleted(uid, local, remote, cursor?.remoteAt ?? null, now);
+    const version = versionAfter(now, row?.updated_at);
     const merged: SyncState = remote ? mergeStates(local, remote, now) : local;
     // Lo fusionado ya es lo que hay en la nube: nada que escribir.
     const mergedPrint = statePrint(merged);
     const alreadyThere = remote !== null && mergedPrint === statePrint(remote);
 
     if (!row) {
-      // Primera vez para este usuario: no hay fila que proteger.
-      const { error } = await supabase
-        .from(TABLE)
-        .upsert({ user_id: uid, data: merged as unknown, updated_at: now }, { onConflict: 'user_id' });
+      // Primera vez para este usuario. `insert` y no `upsert`: si otro equipo estrenó
+      // la cuenta entre la lectura y esto, un `upsert` le pisaba entero lo que acababa
+      // de subir. 23505: la fila ya existe; se lee y se fusiona, como con cualquier adelanto.
+      const { error } = await supabase.from(TABLE).insert({ user_id: uid, data: merged as unknown, updated_at: version });
+      if (error?.code === '23505' && attempt < MAX_ATTEMPTS) {
+        await new Promise((resolve) => setTimeout(resolve, 150 * attempt));
+        continue;
+      }
       if (error) return { ok: false, applied: false, error: error.message };
     } else if (!alreadyThere) {
       // Escritura condicionada: solo si nadie tocó la fila mientras fusionábamos.
-      const payload = { data: merged as unknown, updated_at: now };
+      const payload = { data: merged as unknown, updated_at: version };
       const guarded =
         row.updated_at === null
           ? supabase.from(TABLE).update(payload).eq('user_id', uid).is('updated_at', null)
@@ -254,6 +269,7 @@ async function syncOnce(uid: string): Promise<SyncResult> {
     // lo tiene en memoria, pero el disco y la foto de referencia no, y en la
     // vuelta siguiente se daría por borrado). Se repite el ciclo con lo nuevo.
     if (printOfLocal(uid) !== localPrint) {
+      sent = localData;
       if (attempt === MAX_ATTEMPTS) {
         return { ok: false, applied: false, error: tr('Los datos cambiaron mientras se sincronizaba; se reintentará luego.') };
       }
@@ -271,9 +287,9 @@ async function syncOnce(uid: string): Promise<SyncResult> {
     }
     commitState(uid, merged);
     const wrote = !row || !alreadyThere;
-    writeCursor(uid, { remoteAt: wrote ? now : row.updated_at, localPrint: printOfLocal(uid), cloudPrint: mergedPrint });
+    writeCursor(uid, { remoteAt: wrote ? version : row.updated_at, localPrint: printOfLocal(uid), cloudPrint: mergedPrint });
     return wrote
-      ? { ok: true, applied: outcome.changed, error: null, wrote, remoteAt: now, print: mergedPrint }
+      ? { ok: true, applied: outcome.changed, error: null, wrote, remoteAt: version, print: mergedPrint }
       : { ok: true, applied: outcome.changed, error: null, wrote };
   }
 

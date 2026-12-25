@@ -87,6 +87,13 @@ export function subscribeRecorderBusy(listener: () => void): () => void {
   return () => recorderListeners.delete(listener);
 }
 
+/** Terminar y guardar desde fuera (la despedida de Frame). Contesta si quedó guardada. */
+let recorderFinisher: (() => Promise<boolean>) | null = null;
+export const setRecorderFinisher = (finish: (() => Promise<boolean>) | null): void => {
+  recorderFinisher = finish;
+};
+export const finishRecorder = (): Promise<boolean> => recorderFinisher?.() ?? Promise.resolve(true);
+
 export const minutesLabel = (m: number): string =>
   m < 60 ? `${m} min` : m % 60 === 0 ? `${m / 60} h` : `${Math.floor(m / 60)} h ${m % 60} min`;
 

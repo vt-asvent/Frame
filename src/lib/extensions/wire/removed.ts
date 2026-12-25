@@ -67,7 +67,7 @@ export function removedSongs(uid: string): RemovedSong[] {
 /** El usuario borró esta canción aquí (y no lo deshizo). */
 export function noteSongRemoved(uid: string, id: string, key: string): void {
   if (!uid || !id || !key) return;
-  if (!extRead<unknown>(WIRE, 'connection', null)) return;
+  if (extRead<{ owner?: string } | null>(WIRE, 'connection', null)?.owner !== uid) return;
   save(uid, [...removedSongs(uid).filter((entry) => entry.id !== id), { id, key, at: Date.now() }].slice(-MAX));
 }
 
