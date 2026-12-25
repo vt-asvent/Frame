@@ -3,7 +3,7 @@ import { dataUrlToBlob, blobToDataUrl } from '@/lib/data-url';
 import type { Song } from '@/types';
 
 // ============================================================
-// Donde Frame guardaba lo que pesa hasta la 2.0.4: las bases del motor web.
+// Donde Frame guardaba lo que pesa hasta la 2.0.3: las bases del motor web.
 //
 // El sistema las puede vaciar cuando falta sitio, enteras y sin avisar, y lo de
 // todas las personas del equipo iba junto. Ahora cada cosa es un archivo en la

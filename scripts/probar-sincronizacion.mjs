@@ -87,7 +87,7 @@ async function compile(entry, extra = {}) {
     target: 'es2022',
     // `import.meta.env`: el verificador (1.9.9) mira el relevo de Wire, que trae consigo el acceso de Google y sus
     // variables de entorno; aquí no hay ninguna (Wire sin conectar, que es lo que se prueba).
-    define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' },
+    define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}', __ANDROID__: 'false', __APP_VERSION__: '"0.0.0"', __BUILD_DATE__: '""' },
     logLevel: 'error',
     plugins: [
       aliases({
@@ -504,6 +504,7 @@ function device(name, version = 'actual', { clockOffset = 0 } = {}) {
     AbortSignal,
     structuredClone,
     URL,
+    Blob,
     performance,
     __uid: UID,
     __supabase: supabaseFor(dev),
@@ -647,7 +648,7 @@ async function settle(limit = 30_000, quiet = 1_500) {
 async function until(condition, limit = 15_000) {
   const start = performance.now();
   while (performance.now() - start < limit) {
-    if (condition()) return Math.round(performance.now() - start);
+    if (await condition()) return Math.round(performance.now() - start);
     await sleep(4);
   }
   return null;
@@ -1380,7 +1381,7 @@ async function images() {
     console.log(`\n Imagen de ${what}: ${from.name} → ${to.name}`);
     const before = counters();
     await from.frame.setImage(key, 'data:image/jpeg;base64,ZWxlZ2lkYQ==', { native: picture, crop, out });
-    const ms = await until(() => to.frame.imageEvents().includes(key));
+    const ms = await until(async () => to.frame.imageEvents().includes(key) && (await to.frame.image(key)));
     timing(`imagen de ${what} → ${to.name}`, ms);
     const record = await to.frame.image(key);
     const drawn = record ? JSON.parse(atob(record.dataUrl.split(',')[1])) : null;
@@ -1391,7 +1392,7 @@ async function images() {
 
   console.log('\n Quitar la imagen de la asignatura en la tablet');
   await tablet.frame.setImage('courseImage_c1', null);
-  const gone = await until(() => laptop.frame.imageEvents().filter((key) => key === 'courseImage_c1').length >= 2);
+  const gone = await until(async () => (await laptop.frame.image('courseImage_c1')) === null);
   timing('quitar imagen → laptop', gone);
   check((await laptop.frame.image('courseImage_c1')) === null, 'la laptop también la quita');
   check(await settle(), 'se calma');

@@ -90,7 +90,7 @@ export async function wipeLocalAccountData(uid?: string): Promise<void> {
     } catch {
       /* revocar tokens es un extra */
     }
-    // Lo suyo que quede en las bases de antes de la 2.0.5. Antes que sus claves: de ellas salen los ids.
+    // Lo suyo que quede en las bases de antes de la 2.0.4. Antes que sus claves: de ellas salen los ids.
     await wipeOldFiles(mine).catch((error) => console.error('Quedó algo en las bases de antes', error));
     try {
       const doomed: string[] = [];

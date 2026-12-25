@@ -84,11 +84,13 @@ const FAKES = new Set([
   '@/lib/capped-fetch',
   '@/lib/extensions/store',
   '@/lib/google/auth',
-  '@/lib/music-db',
+  '@/data/files',
+  '@/data/images',
+  '@/data/attachments',
+  '@/lib/data-url',
   '@/lib/image-refs',
   '@/lib/profile-scope',
   '@/lib/lyrics',
-  '@/lib/file-handles',
   '@/lib/sync-peers',
   '@/lib/sync-status',
 ]);
@@ -464,6 +466,7 @@ function makeDevice(world, nombre, { skew = 0, storage = null } = {}) {
     audioLegible: true,
     letras: new Map(),
     adjuntos: new Map(),
+    portadas: new Map(),
     imagenes: new Map(),
     grabaciones: new Map(),
     refs: [],
@@ -556,7 +559,11 @@ function makeDevice(world, nombre, { skew = 0, storage = null } = {}) {
     songs: [...dev.songs],
     addSongs: async (songs) => {
       if (dev.failAddSongs) throw new Error('la biblioteca no guardó');
-      dev.songs.push(...songs.map((song) => ({ ...song })));
+      // Como la app: la portada va a su archivo, no dentro de la canción.
+      for (const { picture, ...song } of songs) {
+        dev.songs.push({ ...song, picture: '' });
+        if (picture) dev.portadas.set(song.id, picture);
+      }
     },
     tasks: dev.tasks,
     archivedTasks: [],
@@ -603,13 +610,14 @@ function makeDevice(world, nombre, { skew = 0, storage = null } = {}) {
       title: title ?? `Canción ${n}`,
       artist,
       album: 'Disco',
-      picture: `data:image/png;base64,${Buffer.from(`portada ${n}`).toString('base64')}`,
+      picture: '',
       fileName: fileName ?? `${String(n).padStart(3, '0')} cancion.mp3`,
       duration: 100 + n,
       ...(favorite ? { isFavorite: true } : {}),
       owner: dev.uid,
     };
     dev.songs.push(song);
+    dev.portadas.set(song.id, `data:image/png;base64,${Buffer.from(`portada ${n}`).toString('base64')}`);
     dev.audio.set(song.id, new File([content], song.fileName, { type: 'audio/mpeg' }));
     if (lyrics) dev.letras.set(song.id, lyrics);
     return song;
@@ -701,7 +709,7 @@ group('basico', 'Dos equipos con cosas distintas acaban con lo mismo y Drive que
   check(await sameLibraries([a, b]), 'las mismas canciones, con los mismos bytes');
   const uno = b.find('Uno')[0];
   check(uno && JSON.stringify(b.letras.get(uno.id)) === JSON.stringify(lyrics), 'la letra viajó con la canción');
-  check(uno?.album === 'Disco' && uno?.duration > 0 && uno?.picture.startsWith('data:image/png'), 'álbum, duración y portada llegaron');
+  check(uno?.album === 'Disco' && uno?.duration > 0 && b.portadas.get(uno.id) === a.portadas.get(a.find('Uno')[0].id), 'álbum, duración y portada llegaron');
   check(b.adjuntos.has('adj1') && Buffer.from(await b.adjuntos.get('adj1').arrayBuffer()).equals(Buffer.from(await a.adjuntos.get('adj1').arrayBuffer())), 'el adjunto llegó entero');
   check(b.imagenes.get('noteFile_n1')?.dataUrl === noteUrl, 'el archivo de recursos llegó entero');
   check(b.imagenes.get('courseImage_c1')?.dataUrl === imageUrl, 'la imagen propia llegó entera');

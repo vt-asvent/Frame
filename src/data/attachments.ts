@@ -51,7 +51,10 @@ function link(files: { id: string; file: File | FileSystemFileHandle }[], who: s
       if (linked.size === files.length) done();
     });
     try {
-      bridge.postMessageWithAdditionalObjects!({ frame: 'enlazar', who, ids: files.map((f) => f.id) }, files.map((f) => f.file));
+      // Un texto, y con la forma de las órdenes de Tauri: su oyente va primero y, si falla, el motor no avisa a los demás.
+      // Sin la clave de verdad, Tauri la descarta; quien la atiende es links.rs.
+      const message = { cmd: 'enlazar', callback: 0, error: 0, payload: { who, ids: files.map((f) => f.id) }, __TAURI_INVOKE_KEY__: '' };
+      bridge.postMessageWithAdditionalObjects!(JSON.stringify(message), files.map((f) => f.file));
     } catch {
       done(); // este motor web no sabe pasar ese tipo de objeto
     }
@@ -102,7 +105,7 @@ export const storeDroppedFiles = (transfer: DataTransfer): Promise<StoredPick[]>
 /** El que llegó de otro equipo (Wire). */
 export const storeAttachmentCopy = (id: string, file: File, who?: string): Promise<void> => saveFile('adjunto', id, file, { who, name: file.name });
 
-/** Uno de antes de la 2.0.5, enlazado por el motor web: se le pide el permiso y, de paso, se deja enlazado por el programa. */
+/** Uno de antes de la 2.0.4, enlazado por el motor web: se le pide el permiso y, de paso, se deja enlazado por el programa. */
 async function readOldLink(id: string, ask: boolean, who: string | null): Promise<File | null> {
   const old = await oldRead('adjunto', id).catch(() => null);
   if (!old || !('handle' in old)) return null;

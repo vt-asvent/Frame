@@ -44,7 +44,7 @@ g.window = globalThis;
 g.navigator = { onLine: true, language: 'es-PE', userAgent: 'frame-prueba' };
 g.document = {
   visibilityState: 'visible',
-  documentElement: {},
+  documentElement: { dataset: {}, classList: { contains: () => false } },
   addEventListener: documentEvents.addEventListener.bind(documentEvents),
   removeEventListener: documentEvents.removeEventListener.bind(documentEvents),
   dispatchEvent: documentEvents.dispatchEvent.bind(documentEvents),
@@ -52,7 +52,7 @@ g.document = {
 };
 
 // ------------------------------------------------------------
-// Imágenes (1.6.9): un IndexedDB en memoria con lo que usa music-db.ts, y una
+// Imágenes (1.6.9): un IndexedDB en memoria con lo que usa data/old-files.ts, y una
 // galería y un lienzo de mentira. El lienzo «dibuja» el recorte en el texto
 // de la imagen: así se comprueba que el otro dispositivo rehízo el mismo
 // encuadre, no solo que guardó algo.
@@ -115,7 +115,28 @@ function fakeDatabase(name: string) {
   };
 }
 
+/** Los bytes de un archivo, como los da el motor web. */
+g.FileReader = class {
+  result = '';
+  error: unknown = null;
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  readAsDataURL(blob: Blob) {
+    void blob.arrayBuffer().then(
+      (bytes) => {
+        this.result = `data:${blob.type || 'application/octet-stream'};base64,${btoa(Array.from(new Uint8Array(bytes), (b) => String.fromCharCode(b)).join(''))}`;
+        this.onload?.();
+      },
+      (error) => {
+        this.error = error;
+        this.onerror?.();
+      }
+    );
+  }
+};
+
 g.indexedDB = {
+  databases: async () => [...databases.keys()].map((name) => ({ name })),
   open(name: string) {
     const request = new FakeRequest<ReturnType<typeof fakeDatabase>>();
     setTimeout(() => {

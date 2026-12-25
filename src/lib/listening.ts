@@ -155,7 +155,7 @@ export async function moveListening(fromOwner: string, toOwner: string): Promise
   window.dispatchEvent(new Event(LISTENING_EVENT));
 }
 
-/** Lo de antes de la 2.0.5, que iba en una base del motor web. `done` se anota a la vez que entra el mes en curso: no se suma dos veces. */
+/** Lo de antes de la 2.0.4, que iba en una base del motor web. `done` se anota a la vez que entra el mes en curso: no se suma dos veces. */
 export async function adoptOldListening(owner: string, records: DayRecord[], done: () => void): Promise<void> {
   const old: Days = {};
   for (const record of records) if (record.day !== '*') addInto((old[record.day] ??= emptyRecord(record.day)), record);

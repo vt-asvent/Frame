@@ -6,7 +6,8 @@ import { collectLocalData } from '@/lib/storage-snapshot';
 import { localizePlaylists, rememberSongKeys, setLibraryIds } from '@/lib/song-keys';
 import { reorderPlaylists } from '@/lib/playlist-order';
 import { setEntityImage, startImageRefs } from '@/lib/image-refs';
-import { IMAGE_UPDATED_EVENT, getImageRecord } from '@/lib/music-db';
+import { onFiles } from '@/data/files';
+import { imageRecord } from '@/data/images';
 import { agoMs, forgetDevice, getDevices, markDeviceUnlinked, repairAllDevices, setDevicesOpen, startDevices, stateOf } from '@/lib/devices';
 import { startSyncCheck } from '@/lib/sync-check';
 import { SYNC_NOW_EVENT, getSyncStatus } from '@/lib/sync-status';
@@ -23,7 +24,7 @@ expose({
   rememberSongKeys: (uid, songs) => rememberSongKeys(uid, songs as Song[]),
   localizePlaylists,
   reorderPlaylists: (list, orderedIds) => reorderPlaylists(list as Playlist[], orderedIds),
-  images: { startImageRefs, setEntityImage, getImageRecord, updatedEvent: IMAGE_UPDATED_EVENT },
+  images: { startImageRefs, setEntityImage, getImageRecord: imageRecord, onImage: (listener) => onFiles((change) => void (change?.kind === 'imagen' && listener(change.id))) },
   devices: {
     startDevices,
     startSyncCheck,

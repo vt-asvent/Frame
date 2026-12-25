@@ -34,7 +34,11 @@ unsafe fn link(app: &tauri::AppHandle, own: &[&str], args: &webview2_com::Micros
 
     #[derive(serde::Deserialize)]
     struct Message {
-        frame: String,
+        cmd: String,
+        payload: Payload,
+    }
+    #[derive(serde::Deserialize)]
+    struct Payload {
         who: String,
         ids: Vec<String>,
     }
@@ -45,22 +49,26 @@ unsafe fn link(app: &tauri::AppHandle, own: &[&str], args: &webview2_com::Micros
         return None;
     }
     let objects = args.cast::<ICoreWebView2WebMessageReceivedEventArgs2>().ok()?.AdditionalObjects().ok()?;
-    let mut text = PWSTR::null();
-    args.WebMessageAsJson(&mut text).ok()?;
-    let message: Message = serde_json::from_str(&take_pwstr(text)).ok()?;
-    if message.frame != "enlazar" {
-        return None;
-    }
     let mut count = 0;
     objects.Count(&mut count).ok()?;
-    for (i, id) in message.ids.iter().enumerate().take(count as usize) {
+    if count == 0 {
+        return None; // una orden de Tauri
+    }
+    let mut text = PWSTR::null();
+    args.TryGetWebMessageAsString(&mut text).ok()?;
+    let message: Message = serde_json::from_str(&take_pwstr(text)).ok()?;
+    if message.cmd != "enlazar" {
+        return None;
+    }
+    let Payload { who, ids } = message.payload;
+    for (i, id) in ids.iter().enumerate().take(count as usize) {
         let mut path = PWSTR::null();
         let found = objects.GetValueAtIndex(i as u32).is_ok_and(|object| match object.cast::<ICoreWebView2File>() {
             Ok(file) => file.Path(&mut path).is_ok(),
             Err(_) => object.cast::<ICoreWebView2FileSystemHandle>().is_ok_and(|handle| handle.Path(&mut path).is_ok()),
         });
         if found {
-            comun::almacen::app::enlazar(app, own, &message.who, id, std::path::Path::new(&take_pwstr(path)));
+            comun::almacen::app::enlazar(app, own, &who, id, std::path::Path::new(&take_pwstr(path)));
         }
     }
     Some(())

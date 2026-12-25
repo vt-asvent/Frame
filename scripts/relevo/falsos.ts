@@ -5,8 +5,19 @@
 // (drive.ts), las reglas (plan.ts), los borrados (removed.ts) y las claves de
 // las canciones (song-keys.ts) son los de verdad.
 
+declare global {
+  // eslint-disable-next-line no-var
+  var __abrir: (dataUrl: string) => Promise<Blob>;
+}
+globalThis.__abrir = async (dataUrl) => {
+  const [, type, payload] = /^data:([^;,]*)[^,]*,(.*)$/s.exec(dataUrl) ?? [];
+  return new Blob([Uint8Array.from(atob(payload), (c) => c.charCodeAt(0))], { type });
+};
+
 interface Equipo {
   nombre: string;
+  /** Las portadas, como `data:`. */
+  portadas?: Map<string, string>;
   audio: Map<string, Blob>;
   audioLegible: boolean;
   letras: Map<string, unknown>;
@@ -64,7 +75,7 @@ export const revokeGoogleToken = async () => undefined;
 
 // --- ./platform ---
 export const readSongFile = async (song: { id: string }): Promise<Blob | undefined> => equipo().audio.get(song.id);
-export async function audioPresent(songs: { id: string }[]): Promise<Set<string>> {
+export async function audioPresent(_uid: string, songs: { id: string }[]): Promise<Set<string>> {
   if (!equipo().audioLegible) throw new Error('almacén sin leer');
   return new Set(songs.filter((song) => equipo().audio.has(song.id)).map((song) => song.id));
 }
@@ -77,13 +88,25 @@ export const setSecret = async (_ext: string, name: string, value: string) => vo
 export const getSecret = async (_ext: string, name: string) => (equipo().llaveLegible ? (equipo().llaves.get(name) ?? null) : null);
 export const deleteSecret = async (_ext: string, name: string) => void equipo().llaves.delete(name);
 
-// --- @/lib/music-db ---
-export const getImage = async (key: string): Promise<string | null> => equipo().imagenes.get(key)?.dataUrl ?? null;
-export const getImageRecord = async (key: string) => equipo().imagenes.get(key) ?? null;
+// --- @/data/images ---
+export const imageRecord = async (key: string) => equipo().imagenes.get(key) ?? null;
 export const saveImage = async (key: string, dataUrl: string, options: { at?: number } = {}) => void equipo().imagenes.set(key, { dataUrl, at: options.at ?? Date.now() });
-export const listRecordingAudioIds = async (): Promise<Set<string>> => new Set(equipo().grabaciones.keys());
-export const getRecordingAudio = async (id: string): Promise<Blob | undefined> => equipo().grabaciones.get(id);
-export const saveRecordingAudio = async (id: string, blob: Blob) => void equipo().grabaciones.set(id, blob);
+
+// --- @/lib/data-url ---
+export const blobToDataUrl = async (blob: Blob): Promise<string> => `data:${blob.type || 'application/octet-stream'};base64,${btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer())))}`;
+
+// --- @/data/files --- (el dueño de todo es quien está en el equipo)
+export const fileIds = async (kind: string): Promise<Set<string>> => new Set(kind === 'grabacion' ? equipo().grabaciones.keys() : equipo().audio.keys());
+export async function readFile(kind: string, id: string): Promise<Blob | null> {
+  if (kind === 'grabacion') return equipo().grabaciones.get(id) ?? null;
+  const dataUrl = kind === 'imagen' ? equipo().imagenes.get(id)?.dataUrl : kind === 'documento' ? equipo().imagenes.get(`noteFile_${id}`)?.dataUrl : equipo().portadas?.get(id);
+  return dataUrl ? await (await globalThis.__abrir(dataUrl)) : null;
+}
+export const hasFile = async (kind: string, id: string) => (await readFile(kind, id)) !== null;
+export async function saveFile(kind: string, id: string, blob: Blob): Promise<void> {
+  if (kind === 'grabacion') return void equipo().grabaciones.set(id, blob);
+  equipo().imagenes.set(`noteFile_${id}`, { dataUrl: await blobToDataUrl(blob), at: Date.now() });
+}
 
 // --- @/lib/image-refs ---
 export const readImageRefs = () => equipo().refs;
@@ -104,12 +127,9 @@ export async function fingerprint(dataUrl: string): Promise<string> {
 export const storedLyrics = async (songId: string) => equipo().letras.get(songId) ?? null;
 export const importLyrics = async (songId: string, lyrics: unknown) => void equipo().letras.set(songId, lyrics);
 
-// --- @/lib/file-handles ---
+// --- @/data/attachments ---
 export const hasAttachment = async (id: string) => equipo().adjuntos.has(id);
-export const readAttachment = async (id: string) => {
-  const file = equipo().adjuntos.get(id);
-  return file ? { file } : null;
-};
+export const readAttachment = async (id: string) => equipo().adjuntos.get(id) ?? null;
 export const storeAttachmentCopy = async (id: string, file: File) => void equipo().adjuntos.set(id, file);
 
 // --- @/lib/sync-peers ---

@@ -14,7 +14,7 @@ import { announceNoSpace, nativeStore } from '@/lib/safe-storage';
 // el motor web la lee del disco cuando hace falta y la suelta cuando sobra. Los
 // bytes solo pasan por aquí para guardarlos o para mandarlos a otro sitio.
 //
-// Lo de antes de la 2.0.5 estaba en las bases del motor web (old-files.ts): lo
+// Lo de antes de la 2.0.4 estaba en las bases del motor web (old-files.ts): lo
 // que se pide y aún no se mudó, se muda en el acto; lo demás, a ratos (move-files.ts).
 // ============================================================
 

@@ -20,8 +20,9 @@ interface Engine {
   images?: {
     startImageRefs: (uid: string) => () => void;
     setEntityImage: (uid: string, key: string, dataUrl: string | null, source?: { native: string; crop?: number[]; out?: number[] }) => Promise<void>;
-    getImageRecord: (key: string) => Promise<{ dataUrl: string; recipe?: string } | null>;
-    updatedEvent: string;
+    getImageRecord: (key: string, who: string) => Promise<{ dataUrl: string; recipe?: string } | null>;
+    /** Cambió una imagen guardada. */
+    onImage: (listener: (key: string) => void) => void;
   };
   /** Ajustes → Dispositivos (devices.ts, 1.9.2) y el verificador que le da «lo que falta». */
   devices?: {
@@ -54,7 +55,7 @@ export function expose(engine: Engine) {
   let stopImages: (() => void) | null = null;
   /** Avisos de «cambió una imagen» que vio la interfaz (useStoredImage). */
   const imageEvents: string[] = [];
-  if (engine.images) addEventListener(engine.images.updatedEvent, (event) => imageEvents.push((event as CustomEvent<{ key: string }>).detail.key));
+  engine.images?.onImage((key) => imageEvents.push(key));
   let stopDevices: (() => void) | null = null;
   let stopCheck: (() => void) | null = null;
   /** Veces que este equipo recibió «sincroniza todo ya» (el botón, «Corregir» o el empujón de devices.ts). */
@@ -128,7 +129,7 @@ export function expose(engine: Engine) {
     /** Elige una imagen como la interfaz (CoursesGrid, colecciones, playlists). */
     setImage: (key: string, dataUrl: string | null, source?: { native: string; crop?: number[]; out?: number[] }) =>
       engine.images?.setEntityImage(uid, key, dataUrl, source),
-    image: (key: string) => engine.images?.getImageRecord(key) ?? Promise.resolve(null),
+    image: (key: string) => engine.images?.getImageRecord(key, uid) ?? Promise.resolve(null),
     imageEvents: () => [...imageEvents],
     sync: () => engine.pushToCloud(uid),
     /** Fase y motivo del último fallo. Sin el módulo (versiones anteriores), null. */
