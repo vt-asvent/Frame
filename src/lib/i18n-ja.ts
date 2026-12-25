@@ -3087,11 +3087,21 @@ const DICT: Record<string, string> = {
   "{name} no está en este dispositivo. Pulsa «Descargar» y Frame lo instala; Android te pedirá confirmarlo.": "{name} はこの端末にありません。「ダウンロード」を押すと Frame がインストールします。Android で確認を求められます。",
   "{name} necesita ponerse al día: pulsa «Descargar».": "{name} の更新が必要です。「ダウンロード」を押してください。",
   "{name} no se pudo descargar. Pulsa «Descargar» para intentarlo otra vez.": "{name} をダウンロードできませんでした。もう一度「ダウンロード」を押してください。",
-  "Se borran de tu biblioteca en este dispositivo y salen de tus playlists. Puedes deshacerlo con Ctrl+Z durante unos segundos.": "この端末のライブラリから削除され、プレイリストからも外れます。数秒間は Ctrl+Z で元に戻せます。",
   "Sin conexión: Frame no pudo saber qué versión de {name} instalar. Se intenta solo al volver la red.": "オフライン：インストールする {name} のバージョンを確認できませんでした。ネットが戻ると自動で再試行します。",
   "Activar": "有効にする",
   "Android desactivó {name} porque no lo abrías. Pulsa «Activar», toca «Activar» en la pantalla que se abre y apaga la opción «… si no se usa» para que no vuelva a pasar; luego vuelve a Frame.": "{name} を開いていなかったため、Android が無効にしました。「有効にする」を押し、開いた画面で「有効にする」をタップして「使用されていない場合…」のオプションをオフにすると、再発しません。その後 Frame に戻ってください。",
   "No se pudieron abrir los ajustes.": "設定を開けませんでした。",
+  "El disco no deja escribir. Frame lo sigue intentando: no la cierres todavía.": "ディスクに書き込めません。Frame は再試行を続けています。まだ閉じないでください。",
+  "Se recuperó una copia de tus datos": "データのコピーを復元しました",
+  "Un archivo de Frame estaba dañado y se abrió su última copia. Revisa si falta algo de lo más reciente.": "Frame のファイルが破損していたため、最新のコピーを開きました。最近の内容に不足がないか確認してください。",
+  "Queda en tus tareas culminadas.": "完了したタスクに残ります。",
+  "La encuentras en Tareas → Archivadas.": "タスク → アーカイブにあります。",
+  "No se archivó.": "アーカイブされませんでした。",
+  "Pasará a tus tareas culminadas. Puedes deshacerlo unos segundos.": "完了したタスクに移動します。数秒間は元に戻せます。",
+  "«{name}» se eliminará con sus archivos adjuntos y no quedará en tu historial. Puedes deshacerlo unos segundos.": "「{name}」は添付ファイルごと削除され、履歴にも残りません。数秒間は元に戻せます。",
+  "Se eliminará «{name}» con sus tareas y recursos. Puedes deshacerlo unos segundos.": "「{name}」とそのタスク・リソースを削除します。数秒間は元に戻せます。",
+  "Se borran de tu biblioteca en este dispositivo y salen de tus playlists. Puedes deshacerlo durante unos segundos.": "この端末のライブラリから削除され、プレイリストからも外れます。数秒間は元に戻せます。",
+  "Deshacer": "元に戻す",
 };
 
 export default DICT;

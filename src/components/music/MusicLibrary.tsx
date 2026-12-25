@@ -26,6 +26,7 @@ import type { Song } from '@/types';
 import { songMatches, songTitle } from '@/lib/music-search';
 import { songCardId, useSongHighlight } from '@/hooks/use-song-highlight';
 import { tr } from '@/lib/i18n';
+import { IS_ANDROID } from '@/lib/platform';
 
 /**
  * Dónde se quedó el usuario: carpeta y desplazamiento (solo sin filtros).
@@ -177,7 +178,7 @@ export default function MusicLibrary() {
   }
 
   return (
-    <div ref={rootRef} className="p-6 pt-4 md:p-8 md:pt-4">
+    <div ref={rootRef} className="p-6 pt-4 md:p-8 md:pt-4 phone:px-4">
       <SelectionBar
         count={chosen.length}
         total={filteredIds.length}
@@ -194,11 +195,13 @@ export default function MusicLibrary() {
       {/* Una sola fila flexible: buscador · flechas de carpeta · botones.
           El buscador no pasa de la mitad del ancho y lleva DENTRO, a la
           derecha, cuántas canciones hay: el número es parte de la búsqueda
-          (baja al filtrar), no un dato suelto entre la barra y los botones. */}
-      <div className="mt-2 mb-8 flex flex-wrap items-center gap-x-4 gap-y-3">
+          (baja al filtrar), no un dato suelto entre la barra y los botones.
+          En un celular en vertical el buscador va solo arriba y todo lo demás,
+          en una fila, debajo (2.0.1): de ahí la caja que en Windows no pinta. */}
+      <div className="mt-2 mb-8 flex flex-wrap items-center gap-x-4 gap-y-3 android:gap-3 android:md:flex-nowrap">
         <label
           htmlFor="music-search"
-          className="flex h-10 w-full min-w-0 cursor-text items-center gap-2 rounded-md border border-primary bg-card px-3 ring-offset-background focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 md:w-1/2"
+          className="flex h-10 w-full min-w-0 cursor-text items-center gap-2 rounded-md border border-primary bg-card px-3 ring-offset-background focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 md:w-1/2 android:h-11 android:md:w-auto android:md:flex-1"
         >
           <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
           <input
@@ -218,30 +221,31 @@ export default function MusicLibrary() {
           </span>
         </label>
 
+        <div className="contents android:flex android:w-full android:items-center android:gap-2 android:md:w-auto android:md:shrink-0">
         {/* Las flechas cambian de carpeta (100 canciones cada una). Con una
             sola carpeta no hay nada que cambiar y no se dibujan. */}
         {pageCount > 1 && (
           <span
-            className="flex shrink-0 items-center gap-0.5 text-sm text-muted-foreground"
+            className="flex shrink-0 items-center gap-0.5 text-sm text-muted-foreground android:gap-0"
             title={tr('Carpeta {p} de {pageCount} · canciones {pageFirst}–{pageLast}', { p: safePage + 1, pageCount, pageFirst, pageLast })}
           >
             <Button
               variant="ghost"
               size="icon"
-              className="h-6 w-6 text-muted-foreground hover:text-primary disabled:opacity-30"
+              className="h-6 w-6 text-muted-foreground hover:text-primary disabled:opacity-30 android:h-10 android:w-7"
               onClick={() => goToPage(safePage - 1)}
               disabled={safePage === 0}
               aria-label={tr('Página anterior')}
             >
               <ChevronLeft className="h-4 w-4" />
             </Button>
-            <span className="min-w-[3.25rem] text-center text-xs tabular-nums text-foreground/80">
-              {safePage + 1}<span className="text-muted-foreground/70"> / {pageCount}</span>
+            <span className="min-w-[3.25rem] text-center text-xs tabular-nums text-foreground/80 android:min-w-[2.25rem]">
+              {safePage + 1}<span className="text-muted-foreground/70">{IS_ANDROID ? '/' : ' / '}{pageCount}</span>
             </span>
             <Button
               variant="ghost"
               size="icon"
-              className="h-6 w-6 text-muted-foreground hover:text-primary disabled:opacity-30"
+              className="h-6 w-6 text-muted-foreground hover:text-primary disabled:opacity-30 android:h-10 android:w-7"
               onClick={() => goToPage(safePage + 1)}
               disabled={safePage >= pageCount - 1}
               aria-label={tr('Página siguiente')}
@@ -251,13 +255,14 @@ export default function MusicLibrary() {
           </span>
         )}
 
-        <div className="ml-auto flex shrink-0 items-center gap-3">
-          {/* Descarga en curso (1.8.1): su resumen, a la izquierda de «Aleatorio». */}
-          <DownloadIndicator />
+        <div className="ml-auto flex shrink-0 items-center gap-3 android:gap-2 android:sm:gap-3">
+          {/* Descarga en curso (1.8.1): su resumen, a la izquierda de «Aleatorio» (en Android, junto a «Añadir»). */}
+          {!IS_ANDROID && <DownloadIndicator />}
 
           <Button
             variant="fantasma"
             size="icon"
+            className="android:h-11 android:w-11"
             onClick={handleRandomPlay}
             disabled={filteredSongs.length === 0}
             title={tr('Reproducir una canción al azar')}
@@ -270,6 +275,7 @@ export default function MusicLibrary() {
           <Button
             variant={showOnlyFavorites ? 'default' : 'fantasma'}
             size="icon"
+            className="android:h-11 android:w-11"
             onClick={() => setShowOnlyFavorites(prev => !prev)}
             aria-pressed={showOnlyFavorites}
             title={showOnlyFavorites ? tr('Ver toda la biblioteca') : tr('Ver sólo favoritas')}
@@ -278,8 +284,10 @@ export default function MusicLibrary() {
           </Button>
 
           <ListeningStatsButton />
+          {IS_ANDROID && <DownloadIndicator />}
 
           <MusicImportButton />
+        </div>
         </div>
       </div>
 
@@ -291,7 +299,7 @@ export default function MusicLibrary() {
           <div className="space-y-1">
             <h3 className="font-semibold text-lg">{tr('Tu biblioteca de música está vacía')}</h3>
             <p className="text-sm text-muted-foreground">
-              {tr('Trae tus canciones desde tu equipo: sueltas o una carpeta entera, con sus portadas y letras.')}
+              {tr(IS_ANDROID ? 'Trae tus canciones desde el dispositivo: sueltas o una carpeta entera, con sus portadas y letras.' : 'Trae tus canciones desde tu equipo: sueltas o una carpeta entera, con sus portadas y letras.')}
             </p>
           </div>
           <MusicImportButton variant="empty" />
@@ -330,7 +338,7 @@ export default function MusicLibrary() {
           <AlertDialogHeader>
             <AlertDialogTitle>{chosen.length === 1 ? tr('¿Eliminar 1 canción?') : tr('¿Eliminar {n} canciones?', { n: chosen.length })}</AlertDialogTitle>
             <AlertDialogDescription>
-              {tr('Se borran de tu biblioteca en este equipo y salen de tus playlists. Puedes deshacerlo con Ctrl+Z durante unos segundos.')}
+              {tr(IS_ANDROID ? 'Se borran de tu biblioteca en este dispositivo y salen de tus playlists. Puedes deshacerlo durante unos segundos.' : 'Se borran de tu biblioteca en este equipo y salen de tus playlists. Puedes deshacerlo con Ctrl+Z durante unos segundos.')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

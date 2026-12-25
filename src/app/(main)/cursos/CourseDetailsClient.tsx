@@ -1094,7 +1094,7 @@ export default function CourseDetailsClient({ id }: { id: string }) {
           <AlertDialogHeader>
             <AlertDialogTitle>{tr('¿Eliminar esta asignatura?')}</AlertDialogTitle>
             <AlertDialogDescription>
-              {tr('Se eliminará «{name}» con sus tareas y recursos. Puedes deshacerlo unos segundos con Ctrl+Z.', { name: course.name })}
+              {tr(IS_ANDROID ? 'Se eliminará «{name}» con sus tareas y recursos. Puedes deshacerlo unos segundos.' : 'Se eliminará «{name}» con sus tareas y recursos. Puedes deshacerlo unos segundos con Ctrl+Z.', { name: course.name })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -22,6 +22,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tauri::{Manager, Runtime, WebviewWindow, WebviewWindowBuilder};
 
+/// Las ventanas que enseñan la interfaz de Frame y comparten lo guardado (crate `almacen`).
+const OWN: &[&str] = &["main", "minitimer", "schedulepeek"];
+
 /// Apaga la sesión multimedia del motor web.
 const OWN_MEDIA: &str = "HardwareMediaKeyHandling";
 /// Lo guardado llega al disco en unos 2 s y no en 60: Chromium frena esas
@@ -64,11 +67,20 @@ pub fn tune<'a, R: Runtime, M: Manager<R>>(builder: WebviewWindowBuilder<'a, R, 
     }
 }
 
+/// Una ventana con la interfaz de Frame: los mismos ajustes y los mismos datos.
+pub fn frame_window<'a, R: Runtime, M: Manager<R>>(
+    builder: WebviewWindowBuilder<'a, R, M>,
+    app: &tauri::AppHandle<R>,
+    label: &'static str,
+) -> WebviewWindowBuilder<'a, R, M> {
+    almacen::app::con_datos(tune(builder), app, label, OWN)
+}
+
 /// Crea la ventana principal de tauri.conf.json (`"create": false`).
 pub fn create(app: &tauri::App) -> tauri::Result<WebviewWindow> {
     let config = app.config().app.windows.iter().find(|w| w.label == "main").ok_or(tauri::Error::WindowNotFound)?;
     let build = || {
-        tune(WebviewWindowBuilder::from_config(app.handle(), config)?)
+        frame_window(WebviewWindowBuilder::from_config(app.handle(), config)?, app.handle(), "main")
             .on_page_load(|_, _| READY.store(true, Ordering::SeqCst))
             .build()
     };

@@ -3087,11 +3087,21 @@ const DICT: Record<string, string> = {
   "{name} no está en este dispositivo. Pulsa «Descargar» y Frame lo instala; Android te pedirá confirmarlo.": "O {name} não está neste dispositivo. Toque em “Baixar” e o Frame o instala; o Android vai pedir que você confirme.",
   "{name} necesita ponerse al día: pulsa «Descargar».": "O {name} precisa ser atualizado: toque em “Baixar”.",
   "{name} no se pudo descargar. Pulsa «Descargar» para intentarlo otra vez.": "Não foi possível baixar o {name}. Toque em “Baixar” para tentar de novo.",
-  "Se borran de tu biblioteca en este dispositivo y salen de tus playlists. Puedes deshacerlo con Ctrl+Z durante unos segundos.": "São excluídas da sua biblioteca neste dispositivo e saem das suas playlists. Você pode desfazer com Ctrl+Z por alguns segundos.",
   "Sin conexión: Frame no pudo saber qué versión de {name} instalar. Se intenta solo al volver la red.": "Sem conexão: o Frame não conseguiu saber qual versão do {name} instalar. Ele tenta sozinho quando a rede voltar.",
   "Activar": "Ativar",
   "Android desactivó {name} porque no lo abrías. Pulsa «Activar», toca «Activar» en la pantalla que se abre y apaga la opción «… si no se usa» para que no vuelva a pasar; luego vuelve a Frame.": "O Android desativou {name} porque você não o abria. Toque em “Ativar”, toque em “Ativar” na tela que se abre e desligue a opção “… se não for usado” para que não aconteça de novo; depois volte ao Frame.",
   "No se pudieron abrir los ajustes.": "Não foi possível abrir as configurações.",
+  "El disco no deja escribir. Frame lo sigue intentando: no la cierres todavía.": "O disco não permite gravar. O Frame continua tentando: não o feche ainda.",
+  "Se recuperó una copia de tus datos": "Uma cópia dos seus dados foi recuperada",
+  "Un archivo de Frame estaba dañado y se abrió su última copia. Revisa si falta algo de lo más reciente.": "Um arquivo do Frame estava danificado e a última cópia dele foi aberta. Veja se falta algo mais recente.",
+  "Queda en tus tareas culminadas.": "Fica nas suas tarefas concluídas.",
+  "La encuentras en Tareas → Archivadas.": "Você a encontra em Tarefas → Arquivadas.",
+  "No se archivó.": "Não foi arquivada.",
+  "Pasará a tus tareas culminadas. Puedes deshacerlo unos segundos.": "Ela vai para suas tarefas concluídas. Você pode desfazer por alguns segundos.",
+  "«{name}» se eliminará con sus archivos adjuntos y no quedará en tu historial. Puedes deshacerlo unos segundos.": "“{name}” será excluído com seus anexos e não ficará no seu histórico. Você pode desfazer por alguns segundos.",
+  "Se eliminará «{name}» con sus tareas y recursos. Puedes deshacerlo unos segundos.": "Serão excluídos “{name}”, suas tarefas e seus recursos. Você pode desfazer por alguns segundos.",
+  "Se borran de tu biblioteca en este dispositivo y salen de tus playlists. Puedes deshacerlo durante unos segundos.": "São excluídas da sua biblioteca neste dispositivo e saem das suas playlists. Você pode desfazer por alguns segundos.",
+  "Deshacer": "Desfazer",
 };
 
 export default DICT;

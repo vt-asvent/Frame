@@ -1,3 +1,4 @@
+import { IS_ANDROID } from '@/lib/platform';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ElementType, type ReactNode } from 'react';
 import {
   Check,
@@ -24,12 +25,12 @@ import {
   formatDuration,
   formatSpeed,
   openUpdateDialog,
-  recordUpdateLanding,
   startUpdateInstall,
   UPDATE_STEPS,
   type SpeedSource,
   type UpdateStep,
 } from '@/lib/updater';
+import { tamperedText } from '@/lib/update-channel';
 import { APP_VERSION } from '@/lib/version';
 import { cn } from '@/lib/utils';
 import { listText, tr } from '@/lib/i18n';
@@ -50,7 +51,7 @@ import { listText, tr } from '@/lib/i18n';
 
 const STEP_META: Record<UpdateStep, { label: string; icon: ElementType }> = {
   download: { get label() { return tr('Descargar'); }, icon: Download },
-  verify: { get label() { return tr('Verificar firma'); }, icon: ShieldCheck },
+  verify: { get label() { return tr(IS_ANDROID ? 'Verificar' : 'Verificar firma'); }, icon: ShieldCheck },
   install: { get label() { return tr('Instalar'); }, icon: PackageOpen },
   restart: { get label() { return tr('Reiniciar'); }, icon: RotateCw },
 };
@@ -60,7 +61,7 @@ type StepStatus = 'pending' | 'current' | 'waiting' | 'done';
 const SPEED_CAPTION: Record<Exclude<SpeedSource, 'medida'>, (speed: string) => string> = {
   anterior: (speed) => tr('Según tu última descarga ({speed})', { speed }),
   conexion: (speed) => tr('Según tu conexión (≈ {speed})', { speed }),
-  supuesta: () => tr('Aproximado: aún no hay medidas de este equipo'),
+  supuesta: () => tr(IS_ANDROID ? 'Aproximado: aún no hay medidas de este dispositivo' : 'Aproximado: aún no hay medidas de este equipo'),
 };
 
 /** Por qué no se puede actualizar ahora (o, si ya se descarga, a qué esperará
@@ -75,8 +76,8 @@ function busyMessage(studying: boolean, music: boolean, recording: boolean, down
   const ask = listText(parts.map(([, a]) => a));
   const cut = parts.length > 1 ? tr('las cortaría') : tr('la cortaría');
   return downloading
-    ? tr('Al terminar la descarga esperará a que {wait}: el reinicio {cut}.', { wait, cut })
-    : tr('{p}{p2} para actualizar: el reinicio {cut}.', { p: ask.charAt(0).toUpperCase(), p2: ask.slice(1), cut });
+    ? tr(IS_ANDROID ? 'Al terminar la descarga esperará a que {wait}: Android cierra Frame para instalarla y {cut}.' : 'Al terminar la descarga esperará a que {wait}: el reinicio {cut}.', { wait, cut })
+    : tr(IS_ANDROID ? '{p}{p2} para actualizar: Android cierra Frame para instalarla y {cut}.' : '{p}{p2} para actualizar: el reinicio {cut}.', { p: ask.charAt(0).toUpperCase(), p2: ask.slice(1), cut });
 }
 
 /**
@@ -104,10 +105,6 @@ export default function UpdateDialog() {
   const { phase, version, dialogOpen, error, required } = update;
   const [now, setNow] = useState(() => performance.now());
 
-  // Primer arranque tras actualizar: aquí Frame ya se puede usar, así que es
-  // el final del cronómetro de «instalar» y «reiniciar».
-  useEffect(() => recordUpdateLanding(), []);
-
   // Con el recuadro abierto, la estimación se rehace cada medio segundo
   // aunque no lleguen datos (verificando o instalando, por ejemplo).
   useEffect(() => {
@@ -118,8 +115,11 @@ export default function UpdateDialog() {
 
   const estimate = useMemo(() => estimateUpdate(now), [update, now]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const started = phase === 'downloading' || phase === 'verifying' || phase === 'ready' || phase === 'installing';
-  const remaining = useSmoothCountdown(estimate.remainingMs, started && phase !== 'ready');
+  // `ready`: descargada y verificada, a la espera. `permission`: Android
+  // espera a que se permita instalar desde Frame (su ajuste está abierto).
+  const waitingInstall = phase === 'ready' || phase === 'permission';
+  const started = phase === 'downloading' || phase === 'verifying' || phase === 'installing' || waitingInstall;
+  const remaining = useSmoothCountdown(estimate.remainingMs, started && !waitingInstall);
   const blocked = isTimerActive || isPlaying || recording;
   // Obligatoria (1.7.2): el recuadro no se cierra hasta instalar. Con algo en
   // marcha que impida instalar sí se puede cerrar (y se vuelve a abrir solo
@@ -135,7 +135,7 @@ export default function UpdateDialog() {
     const current = UPDATE_STEPS.indexOf(estimate.current);
     if (at < current) return 'done';
     if (at > current) return 'pending';
-    return phase === 'ready' ? 'waiting' : 'current';
+    return waitingInstall ? 'waiting' : 'current';
   };
 
   const percent = update.progress !== null ? Math.round(update.progress * 100) : null;
@@ -167,7 +167,7 @@ export default function UpdateDialog() {
           {!started ? (
             <>
               <div className="grid grid-cols-2 gap-3">
-                <Figure icon={HardDriveDownload} label={tr('Peso')} value={sizeLabel} hint={tr('del instalador')} />
+                <Figure icon={HardDriveDownload} label={tr('Peso')} value={sizeLabel} hint={tr(IS_ANDROID ? 'de la versión nueva' : 'del instalador')} />
                 <Figure
                   icon={Timer}
                   label={tr('Tiempo estimado')}
@@ -194,10 +194,12 @@ export default function UpdateDialog() {
                       ? tr('{bytes} de {sizeLabel}{p}', { bytes: formatBytes(update.downloaded), sizeLabel, p: update.speed ? ` · ${formatSpeed(update.speed)}` : '' })
                       : tr('Conectando…')
                     : phase === 'verifying'
-                      ? tr('{sizeLabel} descargados · comprobando la firma', { sizeLabel })
+                      ? tr(IS_ANDROID ? '{sizeLabel} descargados · comprobando que es la versión publicada' : '{sizeLabel} descargados · comprobando la firma', { sizeLabel })
                       : phase === 'ready'
                         ? tr('Descargada y verificada: lista para instalar')
-                        : tr('Frame se cerrará y volverá a abrirse sola')}
+                        : phase === 'permission'
+                          ? tr('Falta tu permiso para instalarla')
+                          : tr(IS_ANDROID ? 'Android te preguntará si quieres actualizar Frame' : 'Frame se cerrará y volverá a abrirse sola')}
                 </p>
               </div>
               <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
@@ -206,7 +208,7 @@ export default function UpdateDialog() {
                   style={{ width: `${percent ?? 0}%` }}
                 />
               </div>
-              {phase !== 'ready' && (
+              {!waitingInstall && (
                 <p className="text-center text-sm text-foreground">
                   {tr('Quedan')}{' '}<span className="font-semibold tabular-nums">≈ {formatDuration(remaining)}</span>
                   <span className="text-muted-foreground">{' '}{tr('hasta poder usarla')}</span>
@@ -262,12 +264,22 @@ export default function UpdateDialog() {
             })}
           </ol>
 
+          {phase === 'permission' && (
+            <p className="text-center text-xs leading-relaxed text-muted-foreground">
+              {tr('Activa «Permitir de esta fuente» en el ajuste que se abrió y vuelve a Frame: la instalación sigue sola. Tus datos y tu música se conservan.')}
+            </p>
+          )}
+          {IS_ANDROID && phase === 'installing' && (
+            <p className="text-center text-xs leading-relaxed text-muted-foreground">
+              {tr('Pulsa «Actualizar» en el aviso de Android. Frame se cerrará: ábrela de nuevo y tendrás la')}{' '}{version}{tr(', con tus datos y tu música.')}
+            </p>
+          )}
           {blocked && phase !== 'installing' && (
             <Notice>
               {busyMessage(isTimerActive, isPlaying, recording, phase === 'downloading' || phase === 'verifying')}
             </Notice>
           )}
-          {error && !started && <Notice>{tr(error)}</Notice>}
+          {error && !started && <Notice>{error === 'tampered' ? tamperedText() : tr('No se pudo actualizar. Revisa tu conexión e inténtalo de nuevo.')}</Notice>}
         </div>
 
         <div className="mx-6 border-t border-border/70" />
@@ -275,11 +287,11 @@ export default function UpdateDialog() {
           {!started ? (
             <>
               {!locked && (
-                <Button variant="gris" onClick={closeUpdateDialog}>
+                <Button variant="gris" className="android:h-11" onClick={closeUpdateDialog}>
                   {tr('Cancelar')}
                 </Button>
               )}
-              <Button onClick={() => void startUpdateInstall()} disabled={blocked}>
+              <Button className="android:h-11" onClick={() => void startUpdateInstall()} disabled={blocked}>
                 <Download />
                 {error ? tr('Reintentar') : tr('Actualizar ahora')}
               </Button>
@@ -287,29 +299,30 @@ export default function UpdateDialog() {
           ) : phase === 'ready' ? (
             <>
               {!locked && (
-                <Button variant="fantasma" onClick={closeUpdateDialog}>
+                <Button variant="fantasma" className="android:h-11" onClick={closeUpdateDialog}>
                   {tr('Ocultar')}
                 </Button>
               )}
-              <Button onClick={() => void startUpdateInstall()} disabled={blocked}>
+              <Button className="android:h-11" onClick={() => void startUpdateInstall()} disabled={blocked}>
                 <PackageOpen />
                 {tr('Instalar ahora')}
               </Button>
             </>
           ) : phase === 'installing' ? (
-            <Button disabled>
+            <Button className="android:h-11" disabled>
               <LoaderCircle className="motion-safe:animate-spin" />
               {tr('Instalando…')}
             </Button>
           ) : locked ? (
-            <Button disabled>
+            <Button className="android:h-11" disabled>
               <LoaderCircle className="motion-safe:animate-spin" />
               {tr('Actualizando…')}
             </Button>
           ) : (
             // La descarga sigue aunque el recuadro se cierre; el anillo del
-            // testigo muestra el avance y un clic lo vuelve a abrir.
-            <Button variant="fantasma" onClick={closeUpdateDialog}>
+            // testigo muestra el avance y un clic lo vuelve a abrir. Con el ajuste
+            // de permisos de Android abierto, la instalación sigue sola al volver.
+            <Button variant="fantasma" className="android:h-11" onClick={closeUpdateDialog}>
               {tr('Ocultar')}
             </Button>
           )}

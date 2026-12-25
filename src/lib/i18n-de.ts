@@ -3087,11 +3087,21 @@ const DICT: Record<string, string> = {
   "{name} no está en este dispositivo. Pulsa «Descargar» y Frame lo instala; Android te pedirá confirmarlo.": "{name} ist nicht auf diesem Gerät. Tippe auf „Herunterladen“, und Frame installiert es; Android fragt dich nach einer Bestätigung.",
   "{name} necesita ponerse al día: pulsa «Descargar».": "{name} muss aktualisiert werden: Tippe auf „Herunterladen“.",
   "{name} no se pudo descargar. Pulsa «Descargar» para intentarlo otra vez.": "{name} konnte nicht geladen werden. Tippe auf „Herunterladen“, um es erneut zu versuchen.",
-  "Se borran de tu biblioteca en este dispositivo y salen de tus playlists. Puedes deshacerlo con Ctrl+Z durante unos segundos.": "Sie werden auf diesem Gerät aus deiner Bibliothek gelöscht und verlassen deine Playlists. Mit Strg+Z kannst du es einige Sekunden lang rückgängig machen.",
   "Sin conexión: Frame no pudo saber qué versión de {name} instalar. Se intenta solo al volver la red.": "Offline: Frame konnte nicht feststellen, welche Version von {name} installiert werden soll. Es versucht es von selbst erneut, sobald das Netz zurück ist.",
   "Activar": "Aktivieren",
   "Android desactivó {name} porque no lo abrías. Pulsa «Activar», toca «Activar» en la pantalla que se abre y apaga la opción «… si no se usa» para que no vuelva a pasar; luego vuelve a Frame.": "Android hat {name} deaktiviert, weil du es nicht geöffnet hast. Tippe auf „Aktivieren“, im neuen Bildschirm erneut auf „Aktivieren“ und schalte die Option „… wenn nicht verwendet“ aus, damit es nicht wieder passiert; dann zurück zu Frame.",
   "No se pudieron abrir los ajustes.": "Die Einstellungen konnten nicht geöffnet werden.",
+  "El disco no deja escribir. Frame lo sigue intentando: no la cierres todavía.": "Der Datenträger lässt kein Schreiben zu. Frame versucht es weiter: Schließe es noch nicht.",
+  "Se recuperó una copia de tus datos": "Eine Kopie deiner Daten wurde wiederhergestellt",
+  "Un archivo de Frame estaba dañado y se abrió su última copia. Revisa si falta algo de lo más reciente.": "Eine Datei von Frame war beschädigt, daher wurde ihre letzte Kopie geöffnet. Prüfe, ob etwas Neueres fehlt.",
+  "Queda en tus tareas culminadas.": "Sie bleibt in deinen erledigten Aufgaben.",
+  "La encuentras en Tareas → Archivadas.": "Du findest sie unter Aufgaben → Archiviert.",
+  "No se archivó.": "Wurde nicht archiviert.",
+  "Pasará a tus tareas culminadas. Puedes deshacerlo unos segundos.": "Sie wird zu deinen erledigten Aufgaben verschoben. Du kannst das einige Sekunden lang rückgängig machen.",
+  "«{name}» se eliminará con sus archivos adjuntos y no quedará en tu historial. Puedes deshacerlo unos segundos.": "„{name}“ wird mit seinen Anhängen gelöscht und bleibt nicht in deinem Verlauf. Du kannst es einige Sekunden lang rückgängig machen.",
+  "Se eliminará «{name}» con sus tareas y recursos. Puedes deshacerlo unos segundos.": "„{name}“ wird samt Aufgaben und Ressourcen gelöscht. Du kannst das einige Sekunden lang rückgängig machen.",
+  "Se borran de tu biblioteca en este dispositivo y salen de tus playlists. Puedes deshacerlo durante unos segundos.": "Sie werden auf diesem Gerät aus deiner Bibliothek gelöscht und verlassen deine Playlists. Du kannst es einige Sekunden lang rückgängig machen.",
+  "Deshacer": "Rückgängig",
 };
 
 export default DICT;

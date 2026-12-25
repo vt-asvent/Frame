@@ -1,0 +1,93 @@
+//! La interfaz de Frame con el almacén de verdad, sin Frame: para probarla en un navegador.
+//!
+//!   cargo run --example servir -- <dist> <carpeta de datos>      → escribe el puerto
+//!
+//! `?ventana=2` en la dirección hace de ventana auxiliar. Lo que guarda una llega a las demás por `/__otras`, como en Frame.
+
+use almacen::{Almacen, Puente, RUTA};
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+
+type Lotes = Arc<(Mutex<Vec<(String, String)>>, Condvar)>;
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let (dist, datos) = (PathBuf::from(&args[1]), PathBuf::from(&args[2]));
+    let puente = Arc::new(Puente::con_llave(Almacen::abrir(datos), "llave-de-pruebas".into()));
+    let lotes: Lotes = Arc::default();
+    let puerta = TcpListener::bind("127.0.0.1:0").unwrap();
+    println!("{}", puerta.local_addr().unwrap().port());
+    for quien in puerta.incoming().flatten() {
+        let (dist, puente, lotes) = (dist.clone(), puente.clone(), lotes.clone());
+        std::thread::spawn(move || atender(quien, dist, &puente, &lotes));
+    }
+}
+
+fn atender(mut quien: TcpStream, dist: PathBuf, puente: &Puente, lotes: &Lotes) -> Option<()> {
+    let mut lector = BufReader::new(quien.try_clone().ok()?);
+    loop {
+        let mut primera = String::new();
+        if lector.read_line(&mut primera).ok()? == 0 {
+            return None;
+        }
+        let ruta = primera.split(' ').nth(1)?.to_string();
+        let mut cabeceras = HashMap::new();
+        loop {
+            let mut l = String::new();
+            lector.read_line(&mut l).ok()?;
+            match l.trim_end().split_once(": ") {
+                Some((k, v)) => cabeceras.insert(k.to_lowercase(), v.to_string()),
+                None => break,
+            };
+        }
+        let mut cuerpo = vec![0; cabeceras.get("content-length").and_then(|n| n.parse().ok()).unwrap_or(0)];
+        lector.read_exact(&mut cuerpo).ok()?;
+        let (camino, resto) = ruta.split_once('?').unwrap_or((&ruta, ""));
+        let (estado, tipo, bytes) = if let Some(orden) = camino.strip_prefix(RUTA) {
+            let cuerpo = String::from_utf8(cuerpo).ok()?;
+            let r = puente.pedir(cabeceras.get("x-frame-llave").map_or("", String::as_str), orden, &cuerpo);
+            if orden == "guardar" && r.parse::<u64>().is_ok() {
+                lotes.0.lock().unwrap().push((r.clone(), cuerpo));
+                lotes.1.notify_all();
+            }
+            (200, "text/plain", r.into_bytes())
+        } else if camino == "/__otras" {
+            // Lo que ha guardado cualquiera desde el que se pide. Espera hasta 20 s a que haya algo.
+            let desde: usize = resto.parse().unwrap_or(0);
+            let (lista, señal) = &**lotes;
+            let (lista, _) = señal.wait_timeout_while(lista.lock().unwrap(), Duration::from_secs(20), |l| l.len() <= desde).unwrap();
+            let nuevos: Vec<String> = lista.iter().skip(desde).map(|(n, l)| format!("[{n},{l}]")).collect();
+            (200, "application/json", format!("[{}]", nuevos.join(",")).into_bytes())
+        } else {
+            let archivo = dist.join(camino.trim_start_matches('/'));
+            match std::fs::read(&archivo) {
+                Ok(b) if camino != "/index.html" => (200, tipo_de(camino), b),
+                _ => {
+                    let html = std::fs::read_to_string(dist.join("index.html")).ok()?;
+                    (200, "text/html; charset=utf-8", puente.pagina(&html, !resto.contains("ventana=2")).into_bytes())
+                }
+            }
+        };
+        write!(quien, "HTTP/1.1 {estado} OK\r\nContent-Type: {tipo}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\r\n", bytes.len()).ok()?;
+        quien.write_all(&bytes).ok()?;
+    }
+}
+
+fn tipo_de(camino: &str) -> &'static str {
+    match camino.rsplit('.').next().unwrap_or("") {
+        "js" | "mjs" => "text/javascript",
+        "css" => "text/css",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "webp" => "image/webp",
+        "json" => "application/json",
+        "wasm" => "application/wasm",
+        "html" => "text/html; charset=utf-8",
+        "txt" => "text/plain",
+        _ => "application/octet-stream",
+    }
+}

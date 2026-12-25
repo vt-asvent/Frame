@@ -57,7 +57,7 @@ function compactStack(stack?: string | null, componentStack?: string | null): st
 }
 
 interface ErrorInput {
-  scope: 'root' | 'interface' | 'window' | 'promise' | 'sync';
+  scope: 'root' | 'interface' | 'window' | 'promise' | 'sync' | 'almacen';
   name?: string;
   message?: string;
   stack?: string | null;

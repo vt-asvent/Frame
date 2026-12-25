@@ -1,4 +1,5 @@
 import { closeMusicDB, getAllSongMetadata } from '@/lib/music-db';
+import { wipeNativeMusic } from '@/lib/music-store';
 import { disconnectGoogle } from '@/lib/google/auth';
 import { wipeDrafts } from '@/lib/recording-draft';
 import { guestsOf, profilesOnDevice, wipeProfileMedia } from '@/lib/profile-scope';
@@ -6,6 +7,7 @@ import { forgetWireOf } from '@/lib/extensions/wire/relay';
 import { runPurge } from '@/lib/pending-purge';
 import { closeListeningDb, deleteListening } from '@/lib/listening';
 import { forgetAllExtensions } from '@/lib/extensions/store';
+import { nativeStore } from '@/lib/safe-storage';
 
 /** Rescate para `onblocked`: una conexión viva en otra ventana dejaría la
  *  promesa sin resolver y el diálogo colgado con el indicador de carga. */
@@ -105,6 +107,8 @@ export async function wipeLocalAccountData(uid?: string): Promise<void> {
       // El perfil abierto era el suyo: también sus copias, que llevan correo y nombres.
       doomed.push('userProfile', 'userProfile__bak', 'userProfile__corrupt', 'aether-auth');
       doomed.forEach((key) => localStorage.removeItem(key));
+      // Y su carpeta, con las copias de estos días.
+      for (const id of mine) nativeStore()?.olvidar(id);
       window.sessionStorage.clear();
     } catch {
       /* no bloquear el flujo */

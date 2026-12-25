@@ -1,3 +1,4 @@
+import { IS_ANDROID } from '@/lib/platform';
 import React, { useState, useEffect, useRef } from 'react';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import {
@@ -260,7 +261,7 @@ export const TaskCard = ({
   const confirmCopy: Record<Exclude<PendingConfirm, null>, { title: string; text: string; action: string; run: () => void; danger?: boolean }> = {
     complete: {
       title: tr('¿Culminar la tarea?'),
-      text: tr('Pasará a tus tareas culminadas. Puedes deshacerlo unos segundos con Ctrl+Z.'),
+      text: tr(IS_ANDROID ? 'Pasará a tus tareas culminadas. Puedes deshacerlo unos segundos.' : 'Pasará a tus tareas culminadas. Puedes deshacerlo unos segundos con Ctrl+Z.'),
       action: tr('Culminar'),
       run: () => deleteTask(task.id),
     },
@@ -272,7 +273,7 @@ export const TaskCard = ({
     },
     delete: {
       title: tr('¿Eliminar la tarea?'),
-      text: tr('«{name}» se eliminará con sus archivos adjuntos y no quedará en tu historial. Puedes deshacerlo unos segundos con Ctrl+Z.', { name: task.name }),
+      text: tr(IS_ANDROID ? '«{name}» se eliminará con sus archivos adjuntos y no quedará en tu historial. Puedes deshacerlo unos segundos.' : '«{name}» se eliminará con sus archivos adjuntos y no quedará en tu historial. Puedes deshacerlo unos segundos con Ctrl+Z.', { name: task.name }),
       action: tr('Eliminar'),
       run: () => removeTask(task.id),
       danger: true,

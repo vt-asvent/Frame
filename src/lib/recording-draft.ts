@@ -50,7 +50,7 @@ async function run<T>(mode: IDBTransactionMode, work: (drafts: IDBObjectStore, p
       const request = work(tx.objectStore('drafts'), tx.objectStore('pieces'));
       tx.oncomplete = () => resolve(request ? request.result : undefined);
       tx.onabort = () => {
-        if (isQuotaError(tx.error)) announceNoSpace('disk');
+        if (isQuotaError(tx.error)) announceNoSpace();
         reject(tx.error);
       };
     });

@@ -14,18 +14,25 @@
   var vivo = new Map();
   /** Lo que el disco ya tiene: de aquí salen los parches. */
   var escrito = new Map();
+  /** El último lote que esta página conoce de cada nombre (o `D.n`, el de cuando se abrió). */
+  var visto = new Map();
   var sucias = new Set();
+  /** Lo que otra ventana cambió sin que aquí se supiera todavía: se manda entero. */
+  var enteras = new Set();
   var fallo = '';
   var pendiente = 0;
+  var ultima = -Infinity;
   var orden = null;
 
-  /** De quién es una clave: las de una persona llevan su id detrás de «_» o de «:». Lo demás es del equipo. */
-  var PERSONA = /[_:]([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?![0-9a-f-])/i;
+  /** De quién es cada nombre: los de una persona llevan su id (el de su cuenta, o las doce cifras de un invitado). */
+  var PERSONA = /[_:]([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{12})(?=$|[_:])/i;
+  var LLAVE = /^aether-auth/;
   function cajaDe(clave) {
     var m = PERSONA.exec(clave);
-    return m ? m[1].toLowerCase() : 'equipo';
+    return m ? m[1].toLowerCase() : LLAVE.test(clave) ? 'llaves' : 'equipo';
   }
 
+  /** Al guardar, el número del lote. Si no, por qué no se pudo. */
   function pedir(que, cuerpo) {
     try {
       if (window.FrameAlmacen) return window.FrameAlmacen.pedir(D.llave, que, cuerpo);
@@ -33,7 +40,7 @@
       x.open('POST', '/__almacen/' + que, false);
       x.setRequestHeader('x-frame-llave', D.llave);
       x.send(cuerpo);
-      return x.status === 200 ? '' : x.responseText || 'disco';
+      return x.status === 200 ? x.responseText : 'disco';
     } catch (e) {
       return 'disco';
     }
@@ -44,7 +51,7 @@
     var b = vivo.get(clave);
     var a = escrito.get(clave);
     if (b === undefined) return [clave, null];
-    if (a === undefined || b.length < 512 || !D.principal) return [clave, b];
+    if (a === undefined || b.length < 512 || enteras.has(clave)) return [clave, b];
     var n = Math.min(a.length, b.length);
     var PASO = 4096;
     var i = 0;
@@ -57,43 +64,60 @@
     // Ningún corte parte en dos un emoji.
     if (i && (b.charCodeAt(i - 1) & 0xfc00) === 0xd800) i--;
     if (j && (b.charCodeAt(b.length - j) & 0xfc00) === 0xdc00) j--;
-    return b.length - i - j > b.length * 0.7 ? [clave, b] : [clave, i, j, b.slice(i, b.length - j), b.length];
+    if (b.length - i - j > b.length * 0.7) return [clave, b];
+    return [clave, i, j, b.slice(i, b.length - j), b.length, visto.get(clave) || D.n];
   }
 
   /** Escribe lo que haya cambiado. Devuelve '' si está todo en el disco, o por qué no. */
   function guardar() {
     clearTimeout(pendiente);
     pendiente = 0;
-    var lote = {};
-    var claves = [];
-    sucias.forEach(function (k) {
-      if (vivo.get(k) === escrito.get(k)) return sucias.delete(k);
-      claves.push(k);
-      var caja = cajaDe(k);
-      (lote[caja] = lote[caja] || []).push(cambio(k));
-    });
-    if (!claves.length) return (fallo = '');
-    fallo = pedir('guardar', JSON.stringify(lote));
-    if (fallo) {
-      pendiente = setTimeout(guardar, 5000);
-      window.dispatchEvent(new CustomEvent('frame:sin-guardar', { detail: fallo }));
-      return fallo;
+    ultima = performance.now();
+    for (;;) {
+      var lote = {};
+      var claves = [];
+      sucias.forEach(function (k) {
+        if (vivo.get(k) === escrito.get(k)) return sucias.delete(k);
+        claves.push(k);
+        var caja = cajaDe(k);
+        (lote[caja] = lote[caja] || []).push(cambio(k));
+      });
+      if (!claves.length) return (fallo = '');
+      var r = pedir('guardar', JSON.stringify(lote));
+      if (r === 'viejo' && !claves.every(function (k) { return enteras.has(k); })) {
+        claves.forEach(function (k) { enteras.add(k); });
+        continue;
+      }
+      var n = Number(r);
+      if (!n) {
+        fallo = r || 'disco';
+        pendiente = setTimeout(guardar, 5000);
+        window.dispatchEvent(new CustomEvent('frame:sin-guardar', { detail: fallo }));
+        return fallo;
+      }
+      claves.forEach(function (k) {
+        sucias.delete(k);
+        enteras.delete(k);
+        visto.set(k, n);
+        if (vivo.has(k)) escrito.set(k, vivo.get(k));
+        else escrito.delete(k);
+      });
+      return (fallo = '');
     }
-    claves.forEach(function (k) {
-      sucias.delete(k);
-      if (vivo.has(k)) escrito.set(k, vivo.get(k));
-      else escrito.delete(k);
-    });
-    return '';
   }
 
+  // Lo de un mismo instante, junto y al acabar la vuelta: con un temporizador, una ventana minimizada tardaría hasta un
+  // minuto. Quien escribe sin parar (importar mil canciones) va cada 50 ms.
   function tocar(clave) {
     sucias.add(clave);
     orden = null;
-    if (!pendiente || fallo) {
-      clearTimeout(pendiente);
-      pendiente = setTimeout(guardar, 0);
-    }
+    if (pendiente && !fallo) return;
+    clearTimeout(pendiente);
+    pendiente = 0;
+    if (document.hidden || performance.now() - ultima > 50) {
+      pendiente = -1;
+      queueMicrotask(function () { if (pendiente === -1) guardar(); });
+    } else pendiente = setTimeout(guardar, 50);
   }
 
   var forma = {
@@ -112,17 +136,24 @@
     },
     removeItem: function (k) {
       k = String(k);
-      if (vivo.delete(k)) tocar(k);
+      if (!vivo.delete(k)) return;
+      if (D.viejo) real.removeItem(k); // lo borrado, borrado: tampoco en lo que se guarda de antes de mudarse
+      tocar(k);
     },
     clear: function () {
-      Array.from(vivo.keys()).forEach(forma.removeItem);
+      vivo.clear();
+      escrito.clear();
+      sucias.clear();
+      orden = null;
+      real.clear();
+      fallo = pedir('vaciar', '');
     },
     key: function (i) {
       orden = orden || Array.from(vivo.keys());
       return i < orden.length ? orden[i] : null;
     },
   };
-  Object.defineProperty(forma, 'length', { get: function () { return vivo.size; } });
+  Object.defineProperty(forma, 'length', { configurable: true, get: function () { return vivo.size; } });
 
   // `Object.keys(localStorage)` y `localStorage.x`, como el de verdad.
   var sustituto = new Proxy(forma, {
@@ -136,28 +167,35 @@
     },
   });
 
+  function legible(texto) {
+    try {
+      return texto !== null && JSON.parse(texto) !== null;
+    } catch (e) {
+      return false;
+    }
+  }
+
   if (D.mudar) {
     // La primera vez: lo que había en el motor web pasa entero, y solo si quedó comprobado en el disco se usa lo nuevo.
     var cajas = { equipo: {} };
     for (var i = 0; i < real.length; i++) {
       var k = real.key(i);
       var v = real.getItem(k);
+      // La copia de reserva de cada lista ya no hace falta (las hay de siete días), salvo que la lista esté rota.
+      if (/__bak$/.test(k) && legible(real.getItem(k.slice(0, -5)))) continue;
       if (v.toWellFormed) v = v.toWellFormed();
       (cajas[cajaDe(k)] = cajas[cajaDe(k)] || {})[k] = v;
       vivo.set(k, v);
     }
-    if (pedir('mudar', JSON.stringify(cajas))) return; // Sigue con el de siempre, y se intenta al abrir otra vez.
-    try {
-      real.setItem('frameAlmacen', String(Date.now()));
-    } catch (e) {
-      /* lleno: justo por eso se muda; lo viejo se quedará donde está */
-    }
+    if (pedir('mudar', JSON.stringify(cajas)) !== '0') return; // Sigue con el de siempre, y se intenta al abrir otra vez.
+    D.viejo = true;
   } else {
     Object.keys(D.mapa).forEach(function (k) { vivo.set(k, D.mapa[k]); });
-    // Lo viejo se conserva un mes por si acaso.
-    var desde = Number(real.getItem('frameAlmacen'));
-    if (desde && Date.now() - desde > 30 * 86400000) real.clear();
+    // Lo de antes de mudarse se conserva un mes por si acaso.
+    if (!D.viejo && real.length) real.clear();
   }
+  // La sesión, en un solo sitio.
+  if (D.viejo) Object.keys(real).forEach(function (k) { if (LLAVE.test(k)) real.removeItem(k); });
   vivo.forEach(function (v, k) { escrito.set(k, v); });
   D.mapa = null;
 
@@ -168,13 +206,17 @@
     if (document.visibilityState === 'hidden') guardar();
   });
 
-  /** Otra ventana de Frame guardó algo: aquí también cambia, y se avisa como hace el motor web. */
-  function llega(lote) {
+  /** Otra ventana de Frame guardó el lote `n`: aquí también cambia, y se avisa como hace el motor web. */
+  function llega(n, lote) {
     Object.keys(lote).forEach(function (caja) {
       lote[caja].forEach(function (c) {
         var k = c[0];
+        if (n <= (visto.get(k) || D.n)) return;
+        visto.set(k, n);
         var antes = escrito.get(k);
-        var ahora = c.length === 2 ? c[1] : antes === undefined ? null : antes.slice(0, c[1]) + c[3] + antes.slice(antes.length - c[2]);
+        // Un parche sobre algo que aquí no se tiene no se puede leer: lo siguiente de esta página irá entero.
+        if (c.length > 2 && (antes === undefined || c[1] + c[2] > antes.length)) return enteras.add(k);
+        var ahora = c.length === 2 ? c[1] : antes.slice(0, c[1]) + c[3] + antes.slice(antes.length - c[2]);
         if (ahora === null) escrito.delete(k);
         else escrito.set(k, ahora);
         if (sucias.has(k)) return; // Lo de aquí es más nuevo: lo pisará al guardarse.
@@ -193,8 +235,8 @@
     fallo: function () { return fallo; },
     /** Lo que hubo que rehacer al abrir. */
     avisos: D.avisos || [],
-    /** La carpeta de una persona, entera. Después de quitar sus claves. */
-    olvidar: function (persona) { return !guardar() && !pedir('olvidar', persona); },
+    /** La carpeta de una persona, entera, con sus copias. Después de quitar sus nombres. */
+    olvidar: function (persona) { return !guardar() && pedir('olvidar', persona) === '0'; },
     llega: llega,
   };
 })();

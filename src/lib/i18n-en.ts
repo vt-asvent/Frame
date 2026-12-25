@@ -3089,11 +3089,21 @@ const EN: Record<string, string> = {
   "{name} no está en este dispositivo. Pulsa «Descargar» y Frame lo instala; Android te pedirá confirmarlo.": "{name} isn’t on this device. Press “Download” and Frame installs it; Android will ask you to confirm.",
   "{name} necesita ponerse al día: pulsa «Descargar».": "{name} needs an update: press “Download”.",
   "{name} no se pudo descargar. Pulsa «Descargar» para intentarlo otra vez.": "{name} couldn’t be downloaded. Press “Download” to try again.",
-  "Se borran de tu biblioteca en este dispositivo y salen de tus playlists. Puedes deshacerlo con Ctrl+Z durante unos segundos.": "They are deleted from your library on this device and leave your playlists. You can undo it with Ctrl+Z for a few seconds.",
   "Sin conexión: Frame no pudo saber qué versión de {name} instalar. Se intenta solo al volver la red.": "Offline: Frame couldn’t tell which version of {name} to install. It will try again on its own when the network is back.",
   "Activar": "Enable",
   "Android desactivó {name} porque no lo abrías. Pulsa «Activar», toca «Activar» en la pantalla que se abre y apaga la opción «… si no se usa» para que no vuelva a pasar; luego vuelve a Frame.": "Android disabled {name} because you weren’t opening it. Press “Enable”, tap “Enable” on the screen that opens and turn off the “… if unused” option so it doesn’t happen again; then come back to Frame.",
   "No se pudieron abrir los ajustes.": "Couldn’t open settings.",
+  "El disco no deja escribir. Frame lo sigue intentando: no la cierres todavía.": "The disk won’t allow writing. Frame keeps trying: don’t close it yet.",
+  "Se recuperó una copia de tus datos": "A copy of your data was restored",
+  "Un archivo de Frame estaba dañado y se abrió su última copia. Revisa si falta algo de lo más reciente.": "One of Frame’s files was damaged, so its latest copy was opened. Check whether anything recent is missing.",
+  "Queda en tus tareas culminadas.": "It stays in your completed tasks.",
+  "La encuentras en Tareas → Archivadas.": "You’ll find it in Tasks → Archived.",
+  "No se archivó.": "It wasn’t archived.",
+  "Pasará a tus tareas culminadas. Puedes deshacerlo unos segundos.": "It will move to your completed tasks. You can undo it for a few seconds.",
+  "«{name}» se eliminará con sus archivos adjuntos y no quedará en tu historial. Puedes deshacerlo unos segundos.": "“{name}” will be deleted along with its attachments and won’t stay in your history. You can undo it for a few seconds.",
+  "Se eliminará «{name}» con sus tareas y recursos. Puedes deshacerlo unos segundos.": "“{name}” will be deleted along with its tasks and resources. You can undo it for a few seconds.",
+  "Se borran de tu biblioteca en este dispositivo y salen de tus playlists. Puedes deshacerlo durante unos segundos.": "They are deleted from your library on this device and leave your playlists. You can undo it for a few seconds.",
+  "Deshacer": "Undo",
 };
 
 export default EN;

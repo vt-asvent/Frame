@@ -46,7 +46,7 @@ const put = async (entry: StoredEntry): Promise<void> => {
       // Con el disco lleno el motor anula al comprometer y solo avisa por aquí.
       tx.onabort = () => {
         const error = tx.error ?? new DOMException('IndexedDB', 'AbortError');
-        if (isQuotaError(error)) announceNoSpace('disk');
+        if (isQuotaError(error)) announceNoSpace();
         reject(error);
       };
       tx.objectStore(STORE).put(entry);

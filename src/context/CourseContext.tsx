@@ -40,6 +40,7 @@ import {
   withoutExportNumber,
 } from '@/lib/music-store';
 import { toast } from '@/hooks/use-toast';
+import { ToastAction } from '@/components/ui/toast';
 import { syncTelemetry, telemetryDue, trackEvent } from '@/lib/telemetry';
 import { CLOUD_APPLIED_EVENT } from '@/lib/supabase/sync';
 import { timerClock, useTimerTime } from '@/lib/timer-clock';
@@ -640,6 +641,21 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
     setLastUndoableAction(null);
   }, []);
 
+  /** Lo que se acaba de quitar, con su aviso y su vuelta atrás: Ctrl+Z en la computadora, un botón en Android. */
+  const offerUndo = useCallback((title: string, description: string | undefined, action: { undo: () => void; commit: () => void }) => {
+    pushUndoableAction(action);
+    const undo = () => {
+      if (pendingActionRef.current !== action) return; // ya es firme, o se deshizo
+      clearUndoableAction();
+      action.undo();
+    };
+    toast({
+      title,
+      description,
+      ...(IS_ANDROID && { duration: UNDO_TIMEOUT, action: <ToastAction altText={tr('Deshacer')} onClick={undo}>{tr('Deshacer')}</ToastAction> }),
+    });
+  }, [clearUndoableAction, pushUndoableAction]);
+
   /** Lo último ya no se puede deshacer: lo irreversible se hace ahora. */
   const settleUndoable = useCallback(() => {
     pendingActionRef.current?.commit();
@@ -1197,7 +1213,8 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
       ) {
         return;
       }
-      if (e.ctrlKey && (e.key === 'z' || e.key === 'Z')) {
+      // La tecla de la Z también con un teclado ruso o griego, donde escribe otra letra.
+      if (e.ctrlKey && (/^[a-z]$/i.test(e.key) ? e.key.toLowerCase() === 'z' : e.code === 'KeyZ')) {
         e.preventDefault();
         if (lastUndoableAction) {
           lastUndoableAction.undo();
@@ -1706,9 +1723,8 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
       toast({ title: tr('Acción deshecha'), description: tr('La asignatura "{courseName}" ha sido restaurada.', { courseName }) });
     };
 
-    pushUndoableAction({ undo, commit: () => void runPurge(uid, left) });
-    toast({ title: tr('Asignatura eliminada'), description: tr('Presiona Ctrl+Z para deshacer.') });
-  }, [storageKeys, userProfile, pushUndoableAction]);
+    offerUndo(tr('Asignatura eliminada'), IS_ANDROID ? undefined : tr('Presiona Ctrl+Z para deshacer.'), { undo, commit: () => void runPurge(uid, left) });
+  }, [offerUndo, storageKeys, userProfile]);
 
 
   const addTask = useCallback((taskData: Omit<Task, 'id'> & { id?: string }) => {
@@ -1805,9 +1821,8 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
         });
     };
 
-    pushUndoableAction({ undo, commit });
-    toast({ title: tr('Tarea culminada'), description: tr('Queda en tus tareas culminadas. Ctrl+Z para deshacer.') });
-  }, [storageKeys, pushUndoableAction]);
+    offerUndo(tr('Tarea culminada'), tr(IS_ANDROID ? 'Queda en tus tareas culminadas.' : 'Queda en tus tareas culminadas. Ctrl+Z para deshacer.'), { undo, commit });
+  }, [offerUndo, storageKeys]);
   
   // «No se pudo completar»: la tarea sale de pendientes SIN contar como
   // culminada. Va a su propia colección para no contaminar ninguna métrica
@@ -1835,9 +1850,8 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
         hasDue: !!target.dueDate,
       });
     };
-    pushUndoableAction({ undo, commit });
-    toast({ title: tr('Marcada como incompleta'), description: tr('La encuentras en Tareas → Archivadas. Ctrl+Z para deshacer.') });
-  }, [storageKeys, pushUndoableAction]);
+    offerUndo(tr('Marcada como incompleta'), tr(IS_ANDROID ? 'La encuentras en Tareas → Archivadas.' : 'La encuentras en Tareas → Archivadas. Ctrl+Z para deshacer.'), { undo, commit });
+  }, [offerUndo, storageKeys]);
 
   const restoreIncompleteTask = useCallback((id: string) => {
     if (!storageKeys) return;
@@ -1951,9 +1965,8 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
       toast({ title: tr('Acción deshecha'), description: tr('Recurso restaurado.') });
     };
 
-    pushUndoableAction({ undo, commit: () => undefined });
-    toast({ title: tr('Recurso archivado'), description: tr('Presiona Ctrl+Z para deshacer.') });
-  }, [storageKeys, pushUndoableAction]);
+    offerUndo(tr('Recurso archivado'), IS_ANDROID ? undefined : tr('Presiona Ctrl+Z para deshacer.'), { undo, commit: () => undefined });
+  }, [offerUndo, storageKeys]);
 
   // Elimina una tarea SIN archivarla: para descartar tareas (p. ej. vencidas
   // que ya no se harán) sin que cuenten como completadas ni queden en el
@@ -1974,9 +1987,8 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
       editList<Task>(storageKeys.tasks, setTasks, list => restoreRecords(list, before, [taskToRemove]));
       toast({ title: tr('Acción deshecha'), description: tr('Tarea "{name}" restaurada.', { name: taskToRemove.name }) });
     };
-    pushUndoableAction({ undo, commit: () => void runPurge(uid, left) });
-    toast({ title: tr('Tarea eliminada'), description: tr('No se archivó. Ctrl+Z para deshacer.') });
-  }, [storageKeys, userProfile, pushUndoableAction]);
+    offerUndo(tr('Tarea eliminada'), tr(IS_ANDROID ? 'No se archivó.' : 'No se archivó. Ctrl+Z para deshacer.'), { undo, commit: () => void runPurge(uid, left) });
+  }, [offerUndo, storageKeys, userProfile]);
 
   // Reparte los minutos de una sesión de estudio entre las tareas avanzadas:
   // 60 min sobre una tarea estimada en 120 min ⇒ +50% de progreso.
@@ -2424,8 +2436,7 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
                     toast({ title: tr('Acción deshecha'), description: tr('Canción restaurada a la playlist.') });
                 };
 
-                pushUndoableAction({ undo, commit: () => undefined });
-                toast({ title: tr('Canción eliminada'), description: tr('Presiona Ctrl+Z para deshacer.') });
+                offerUndo(tr('Canción eliminada'), IS_ANDROID ? undefined : tr('Presiona Ctrl+Z para deshacer.'), { undo, commit: () => undefined });
             }, 0);
         }
 
@@ -2465,9 +2476,8 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
       toast({ title: tr('Acción deshecha'), description: tr('Playlist "{playlistName}" restaurada.', { playlistName }) });
     };
 
-    pushUndoableAction({ undo, commit: () => void runPurge(uid, left) });
-    toast({ title: tr('Playlist eliminada'), description: tr('Presiona Ctrl+Z para deshacer.') });
-  }, [storageKeys, userProfile, pushUndoableAction]);
+    offerUndo(tr('Playlist eliminada'), IS_ANDROID ? undefined : tr('Presiona Ctrl+Z para deshacer.'), { undo, commit: () => void runPurge(uid, left) });
+  }, [offerUndo, storageKeys, userProfile]);
   
   // --- Space Methods ---
   const addSpace = useCallback((name: string, courseIds: string[]) => {
@@ -2627,17 +2637,14 @@ export function CourseProvider({ children, userProfile }: { children: ReactNode,
       });
     };
 
-    const commit = () => void runPurge(uid, left);
-
-    pushUndoableAction({ undo, commit });
-    toast({
-      title: doomed.length === 1
+    offerUndo(
+      doomed.length === 1
         ? tr('Canción "{songTitle}" eliminada', { songTitle: songTitle(doomed[0]) })
         : tr('{n} canciones eliminadas', { n: doomed.length }),
-      description: tr('Presiona Ctrl+Z para deshacer.'),
-    });
-
-  }, [currentSong, storageKeys, songs, playlists, userProfile]);
+      IS_ANDROID ? undefined : tr('Presiona Ctrl+Z para deshacer.'),
+      { undo, commit: () => void runPurge(uid, left) }
+    );
+  }, [currentSong, offerUndo, storageKeys, songs, playlists, userProfile]);
   const deleteSong = useCallback((id: string) => deleteSongs([id]), [deleteSongs]);
   
   const toggleSongFavorite = useCallback(async (id: string) => {

@@ -1,42 +1,39 @@
 // ============================================================
-// Actualización de Frame (solo escritorio).
+// Actualización de Frame, en Windows y en Android.
 //
 // LA APP NUNCA SE ACTUALIZA SOLA. Los sondeos solo MIRAN si hay versión nueva
 // y, si la hay, encienden el testigo junto al perfil y la entrada de la
 // campana. Pulsar cualquiera de los dos abre el recuadro de actualización
-// (UpdateDialog): peso, tiempo estimado y pasos. La descarga y el reinicio
-// empiezan solo al pulsar «Actualizar ahora» dentro de ese recuadro, y nadie
-// más los dispara.
+// (UpdateDialog): peso, tiempo estimado y pasos. La descarga empieza solo al
+// pulsar «Actualizar ahora» dentro de ese recuadro, y nadie más la dispara.
 //
-// La razón es simple: reiniciar es lo más invasivo que puede hacer una app de
-// escritorio. Que ocurra sin avisar, aunque sea al arrancar, es una decisión
-// que le corresponde a quien está usando el programa.
+// La razón es simple: cerrarse es lo más invasivo que puede hacer una app. Que
+// ocurra sin avisar, aunque sea al arrancar, es una decisión que le corresponde
+// a quien la está usando. Con una sesión de estudio, música sonando o una
+// grabación a medias, tampoco se instala.
 //
-// Desde la 1.6.2 la actualización va en pasos separados para poder contarlos
-// y medirlos: descargar → verificar la firma → instalar → reiniciar. Cada uno
-// se cronometra y se guarda en este equipo, y la estimación de la siguiente
-// parte de esas medidas reales (ver «Estimación», más abajo).
+// Va en pasos separados para poder contarlos y medirlos: descargar → verificar
+// → instalar (→ reiniciar, en Windows). Cada uno se cronometra y se guarda en
+// este equipo, y la estimación de la siguiente parte de esas medidas reales.
+// De dónde sale la versión y quién la instala, en update-channel.ts.
 // ============================================================
-import { isTauri } from '@tauri-apps/api/core';
-import { check, type Update } from '@tauri-apps/plugin-updater';
-import { relaunch } from '@tauri-apps/plugin-process';
 import { toast } from '@/hooks/use-toast';
+import { IS_ANDROID } from '@/lib/platform';
 import { APP_VERSION } from '@/lib/version';
+import { isNewerVersion } from '@/lib/version-order';
 import { intlLocale, tr } from '@/lib/i18n';
+import {
+  downloadRelease, dropRelease, findRelease, installAllowed, installRelease, isTampered, TYPICAL, UPDATES_HERE, UPDATE_STEPS,
+  type Release, type UpdateStep,
+} from '@/lib/update-channel';
 
-/**
- * Compilación para Microsoft Store (scripts/empaquetar-msix.ps1): la Store
- * actualiza la app por su cuenta, así que el actualizador propio no se usa.
- */
-const IS_STORE_BUILD = import.meta.env.VITE_STORE_BUILD === '1';
+export { UPDATE_STEPS, type UpdateStep };
 
-/** `ready`: descargada y verificada, esperando a que acabe la sesión de
- *  estudio, la música o la grabación que empezó mientras se descargaba. */
-export type UpdatePhase = 'idle' | 'checking' | 'available' | 'downloading' | 'verifying' | 'ready' | 'installing';
-
-/** Los pasos que ve el usuario, en orden. */
-export type UpdateStep = 'download' | 'verify' | 'install' | 'restart';
-export const UPDATE_STEPS: UpdateStep[] = ['download', 'verify', 'install', 'restart'];
+/** `ready`: descargada y verificada, a la espera de que acabe la sesión de
+ *  estudio, la música o la grabación (o, en Android, de que la persona vuelva a
+ *  pulsar «Instalar ahora»). `permission`: Android espera a que se permita
+ *  instalar desde Frame. */
+export type UpdatePhase = 'idle' | 'checking' | 'available' | 'downloading' | 'verifying' | 'ready' | 'installing' | 'permission';
 
 /** De dónde sale la velocidad con la que se estima la descarga. */
 export type SpeedSource = 'medida' | 'anterior' | 'conexion' | 'supuesta';
@@ -57,8 +54,8 @@ export interface UpdateState {
   stepStartedAt: number | null;
   /** ¿Está abierto el recuadro de actualización? */
   dialogOpen: boolean;
-  /** Último fallo, para mostrarlo en el recuadro; null si no hubo. */
-  error: string | null;
+  /** Último fallo, para mostrarlo en el recuadro. `tampered`: lo bajado no es lo publicado. */
+  error: 'tampered' | 'failed' | null;
   /**
    * Actualización OBLIGATORIA (1.7.2): esta versión ya no se puede usar. El
    * manifiesto publica en `frame.minimum` la versión mínima admitida (la
@@ -156,10 +153,10 @@ export function setUpdateBusyGuard(guard: (() => boolean) | null): void {
   busyGuard = guard;
 }
 
-/** Handle del plugin: se guarda para no volver a consultar al instalar. */
-let pending: Update | null = null;
+/** La última versión encontrada, si es más nueva que esta. */
+let release: Release | null = null;
 /** Ya descargada y verificada (fase `ready`): solo falta instalar. */
-let verified: Update | null = null;
+let verified = false;
 /** Sondeo en marcha: quien quiera instalar lo espera en vez de pisarlo. */
 let checkInFlight: Promise<void> | null = null;
 /** Descarga o instalación en marcha. */
@@ -193,18 +190,6 @@ export function closeUpdateDialog(): void {
   setState({ dialogOpen: false });
 }
 
-/** ¿`candidate` es posterior a `current`? (1.7.2 > 1.7.1) */
-export function isNewerVersion(candidate: string, current: string): boolean {
-  const a = candidate.split('.').map((part) => parseInt(part, 10) || 0);
-  const b = current.split('.').map((part) => parseInt(part, 10) || 0);
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    const x = a[i] ?? 0;
-    const y = b[i] ?? 0;
-    if (x !== y) return x > y;
-  }
-  return false;
-}
-
 /** Versión ya anunciada: evita repetir el aviso en cada sondeo. */
 const ANNOUNCED_KEY = 'lastAnnouncedUpdate';
 
@@ -214,8 +199,8 @@ const ANNOUNCED_KEY = 'lastAnnouncedUpdate';
  * de fondo, para no molestar cada media hora.
  */
 function checkForUpdates(options?: { silent?: boolean }): Promise<void> {
-  // Instalando, o con una ya descargada a la espera, consultar soltaría su handle.
-  if (!isTauri() || IS_STORE_BUILD || installing || state.phase === 'ready') return Promise.resolve();
+  // Instalando, o con una ya descargada a la espera, consultar la soltaría.
+  if (!UPDATES_HERE || installing || ['ready', 'permission', 'installing'].includes(state.phase)) return Promise.resolve();
   if (checkInFlight) return checkInFlight;
   checkInFlight = runCheck(options).finally(() => {
     checkInFlight = null;
@@ -226,48 +211,42 @@ function checkForUpdates(options?: { silent?: boolean }): Promise<void> {
 async function runCheck(options?: { silent?: boolean }): Promise<void> {
   setState({ phase: state.version ? 'available' : 'checking' });
   try {
-    // Con límite de tiempo: si el servidor no responde, el sondeo se quedaba
-    // colgado y ni los siguientes ni el botón de actualizar volvían a funcionar.
-    const update = await check({ timeout: 20_000 });
+    const latest = await findRelease();
+    if (latest?.version !== release?.version) verified = false;
+    release = latest;
 
-    if (!update) {
-      releasePending();
+    if (!latest) {
       rememberKnown(null);
-      setState({ phase: 'idle', version: null, progress: null, size: null, dialogOpen: false, required: false });
+      setState({ phase: 'idle', version: null, progress: null, size: null, dialogOpen: false, error: null, required: false });
       if (!options?.silent) {
         toast({ title: tr('Frame está actualizado'), description: tr('Ya tienes la última versión.') });
       }
       return;
     }
 
-    // Cada sondeo trae un handle nuevo: el anterior se suelta.
-    if (pending && pending !== update) releasePending();
-    pending = update;
     // El peso que ya se sabía solo vale si sigue siendo la misma versión.
-    const manifest = manifestSize(update);
-    const minimum = manifestMinimum(update);
-    const sameVersion = update.version === state.version;
-    const required = requiredBy(minimum);
+    const sameVersion = latest.version === state.version;
+    const required = requiredBy(latest.minimum);
     setState({
       phase: 'available',
-      version: update.version,
+      version: latest.version,
       progress: null,
-      size: manifest ?? (sameVersion ? state.size : null),
+      size: latest.size ?? (sameVersion ? state.size : null),
       required,
-      // Un sondeo que llega bien desmiente el fallo de conexión de antes; el
-      // de la firma sigue en pie mientras la versión sea la misma.
-      error: sameVersion && state.error === BAD_SIGNATURE ? state.error : null,
+      // Un sondeo que llega bien desmiente el fallo de conexión de antes; el de
+      // una descarga alterada sigue en pie mientras la versión sea la misma.
+      error: sameVersion && state.error === 'tampered' ? state.error : null,
     });
-    rememberKnown({ version: update.version, size: manifest ?? state.size, minimum, at: Date.now() });
+    rememberKnown({ version: latest.version, size: state.size, minimum: latest.minimum, at: Date.now() });
     openIfRequired();
 
     // Aviso UNA vez por versión: en cada sondeo posterior el testigo del
     // sidebar sigue encendido, pero no se vuelve a interrumpir al usuario.
-    const alreadyAnnounced = localStorage.getItem(ANNOUNCED_KEY) === update.version;
+    const alreadyAnnounced = localStorage.getItem(ANNOUNCED_KEY) === latest.version;
     if (!alreadyAnnounced || !options?.silent) {
-      localStorage.setItem(ANNOUNCED_KEY, update.version);
+      localStorage.setItem(ANNOUNCED_KEY, latest.version);
       toast({
-        title: tr('Frame {version} disponible', { version: update.version }),
+        title: tr('Frame {version} disponible', { version: latest.version }),
         description: required
           ? tr('Para seguir usando Frame hace falta actualizar.')
           : tr('Pulsa el icono de descarga junto a tu perfil para ver cuánto pesa y cuánto tarda.'),
@@ -280,33 +259,25 @@ async function runCheck(options?: { silent?: boolean }): Promise<void> {
   }
 }
 
-function releasePending() {
-  const old = pending;
-  pending = null;
-  void old?.close().catch(() => undefined);
-}
-
 // ============================================================
 // Estimación
 //
 // Lo que tarda una actualización hasta poder usar la versión nueva es la suma
-// de cuatro tramos, y cada uno se estima con lo mejor que haya:
+// de sus pasos, y cada uno se estima con lo mejor que haya:
 //
 //  - Descargar: peso ÷ velocidad, más lo que tarda en llegar el primer byte.
-//    El peso lo publica release.ps1 en latest.json (`frame.size`), fuera de
-//    `platforms`, donde el plugin no mira; si falta, vale el de la última
+//    El peso lo publica cada versión; si falta, vale el de la última
 //    actualización, y al empezar la descarga se sabe exacto. La velocidad es
 //    la medida en la última descarga de este equipo (el mismo servidor y,
 //    casi siempre, la misma red); sin ella, la que el navegador estima de la
 //    conexión. En cuanto empieza la descarga manda la medida en vivo: una
 //    media móvil exponencial de los bytes por segundo reales.
-//  - Verificar la firma: un instante; se mide y se guarda.
-//  - Instalar y reiniciar: el instalador corre fuera de Frame (la app se
-//    cierra), así que se mide al volver. Antes de lanzarlo se deja una marca
-//    con la hora; al arrancar la versión nueva, el tramo hasta que se abre la
-//    ventana es «instalar» y el que va de ahí a poder usar Frame, «reiniciar».
-//    Sin medidas previas: unos 10 s entre los dos, lo que tarda el instalador
-//    silencioso de Frame (~7 MB) en un portátil normal.
+//  - Verificar: un instante; se mide y se guarda.
+//  - Instalar (y reiniciar): ocurre fuera de Frame, así que se mide al volver.
+//    Antes se deja una marca con la hora. En Windows, el tramo hasta que se
+//    abre la ventana nueva es «instalar» y el que va de ahí a poder usar
+//    Frame, «reiniciar». Android no la vuelve a abrir solo: la medida cuenta
+//    si fue corta; si no, incluye lo que tardó la persona.
 // ============================================================
 
 const TIMINGS_KEY = 'frameUpdateTimings';
@@ -328,14 +299,11 @@ interface UpdateTimings {
   size?: number;
 }
 
-/** Peso aproximado del instalador cuando no hay ningún dato (~7 MB). */
-const FALLBACK_SIZE = 7.3 * 1024 * 1024;
 /** 1,5 MB/s: una conexión doméstica modesta. */
 const FALLBACK_SPEED = 1.5 * 1024 * 1024;
 const DEFAULT_LATENCY_MS = 900;
-const DEFAULT_VERIFY_MS = 400;
-const DEFAULT_INSTALL_MS = 7000;
-const DEFAULT_BOOT_MS = 3000;
+/** Por encima de esto, en Android, lo medido es cuánto tardó la persona en abrir Frame. */
+const ANDROID_INSTALL_MAX_MS = 2 * 60_000;
 /** Una velocidad medida hace más de esto ya no dice mucho de la red de hoy. */
 const SPEED_STALE_MS = 45 * 86_400_000;
 /** Constante de tiempo de la media móvil de la velocidad. */
@@ -378,18 +346,6 @@ const blend = (old: number | undefined, measured: number) =>
 
 const positive = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
-
-/** Peso que publica release.ps1 en latest.json (`"frame": { "size": … }`). */
-function manifestSize(update: Update): number | null {
-  const frame = update.rawJson?.frame as { size?: unknown } | undefined;
-  return positive(frame?.size);
-}
-
-/** Versión mínima admitida (`frame.minimum` del manifiesto); null si no la publica. */
-function manifestMinimum(update: Update): string | null {
-  const frame = update.rawJson?.frame as { minimum?: unknown } | undefined;
-  return typeof frame?.minimum === 'string' && /^\d+(\.\d+){1,3}$/.test(frame.minimum) ? frame.minimum : null;
-}
 
 /** Velocidad de partida, antes de medir nada en esta descarga. */
 function priorSpeed(timings: UpdateTimings): { speed: number; source: SpeedSource } {
@@ -446,7 +402,7 @@ const live = {
 export function estimateUpdate(now: number = performance.now()): UpdateEstimate {
   const timings = readTimings();
   const prior = priorSpeed(timings);
-  const size = state.size ?? positive(timings.size) ?? FALLBACK_SIZE;
+  const size = state.size ?? positive(timings.size) ?? TYPICAL.size;
   const sizeKnown = state.size !== null;
 
   // En vivo: la media móvil, templada con la media de toda la descarga.
@@ -458,9 +414,9 @@ export function estimateUpdate(now: number = performance.now()): UpdateEstimate 
   }
 
   const latency = positive(timings.latencyMs) ?? DEFAULT_LATENCY_MS;
-  const verify = positive(timings.verifyMs) ?? DEFAULT_VERIFY_MS;
-  const install = positive(timings.installMs) ?? DEFAULT_INSTALL_MS;
-  const boot = positive(timings.bootMs) ?? DEFAULT_BOOT_MS;
+  const verify = positive(timings.verifyMs) ?? TYPICAL.verifyMs;
+  const install = positive(timings.installMs) ?? TYPICAL.installMs;
+  const boot = positive(timings.bootMs) ?? TYPICAL.bootMs;
   const elapsed = state.stepStartedAt !== null ? Math.max(0, now - state.stepStartedAt) : 0;
 
   const steps: Record<UpdateStep, number> = {
@@ -481,8 +437,8 @@ export function estimateUpdate(now: number = performance.now()): UpdateEstimate 
     current = 'verify';
     steps.download = 0;
     steps.verify = Math.max(0, verify - elapsed);
-  } else if (state.phase === 'ready') {
-    // Bajada y verificada: queda instalar y reiniciar, aún sin empezar.
+  } else if (state.phase === 'ready' || state.phase === 'permission') {
+    // Bajada y verificada: queda instalar, aún sin empezar.
     current = 'install';
     steps.download = 0;
     steps.verify = 0;
@@ -498,60 +454,59 @@ export function estimateUpdate(now: number = performance.now()): UpdateEstimate 
 }
 
 /**
- * Descarga, verifica e instala la actualización pendiente. ES EL ÚNICO CAMINO
- * QUE INSTALA, y solo lo llama «Actualizar ahora» del recuadro: nada lo
- * dispara por su cuenta. El instalador corre en modo silencioso
- * (`installMode: "quiet"` en tauri.conf.json), así que no aparece ningún
- * asistente: la app se cierra y vuelve sola ya actualizada.
+ * Descarga, verifica e instala la versión nueva. ES EL ÚNICO CAMINO QUE
+ * INSTALA, y solo lo llama «Actualizar ahora» (o «Instalar ahora») del
+ * recuadro: nada lo dispara por su cuenta.
  */
 export async function startUpdateInstall(): Promise<void> {
-  if (!isTauri() || installing) return;
-  // Con una sesión de estudio, música sonando o una grabación a medias no se
-  // reinicia: el recuadro ya lo dice y deja el botón apagado; esto es solo la
-  // última red.
+  if (!UPDATES_HERE || installing) return;
+  // El recuadro ya lo dice y deja el botón apagado; esto es solo la última red.
   if (busyGuard?.()) return;
-  if (state.phase === 'ready' && verified) return resumeVerifiedInstall();
 
   installing = true;
   try {
-    // Un sondeo de fondo a medias cambiaría el handle en plena descarga: se espera.
-    if (checkInFlight) await checkInFlight;
-
-    live.startedAt = 0;
-    live.average = 0;
-    setState({
-      phase: 'downloading',
-      progress: 0,
-      downloaded: 0,
-      speed: null,
-      stepStartedAt: performance.now(),
-      error: null,
-    });
-    // Sin handle (falló un intento anterior): se consulta de nuevo.
-    const update = pending ?? (await check({ timeout: 20_000 }));
-    if (!update) {
-      toast({ title: tr('Frame está actualizado'), description: tr('No hay nada que instalar.') });
-      setState({ phase: 'idle', version: null, progress: null, stepStartedAt: null, dialogOpen: false });
-      return;
+    if (!verified) {
+      // Un sondeo a medias cambiaría la versión en plena descarga: se espera.
+      if (checkInFlight) await checkInFlight;
+      if (!release) await runCheck({ silent: true });
+      if (!release) {
+        toast({ title: tr('Frame está actualizado'), description: tr('No hay nada que instalar.') });
+        return;
+      }
+      await downloadMeasuring(release);
+      verified = true;
+      // Si mientras bajaba empezó una sesión de estudio, sonó música o se puso a
+      // grabar, no se instala en medio: queda lista y el recuadro espera.
+      if (busyGuard?.()) {
+        setState({ phase: 'ready', progress: 1, speed: null, stepStartedAt: null, dialogOpen: true });
+        return;
+      }
     }
-    pending = update;
-    if (update.version !== state.version) setState({ version: update.version });
-    await downloadAndVerify(update);
+    await handOver();
   } catch (e) {
-    fail(e);
+    console.warn('startUpdateInstall failed', e);
+    forget(LANDING_KEY);
+    // Lo bajado o su asa ya pudo quedar gastado: el próximo intento consulta de nuevo.
+    verified = false;
+    release = null;
+    dropRelease();
+    setState({ phase: 'available', progress: null, downloaded: 0, speed: null, stepStartedAt: null, error: isTampered(e) ? 'tampered' : 'failed' });
   } finally {
     installing = false;
   }
 }
 
-/** Descarga (midiendo), verifica y, si nada lo impide, instala. */
-async function downloadAndVerify(update: Update): Promise<void> {
+/** Descarga midiendo el avance real, para la estimación en vivo y la de la próxima vez. */
+async function downloadMeasuring(target: Release): Promise<void> {
   const requestedAt = performance.now();
+  live.startedAt = 0;
+  live.average = 0;
+  setState({ phase: 'downloading', version: target.version, progress: 0, downloaded: 0, speed: null, stepStartedAt: requestedAt, error: null });
 
   let downloaded = 0;
   let total = state.size ?? 0;
-  let sampleBytes = 0;
-  let sampleAt = 0;
+  let sampledBytes = 0;
+  let sampledAt = 0;
   let ema: number | null = null;
   let lastEmit = 0;
   let finishedAt = 0;
@@ -570,49 +525,48 @@ async function downloadAndVerify(update: Update): Promise<void> {
     clearTimeout(stallTimer);
     stallTimer = setTimeout(() => {
       abandoned = true;
-      stall(new Error(tr('La descarga dejó de recibir datos')));
+      stall(new Error('La descarga dejó de recibir datos'));
     }, STALL_MS);
   };
 
   watch();
-  const download = update.download((event) => {
-    if (abandoned) return;
-    const now = performance.now();
-    // Tras el último byte queda verificar la firma, que es local: sin vigía.
-    if (event.event === 'Finished') clearTimeout(stallTimer);
-    else watch();
-    if (event.event === 'Started') {
-      const length = positive(event.data.contentLength);
-      if (length !== null) total = length;
+  const download = downloadRelease(target, {
+    onStart: (size) => {
+      if (abandoned) return;
+      watch();
+      const now = performance.now();
       live.startedAt = now;
-      sampleAt = now;
-      if (total > 0) setState({ size: total });
+      sampledAt = now;
+      if (positive(size)) setState({ size: (total = size!) });
       saveTimings({ latencyMs: blend(readTimings().latencyMs, now - requestedAt) });
-    } else if (event.event === 'Progress') {
-      downloaded += event.data.chunkLength;
-      sampleBytes += event.data.chunkLength;
-      const dt = now - sampleAt;
+    },
+    onBytes: (done, size) => {
+      if (abandoned) return;
+      watch();
+      const now = performance.now();
+      if (positive(size)) total = size!;
+      downloaded = done;
+      const dt = now - sampledAt;
       if (dt >= SAMPLE_MS) {
-        // Media móvil exponencial por tiempo: el peso de cada muestra
-        // depende de lo que duró, no de cuántos trozos llegaron.
-        const instant = sampleBytes / (dt / 1000);
+        // Media móvil exponencial por tiempo: el peso de cada muestra depende
+        // de lo que duró, no de cuántos trozos llegaron.
+        const instant = (done - sampledBytes) / (dt / 1000);
         ema = ema === null ? instant : ema + (1 - Math.exp(-dt / SPEED_TAU_MS)) * (instant - ema);
-        sampleBytes = 0;
-        sampleAt = now;
+        sampledBytes = done;
+        sampledAt = now;
       }
-      if (live.startedAt) live.average = downloaded / Math.max(0.001, (now - live.startedAt) / 1000);
+      live.average = downloaded / Math.max(0.001, (now - live.startedAt) / 1000);
       if (now - lastEmit >= EMIT_MS) {
         lastEmit = now;
-        setState({
-          downloaded,
-          progress: total > 0 ? Math.min(1, downloaded / total) : null,
-          speed: ema,
-        });
+        setState({ downloaded, progress: total > 0 ? Math.min(1, downloaded / total) : null, speed: ema });
       }
-    } else if (event.event === 'Finished') {
-      finishedAt = now;
-      setState({ phase: 'verifying', downloaded, progress: 1, speed: ema, stepStartedAt: now });
-    }
+    },
+    onVerify: () => {
+      if (abandoned || finishedAt) return;
+      clearTimeout(stallTimer); // lo que queda es local
+      finishedAt = performance.now();
+      setState({ phase: 'verifying', downloaded, progress: 1, speed: ema, stepStartedAt: finishedAt });
+    },
   });
   try {
     await Promise.race([download, stalled]);
@@ -620,7 +574,6 @@ async function downloadAndVerify(update: Update): Promise<void> {
     clearTimeout(stallTimer);
   }
 
-  // `download` termina después de comprobar la firma: ese rato es «verificar».
   const verifiedAt = performance.now();
   const learned: Partial<UpdateTimings> = { size: downloaded || total || undefined };
   if (finishedAt) learned.verifyMs = blend(readTimings().verifyMs, verifiedAt - finishedAt);
@@ -631,68 +584,56 @@ async function downloadAndVerify(update: Update): Promise<void> {
     learned.speedAt = Date.now();
   }
   saveTimings(learned);
-  verified = update;
-
-  // Si mientras bajaba empezó una sesión de estudio, sonó música o se puso a
-  // grabar, no se reinicia en medio: queda lista y el recuadro espera a que se
-  // libere.
-  if (busyGuard?.()) {
-    setState({ phase: 'ready', progress: 1, speed: null, stepStartedAt: null, dialogOpen: true });
-    return;
-  }
-  await installVerified(update);
 }
 
-async function installVerified(update: Update): Promise<void> {
+/** Espera a que Frame vuelva al frente (tras un ajuste o un aviso de Android). */
+function onceVisible(callback: () => void): void {
+  const handler = () => {
+    if (document.visibilityState !== 'visible') return;
+    document.removeEventListener('visibilitychange', handler);
+    callback();
+  };
+  document.addEventListener('visibilitychange', handler);
+}
+
+/** Entrega lo verificado al instalador. En Windows, Frame se cierra aquí. */
+async function handOver(): Promise<void> {
   setState({ phase: 'installing', progress: 1, stepStartedAt: performance.now() });
   // La marca que se lee al volver (recordUpdateLanding): de aquí en adelante
-  // todo ocurre con Frame cerrada.
+  // todo ocurre fuera de Frame.
   try {
-    localStorage.setItem(LANDING_KEY, JSON.stringify({ to: update.version, at: Date.now() }));
+    localStorage.setItem(LANDING_KEY, JSON.stringify({ to: state.version, at: Date.now() }));
   } catch {
     /* sin almacenamiento: se pierde solo la medida */
   }
   // Un instante para que el recuadro llegue a mostrar «Instalar» antes de cerrarse.
-  await new Promise((resolve) => setTimeout(resolve, 120));
+  await new Promise((resolve) => setTimeout(resolve, 150));
 
-  // En Windows el instalador cierra la app por sí mismo; relaunch cubre el
-  // resto de plataformas y cualquier caso en que siga viva.
-  await update.install();
-  await relaunch();
-}
-
-/** Instala la que quedó lista (fase `ready`) cuando ya no hay nada en marcha. */
-async function resumeVerifiedInstall(): Promise<void> {
-  const update = verified;
-  if (!update || installing || busyGuard?.()) return;
-  installing = true;
-  try {
-    await installVerified(update);
-  } catch (e) {
-    fail(e);
-  } finally {
-    installing = false;
+  if ((await installRelease()) === 'permission') {
+    forget(LANDING_KEY);
+    setState({ phase: 'permission', stepStartedAt: null, dialogOpen: true });
+    onceVisible(() => {
+      void installAllowed().then((allowed) => {
+        if (allowed) return startUpdateInstall();
+        setState({ phase: 'ready', stepStartedAt: null });
+        toast({
+          variant: 'destructive',
+          title: tr('Sin permiso para instalar'),
+          description: tr('Sin él, Android no deja que Frame se actualice. Puedes darlo cuando quieras desde «Instalar ahora».'),
+          duration: 12000,
+        });
+      });
+    });
+    return;
   }
-}
-
-const BAD_SIGNATURE = 'La firma de la descarga no es la de Frame: no se instaló nada.';
-
-function fail(e: unknown) {
-  console.warn('startUpdateInstall failed', e);
-  forget(LANDING_KEY);
-  // El handle ya pudo quedar gastado: el próximo intento consulta de nuevo.
-  verified = null;
-  releasePending();
-  // Una firma que no cuadra no es un problema de red, y conviene decirlo.
-  const badSignature = /signature|firma|minisign/i.test(String(e));
-  setState({
-    phase: 'available',
-    progress: null,
-    downloaded: 0,
-    speed: null,
-    stepStartedAt: null,
-    error: badSignature ? BAD_SIGNATURE : 'No se pudo actualizar. Revisa tu conexión e inténtalo de nuevo.',
-  });
+  // Si se cierra el aviso de Android sin instalar, se vuelve aquí: sigue bajada
+  // y verificada, y «Instalar ahora» la entrega otra vez. Si se instala, Frame
+  // se cierra y esto no ocurre.
+  onceVisible(() =>
+    setTimeout(() => {
+      if (state.phase === 'installing') setState({ phase: 'ready', stepStartedAt: null });
+    }, 1500)
+  );
 }
 
 /**
@@ -719,29 +660,20 @@ export function recordUpdateLanding(): void {
     return;
   }
   forget(LANDING_KEY);
-  // Medidas absurdas (reloj cambiado, equipo suspendido a mitad): fuera.
-  if (total < 1000 || total > 10 * 60_000) return;
-
+  const timings = readTimings();
   // `timeOrigin`: cuándo empezó a cargar esta ventana. Antes, el instalador;
   // después, lo que tarda Frame en estar lista.
   const windowAt = performance.timeOrigin;
-  const timings = readTimings();
-  if (windowAt > mark.at && windowAt < now) {
-    saveTimings({
-      installMs: blend(timings.installMs, windowAt - mark.at),
-      bootMs: blend(timings.bootMs, now - windowAt),
-    });
-  } else {
-    // Sin un corte fiable, el total se reparte como los valores de base.
-    const share = DEFAULT_INSTALL_MS / (DEFAULT_INSTALL_MS + DEFAULT_BOOT_MS);
-    saveTimings({
-      installMs: blend(timings.installMs, total * share),
-      bootMs: blend(timings.bootMs, total * (1 - share)),
-    });
+  if (IS_ANDROID) {
+    if (total >= 1000 && total <= ANDROID_INSTALL_MAX_MS) saveTimings({ installMs: blend(timings.installMs, total) });
+  } else if (total < 1000 || total > 10 * 60_000) {
+    return; // medida absurda (reloj cambiado, equipo suspendido a mitad)
+  } else if (windowAt > mark.at && windowAt < now) {
+    saveTimings({ installMs: blend(timings.installMs, windowAt - mark.at), bootMs: blend(timings.bootMs, now - windowAt) });
   }
   toast({
     title: tr('Frame {APP_VERSION} instalada', { APP_VERSION }),
-    description: tr('La actualización tardó {duration}.', { duration: formatDuration(total) }),
+    description: IS_ANDROID ? tr('Tus datos y tu música siguen aquí.') : tr('La actualización tardó {duration}.', { duration: formatDuration(total) }),
   });
 }
 
@@ -785,7 +717,7 @@ const RECHECK_GAP_MS = 10 * 60_000;
  * (Diego, 13-oct: la tablet). SOLO MIRA Y AVISA; nada se instala solo.
  */
 export function startUpdaterLoop(): () => void {
-  if (!isTauri() || IS_STORE_BUILD) return () => {};
+  if (!UPDATES_HERE) return () => {};
   restoreKnown();
   let lastCheckAt = 0;
   const run = () => {

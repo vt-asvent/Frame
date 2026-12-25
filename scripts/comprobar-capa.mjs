@@ -41,7 +41,11 @@ for (const f of archivos(capa)) {
     console.log(`${f}: ${comunes} de ${suyas.length} líneas son las de la base${tope === undefined ? ' y no está anotado' : ` (antes, ${tope})`}`);
   } else if (process.argv.includes('--bajar') && comunes < tope) anotados[f] = comunes;
 }
-for (const f of Object.keys(anotados)) if (!vistos.has(f)) { mal++; console.log(`${f}: ya no hace falta anotarlo en capa.json`); }
+for (const f of Object.keys(anotados)) {
+  if (vistos.has(f)) continue;
+  if (process.argv.includes('--bajar')) delete anotados[f];
+  else { mal++; console.log(`${f}: ya no hace falta anotarlo en capa.json`); }
+}
 if (process.argv.includes('--bajar')) fs.writeFileSync(path.join(app, 'capa.json'), `${JSON.stringify(anotados, null, 2)}\n`);
 console.log(mal ? `${mal} por revisar` : `Un solo código: ${vistos.size} archivos aún por unir, ninguno más que antes.`);
 process.exit(mal ? 1 : 0);

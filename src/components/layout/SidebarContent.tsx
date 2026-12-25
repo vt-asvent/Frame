@@ -1,3 +1,4 @@
+import { IS_ANDROID } from '@/lib/platform';
 import React, { useState, useEffect, useRef } from 'react';
 import Image from '@/lib/image';
 import {
@@ -66,11 +67,15 @@ const navItems: NavItem[] = [
   { href: '/knowledge', get label() { return tr('Asignaturas'); }, icon: GraduationCap, activeFor: ['/cursos'], group: 1 },
   { href: '/tareas', get label() { return tr('Tareas'); }, icon: BookOpen, group: 1 },
   { href: '/calendario', get label() { return tr('Calendario'); }, icon: CalendarDays, group: 1 },
-  // Las herramientas de Google integradas.
-  { href: '/youtube', label: 'YouTube', icon: YoutubeNavIcon, group: 2 },
-  { href: '/gmail', label: 'Gmail', icon: GmailNavIcon, group: 2 },
-  { href: '/classroom', label: 'Classroom', icon: ClassroomNavIcon, group: 2 },
-  { href: '/music', get label() { return tr('Música'); }, icon: Music, ghostFor: ['/playlists'], group: 3 },
+  // Las herramientas de Google integradas. En Android no existen (GoogleEmbed.tsx).
+  ...(IS_ANDROID
+    ? []
+    : [
+        { href: '/youtube', label: 'YouTube', icon: YoutubeNavIcon, group: 2 },
+        { href: '/gmail', label: 'Gmail', icon: GmailNavIcon, group: 2 },
+        { href: '/classroom', label: 'Classroom', icon: ClassroomNavIcon, group: 2 },
+      ]),
+  { href: '/music', get label() { return tr('Música'); }, icon: Music, ghostFor: ['/playlists'], group: IS_ANDROID ? 2 : 3 },
 ];
 
 /** Extensión «Biblioteca» (1.9.2): tras Calendario, para las cuentas que la activaron (1.9.4). */
@@ -125,7 +130,7 @@ export function SidebarContent({
 }) {
   const pathname = usePathname();
   const akLore = useAkLoreAccess(userProfile?.id) === 'allowed';
-  const drive = useExtensionOn('frame.wire');
+  const drive = useExtensionOn('frame.wire') && !IS_ANDROID;
   const items = React.useMemo(() => menuItems(akLore, drive), [akLore, drive]);
   const {
     showAlert,
@@ -270,11 +275,11 @@ export function SidebarContent({
                   {newGroup && <Separator className="my-2" />}
                   <Button
                     variant={isActive ? 'default' : isGhost ? 'fantasma' : 'ghost'}
-                    className={cn('text-xs', collapsed ? 'justify-center px-0' : 'justify-start gap-3')}
+                    className={cn('text-xs android:h-11 android:text-sm', collapsed ? 'justify-center px-0' : 'justify-start gap-3')}
                     asChild
                   >
                     <Link href={item.href} onClick={onLinkClick} title={collapsed ? item.label : undefined}>
-                      <Icon className={cn('h-4 w-4', !isActive && 'text-primary')} />
+                      <Icon className={cn('h-4 w-4 android:h-5 android:w-5 android:shrink-0', !isActive && 'text-primary')} />
                       {!collapsed && (
                         <>
                           <span>{item.label}</span>

@@ -3087,11 +3087,21 @@ const DICT: Record<string, string> = {
   "{name} no está en este dispositivo. Pulsa «Descargar» y Frame lo instala; Android te pedirá confirmarlo.": "{name} нет на этом устройстве. Нажми «Скачать», и Frame установит его; Android попросит подтвердить.",
   "{name} necesita ponerse al día: pulsa «Descargar».": "{name} нужно обновить: нажми «Скачать».",
   "{name} no se pudo descargar. Pulsa «Descargar» para intentarlo otra vez.": "Не удалось скачать {name}. Нажми «Скачать», чтобы попробовать снова.",
-  "Se borran de tu biblioteca en este dispositivo y salen de tus playlists. Puedes deshacerlo con Ctrl+Z durante unos segundos.": "Они удалятся из библиотеки на этом устройстве и из плейлистов. Отменить можно Ctrl+Z в течение нескольких секунд.",
   "Sin conexión: Frame no pudo saber qué versión de {name} instalar. Se intenta solo al volver la red.": "Нет сети: Frame не смог узнать, какую версию {name} установить. Он попробует сам, когда сеть вернётся.",
   "Activar": "Включить",
   "Android desactivó {name} porque no lo abrías. Pulsa «Activar», toca «Activar» en la pantalla que se abre y apaga la opción «… si no se usa» para que no vuelva a pasar; luego vuelve a Frame.": "Android отключил {name}, потому что ты его не открывал. Нажми «Включить», на открывшемся экране снова «Включить» и выключи параметр «… если не используется», чтобы это не повторилось; затем вернись в Frame.",
   "No se pudieron abrir los ajustes.": "Не удалось открыть настройки.",
+  "El disco no deja escribir. Frame lo sigue intentando: no la cierres todavía.": "Диск не даёт записать данные. Frame продолжает попытки: пока не закрывай её.",
+  "Se recuperó una copia de tus datos": "Восстановлена копия твоих данных",
+  "Un archivo de Frame estaba dañado y se abrió su última copia. Revisa si falta algo de lo más reciente.": "Один из файлов Frame был повреждён, и открыта его последняя копия. Проверь, не пропало ли что-то из недавнего.",
+  "Queda en tus tareas culminadas.": "Задача останется в выполненных.",
+  "La encuentras en Tareas → Archivadas.": "Она в разделе «Задачи» → «Архив».",
+  "No se archivó.": "Не архивировано.",
+  "Pasará a tus tareas culminadas. Puedes deshacerlo unos segundos.": "Задача перейдёт в выполненные. Отменить можно в течение нескольких секунд.",
+  "«{name}» se eliminará con sus archivos adjuntos y no quedará en tu historial. Puedes deshacerlo unos segundos.": "«{name}» будет удалено вместе с вложениями и не останется в истории. Отменить можно в течение нескольких секунд.",
+  "Se eliminará «{name}» con sus tareas y recursos. Puedes deshacerlo unos segundos.": "«{name}» удалится вместе со всеми задачами и материалами. Отменить можно в течение нескольких секунд.",
+  "Se borran de tu biblioteca en este dispositivo y salen de tus playlists. Puedes deshacerlo durante unos segundos.": "Они удалятся из библиотеки на этом устройстве и из плейлистов. Отменить можно в течение нескольких секунд.",
+  "Deshacer": "Отменить",
 };
 
 export default DICT;

@@ -87,7 +87,7 @@ const write = async (storeName: string, change: (store: IDBObjectStore) => void)
     // También llega aquí el fallo de la petición: anula la transacción.
     transaction.onabort = () => {
       const error = transaction.error ?? new DOMException('IndexedDB', 'AbortError');
-      if (isQuotaError(error)) announceNoSpace('disk');
+      if (isQuotaError(error)) announceNoSpace();
       reject(error);
     };
     change(transaction.objectStore(storeName));

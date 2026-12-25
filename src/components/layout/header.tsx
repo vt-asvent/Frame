@@ -1,5 +1,6 @@
+import { IS_ANDROID } from '@/lib/platform';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Mic } from 'lucide-react';
+import { Menu, Mic } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import NotificationCenter from '@/components/layout/NotificationCenter';
@@ -14,13 +15,20 @@ import type { UserProfile } from '@/types';
 import { tr, useLang } from '@/lib/i18n';
 import { ChromePattern, useChromePattern } from '@/components/extensions/animaciones/Mosaic';
 
+/**
+ * Aviso para que el layout abra la barra lateral como panel. Cuando la
+ * pantalla no llega a 1024 px de ancho la barra no cabe fija, y con el dedo
+ * no existe el «acercarse al borde» de la laptop: hace falta un botón de verdad.
+ */
+export const MOBILE_NAV_EVENT = 'frame:open-nav';
+
 /** Cada cuánto cambia la frase: lo bastante para leerla y olvidarse de ella. */
 const ROTATE_MS = 90_000;
 /** Al retirar el ratón, nunca cambia antes de esto: se acaba de leer. */
 const AFTER_HOVER_MS = 5_000;
 
 /** Botones de la barra: fantasma en reposo, sólido con su recuadro abierto. */
-const barButton = 'h-9 w-9 rounded-md border border-primary';
+const barButton = 'h-9 w-9 rounded-md border border-primary android:h-11 android:w-11';
 
 function usePrefersReducedMotion(): boolean {
   const query = '(prefers-reduced-motion: reduce)';
@@ -46,6 +54,53 @@ function usePrefersReducedMotion(): boolean {
 /** Lo que tarda cada mitad del relevo. */
 const SHRINK_MS = 260;
 const GROW_MS = 320;
+/** Velocidad del desfile de una frase que no cabe: se lee sin prisa. */
+const MARQUEE_PX_PER_S = 40;
+
+/** Una línea centrada; si no cabe, dos copias seguidas desfilan sin costura (`animate-marquee`, de 0 a -50 %). */
+function PhraseLine({ text, still }: { text: string; still: boolean }) {
+  const boxRef = useRef<HTMLSpanElement>(null);
+  const textRef = useRef<HTMLSpanElement>(null);
+  const [seconds, setSeconds] = useState<number | null>(null);
+
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    const first = textRef.current;
+    if (!box || !first) return;
+    const measure = () => {
+      const width = first.offsetWidth;
+      setSeconds(!still && width > box.clientWidth + 1 ? Math.max(8, width / MARQUEE_PX_PER_S) : null);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [text, still]);
+
+  return (
+    <span
+      ref={boxRef}
+      className={cn(
+        'block overflow-hidden whitespace-nowrap',
+        seconds && '[mask-image:linear-gradient(to_right,transparent,black_6%,black_94%,transparent)]'
+      )}
+    >
+      <span
+        className={cn('flex', seconds ? 'w-max animate-marquee' : 'justify-center')}
+        style={seconds ? { animationDuration: `${seconds}s` } : undefined}
+      >
+        <span ref={textRef} className={cn('px-2', still ? 'min-w-0 truncate' : 'shrink-0')}>
+          {text}
+        </span>
+        {seconds && (
+          <span aria-hidden className="shrink-0 px-2 pl-10">
+            {text}
+          </span>
+        )}
+      </span>
+    </span>
+  );
+}
 
 function PhraseStage({ text }: { text: string }) {
   const reduced = usePrefersReducedMotion();
@@ -100,17 +155,17 @@ function PhraseStage({ text }: { text: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [leaving?.key]);
 
-  const type = 'text-sm font-semibold tracking-wide text-primary';
+  const type = 'text-sm font-semibold tracking-wide text-primary android:leading-5';
 
   return (
     <>
-      <h1 ref={inRef} className={cn('truncate px-2 text-center', type)}>
-        {shown}
+      <h1 ref={inRef} className={cn(!IS_ANDROID && 'truncate px-2 text-center', type)}>
+        {IS_ANDROID ? <PhraseLine text={shown} still={reduced} /> : shown}
       </h1>
       {leaving && (
         <div aria-hidden className="pointer-events-none absolute inset-0 flex flex-col justify-center">
-          <p key={leaving.key} ref={outRef} className={cn('truncate px-2 text-center', type)}>
-            {leaving.text}
+          <p key={leaving.key} ref={outRef} className={cn(!IS_ANDROID && 'truncate px-2 text-center', type)}>
+            {IS_ANDROID ? <PhraseLine text={leaving.text} still /> : leaving.text}
           </p>
         </div>
       )}
@@ -181,12 +236,17 @@ function HeaderPhrases({ name }: { name?: string }) {
   return (
     <div
       title={current?.text}
-      className="relative flex h-7 min-w-0 flex-1 flex-col justify-center"
-      onMouseEnter={() => {
+      className="relative flex h-7 min-w-0 flex-1 flex-col justify-center android:h-10"
+      // Solo el ratón pausa. Un toque emula `mouseenter` y no suelta hasta
+      // tocar en otra parte: con eventos de ratón, un toque sin querer
+      // dejaba la frase detenida para siempre.
+      onPointerEnter={(event) => {
+        if (event.pointerType !== 'mouse') return;
         remaining.current = Math.max(0, deadline.current - Date.now());
         setPaused(true);
       }}
-      onMouseLeave={() => {
+      onPointerLeave={(event) => {
+        if (event.pointerType !== 'mouse' || !paused) return;
         deadline.current = Date.now() + Math.max(remaining.current, AFTER_HOVER_MS);
         setPaused(false);
       }}
@@ -228,22 +288,36 @@ export default function Header({ userProfile }: HeaderProps) {
     : undefined;
 
   return (
-    <header className={cn('flex h-[60px] flex-shrink-0 items-center justify-between gap-3 border-b bg-background px-4', chromePattern && 'relative isolate')}>
+    <header className={cn('flex h-[60px] flex-shrink-0 items-center justify-between gap-3 border-b bg-background px-4 android:h-16 android:px-3', chromePattern && 'relative isolate')}>
       {/* Figuras de Animaciones detrás de la cabecera (1.8.0), si el usuario las puso aquí. */}
       {chromePattern && <ChromePattern chrome={chromePattern} size={180} />}
-      {/* Los dos extremos miden lo mismo: así la frase queda centrada de verdad. */}
-      <div className="flex w-36 shrink-0 items-center justify-start gap-2">
+      {/* Los dos extremos miden lo mismo: así la frase queda centrada de verdad. En Android, sin la barra
+          lateral fija (menos de 1024 px), el izquierdo lleva además el botón del menú: dos botones de dedo
+          a cada lado, justos. */}
+      <div className="flex w-36 shrink-0 items-center justify-start gap-2 android:w-24 android:lg:w-28">
+        {IS_ANDROID && (
+          <Button
+            size="icon"
+            variant="ghost"
+            className="h-11 w-11 lg:hidden"
+            title={tr('Abrir el menú')}
+            onClick={() => window.dispatchEvent(new Event(MOBILE_NAV_EVENT))}
+          >
+            <Menu className="h-6 w-6" />
+          </Button>
+        )}
+
         {/* Crear una tarea o una anotación sin salir de donde estés. */}
         <QuickCreateButton />
       </div>
 
       <HeaderPhrases name={greetName} />
 
-      <div className="flex w-36 shrink-0 items-center justify-end gap-2">
+      <div className="flex w-36 shrink-0 items-center justify-end gap-2 android:w-24 android:lg:w-28">
         {/* Grabación de voz (también con Ctrl+Shift+F). Sólida mientras su
             recuadro está abierto y también mientras graba con el recuadro
             cerrado: entonces además respira con el mismo brillo del dial de
-            Enfoque durante una sesión, así nunca se olvida que el micrófono
+            Estudio durante una sesión, así nunca se olvida que el micrófono
             sigue abierto. En pausa, sólida sin brillo. */}
         <Button
           size="icon"

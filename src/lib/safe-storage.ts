@@ -1,38 +1,53 @@
 import { tr } from '@/lib/i18n';
 
 // ============================================================
-// Escritura y lectura BLINDADAS de localStorage.
+// Guardar de verdad, y decirlo cuando no se pudo.
 //
-// El almacén local de Frame lo escriben tres manos distintas: la propia app,
-// la fusión de la sincronización en la nube y las versiones antiguas. Basta
-// con que una escritura se quede a medias —cuota llena, cierre brusco— para
-// que un JSON quede truncado y esa colección se pierda entera al leerla.
+// En el programa, `localStorage` es el almacén de Frame (src-tauri/almacen):
+// cada persona en su carpeta, sin tope, con diario, fotos comprobadas y copias
+// de siete días. `safeWrite` contesta `true` cuando está en el disco; si no se
+// pudo, lo escrito sigue en pantalla, se avisa y se reintenta solo.
 //
-// La defensa es una copia de la ÚLTIMA VERSIÓN BUENA junto a cada clave:
-//   1. Antes de sobrescribir, lo que había (si era válido) pasa a `<clave>__bak`.
-//   2. Se escribe y se RELEE para comprobar que quedó completo.
-//   3. Al leer, si la clave principal está rota pero el respaldo se puede
-//      interpretar, se restaura desde el respaldo.
-//
-// Cuesta el doble de espacio en texto plano, que para datos académicos es
-// despreciable frente a perder un trimestre de sesiones.
+// En un navegador suelto (las pruebas) no hay más que el localStorage del
+// motor, que puede llenarse o quedarse a medias: ahí la última versión buena de
+// cada clave se conserva al lado, en `<clave>__bak`. Las que ya existían de
+// antes se siguen leyendo.
 // ============================================================
+
+interface NativeStore {
+  /** Guarda ya. `true` solo si todo está en el disco. */
+  confirmar(): boolean;
+  /** '' o por qué lo último no se guardó: 'espacio' o 'disco'. */
+  fallo(): string;
+  /** Lo que estaba roto al abrir y de dónde se rehízo. */
+  avisos: { caja: string; de: string }[];
+  /** La carpeta de una persona, entera, con sus copias. */
+  olvidar(uid: string): boolean;
+}
+export const nativeStore = (): NativeStore | undefined =>
+  typeof window === 'undefined' ? undefined : (window as { __almacen?: NativeStore }).__almacen;
 
 const BACKUP_SUFFIX = '__bak';
 
-/** Aviso al usuario cuando el disco se llena; lo engancha la app al arrancar. */
-type QuotaListener = (key: string, where: 'storage' | 'disk') => void;
-let quotaListener: QuotaListener | null = null;
-export const onStorageQuotaError = (listener: QuotaListener | null): void => {
-  quotaListener = listener;
-};
-/** IndexedDB sin espacio (audios, imágenes, adjuntos): lo dice, como mucho, cada 10 min (Wire reintenta sin parar). */
+/** Lo que no se pudo guardar, para decirlo: sin sitio en el almacén del navegador, en el disco, o un disco que no deja escribir. */
+export type SaveFailure = 'storage' | 'disk' | 'blocked';
+type FailureListener = (why: SaveFailure) => void;
+let failureListener: FailureListener | null = null;
+/** Se dice una vez y no más hasta pasados diez minutos: Wire y el almacén reintentan sin parar. */
 let saidAt = -Infinity;
-export const announceNoSpace = (where: 'disk'): void => {
+const announce = (why: SaveFailure): void => {
   if (performance.now() - saidAt < 600_000) return;
   saidAt = performance.now();
-  quotaListener?.('', where);
+  failureListener?.(why);
 };
+const announceNative = () => announce(nativeStore()?.fallo() === 'espacio' ? 'disk' : 'blocked');
+export const onSaveFailure = (listener: FailureListener | null): void => {
+  failureListener = listener;
+  window.removeEventListener('frame:sin-guardar', announceNative);
+  if (listener) window.addEventListener('frame:sin-guardar', announceNative);
+};
+/** IndexedDB sin espacio (audios, imágenes, adjuntos). */
+export const announceNoSpace = (): void => announce('disk');
 
 export const isQuotaError = (error: unknown): boolean =>
   error instanceof DOMException &&
@@ -47,11 +62,7 @@ const parseOrNull = <T,>(raw: string | null): T | null => {
   }
 };
 
-/**
- * Guarda `value` en `key` conservando la versión anterior como respaldo.
- * Devuelve false si no se pudo dejar escrito (y en ese caso el respaldo
- * sigue en pie, que es justo lo que interesa).
- */
+/** Guarda `value` en `key`. `true` solo si quedó escrito; si no, ya se avisó a la persona. */
 export function safeWrite<T>(key: string, value: T): boolean {
   if (typeof window === 'undefined') return false;
 
@@ -60,6 +71,15 @@ export function safeWrite<T>(key: string, value: T): boolean {
     payload = JSON.stringify(value);
   } catch (error) {
     console.warn(`No se pudo serializar “${key}”:`, error);
+    return false;
+  }
+
+  const native = nativeStore();
+  if (native) {
+    window.localStorage.setItem(key, payload);
+    if (native.confirmar()) return true;
+    saidAt = -Infinity; // esto lo pidió la persona ahora mismo: se le dice siempre
+    announceNative();
     return false;
   }
 
@@ -100,7 +120,7 @@ export function safeWrite<T>(key: string, value: T): boolean {
     return true;
   } catch (error) {
     console.warn(`Error al guardar “${key}”:`, error);
-    if (isQuotaError(error)) quotaListener?.(key, 'storage');
+    if (isQuotaError(error)) failureListener?.('storage');
     return false;
   }
 }

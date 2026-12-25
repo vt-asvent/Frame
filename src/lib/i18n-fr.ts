@@ -3087,11 +3087,21 @@ const DICT: Record<string, string> = {
   "{name} no está en este dispositivo. Pulsa «Descargar» y Frame lo instala; Android te pedirá confirmarlo.": "{name} n’est pas sur cet appareil. Appuie sur « Télécharger » et Frame l’installe ; Android te demandera de confirmer.",
   "{name} necesita ponerse al día: pulsa «Descargar».": "{name} doit être mis à jour : appuie sur « Télécharger ».",
   "{name} no se pudo descargar. Pulsa «Descargar» para intentarlo otra vez.": "{name} n’a pas pu être téléchargé. Appuie sur « Télécharger » pour réessayer.",
-  "Se borran de tu biblioteca en este dispositivo y salen de tus playlists. Puedes deshacerlo con Ctrl+Z durante unos segundos.": "Elles sont supprimées de ta bibliothèque sur cet appareil et quittent tes playlists. Tu peux annuler avec Ctrl+Z pendant quelques secondes.",
   "Sin conexión: Frame no pudo saber qué versión de {name} instalar. Se intenta solo al volver la red.": "Hors ligne : Frame n’a pas pu savoir quelle version de {name} installer. Il réessaiera tout seul au retour du réseau.",
   "Activar": "Activer",
   "Android desactivó {name} porque no lo abrías. Pulsa «Activar», toca «Activar» en la pantalla que se abre y apaga la opción «… si no se usa» para que no vuelva a pasar; luego vuelve a Frame.": "Android a désactivé {name} car tu ne l’ouvrais pas. Appuie sur « Activer », touche « Activer » sur l’écran qui s’ouvre et désactive l’option « … si inutilisée » pour que cela ne se reproduise pas ; reviens ensuite à Frame.",
   "No se pudieron abrir los ajustes.": "Impossible d’ouvrir les réglages.",
+  "El disco no deja escribir. Frame lo sigue intentando: no la cierres todavía.": "Le disque refuse l’écriture. Frame continue d’essayer : ne la ferme pas encore.",
+  "Se recuperó una copia de tus datos": "Une copie de tes données a été restaurée",
+  "Un archivo de Frame estaba dañado y se abrió su última copia. Revisa si falta algo de lo más reciente.": "Un fichier de Frame était endommagé et sa dernière copie a été ouverte. Vérifie s’il manque quelque chose de récent.",
+  "Queda en tus tareas culminadas.": "Elle reste dans tes tâches terminées.",
+  "La encuentras en Tareas → Archivadas.": "Tu la trouveras dans Tâches → Archivées.",
+  "No se archivó.": "Non archivée.",
+  "Pasará a tus tareas culminadas. Puedes deshacerlo unos segundos.": "Elle passera dans tes tâches terminées. Tu peux annuler pendant quelques secondes.",
+  "«{name}» se eliminará con sus archivos adjuntos y no quedará en tu historial. Puedes deshacerlo unos segundos.": "« {name} » sera supprimé avec ses pièces jointes et ne restera pas dans ton historique. Tu peux annuler pendant quelques secondes.",
+  "Se eliminará «{name}» con sus tareas y recursos. Puedes deshacerlo unos segundos.": "« {name} » et ses tâches et ressources seront supprimés. Tu peux annuler pendant quelques secondes.",
+  "Se borran de tu biblioteca en este dispositivo y salen de tus playlists. Puedes deshacerlo durante unos segundos.": "Elles sont supprimées de ta bibliothèque sur cet appareil et quittent tes playlists. Tu peux annuler pendant quelques secondes.",
+  "Deshacer": "Annuler",
 };
 
 export default DICT;

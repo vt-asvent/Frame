@@ -23,6 +23,7 @@ export function capas(raices: string[]): Plugin {
       const [ruta, sufijo] = pedido.split(/(?=\?)/) as [string, string?];
       let rel: string | null = null;
       if (ruta.startsWith('@/')) rel = ruta.slice(2);
+      else if (ruta.startsWith('/src/')) rel = ruta.slice(5); // la entrada, desde index.html
       else if (ruta.startsWith('.') && desde) {
         const origen = desde.split('?')[0]!;
         const raiz = src.find((r) => path.resolve(origen).startsWith(r + path.sep));

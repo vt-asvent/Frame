@@ -1001,11 +1001,8 @@ async fn open_mini_timer(
         return Ok(());
     }
 
-    let w = main_window::tune(tauri::WebviewWindowBuilder::new(
-        &app,
-        "minitimer",
-        tauri::WebviewUrl::App("index.html".into()),
-    ))
+    let w = tauri::WebviewWindowBuilder::new(&app, "minitimer", tauri::WebviewUrl::App("index.html".into()));
+    let w = main_window::frame_window(w, &app, "minitimer")
     .title(window_title("minitimer"))
     .inner_size(w_px, h_px)
     .resizable(false)
@@ -1126,11 +1123,8 @@ fn show_schedule_peek(app: &tauri::AppHandle) -> Result<(), String> {
         return Ok(());
     }
 
-    let window = main_window::tune(tauri::WebviewWindowBuilder::new(
-        app,
-        "schedulepeek",
-        tauri::WebviewUrl::App("index.html".into()),
-    ))
+    let window = tauri::WebviewWindowBuilder::new(app, "schedulepeek", tauri::WebviewUrl::App("index.html".into()));
+    let window = main_window::frame_window(window, app, "schedulepeek")
     .title(window_title("schedulepeek"))
     .inner_size(peek_width, peek_height)
     .position(x, y)
@@ -2084,6 +2078,7 @@ pub fn run() {
             // La identidad va antes que cualquier ventana. La principal se crea
             // aquí, y no desde tauri.conf.json, por los ajustes de su motor web.
             media_controls::declare_identity(&app.config().identifier);
+            almacen::app::abrir(app.path().app_local_data_dir()?.join("datos"));
             let window = main_window::create(app)?;
 
             // Réplica de la regla de Electron: tamaño mínimo = 50% del área
@@ -2148,8 +2143,13 @@ pub fn run() {
                 }
             }
         })
-        .run(context)
-        .expect("error while running Frame");
+        .build(context)
+        .expect("error while running Frame")
+        .run(|_, event| {
+            if let tauri::RunEvent::Exit = event {
+                almacen::app::al_plato();
+            }
+        });
 }
 
 /// Icono pequeño de la barra de título (1.7.6): el mismo logo con margen, para

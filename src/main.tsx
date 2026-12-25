@@ -5,6 +5,9 @@ import { isTauri } from '@tauri-apps/api/core';
 import { RootErrorBoundary } from '@/components/layout/InterfaceErrorBoundary';
 import { initTheme } from '@/lib/theme';
 import { prepareLang, useLang } from '@/lib/i18n';
+import { mark } from '@/lib/boot-trace';
+import { IS_ANDROID } from '@/lib/platform';
+import { startPlatform } from '@/lib/start';
 import TextFieldMenu, { openTextFieldMenu, textFieldAt } from '@/components/layout/TextFieldMenu';
 import '@/app/globals.css';
 
@@ -12,20 +15,25 @@ import '@/app/globals.css';
 // horario no necesitan la app entera (ni la nube, ni las interfaces), y la
 // principal arranca leyendo lo justo para pintar Inicio.
 const App = lazy(() => import('./App'));
-const MiniTimerWindow = lazy(() => import('@/components/temporizador/MiniTimerWindow'));
-const SchedulePeekWindow = lazy(() => import('@/components/schedule/SchedulePeekWindow'));
+const None = () => null;
+const MiniTimerWindow = IS_ANDROID ? None : lazy(() => import('@/components/temporizador/MiniTimerWindow'));
+const SchedulePeekWindow = IS_ANDROID ? None : lazy(() => import('@/components/schedule/SchedulePeekWindow'));
 
 type ErrorInput = Parameters<typeof import('@/lib/error-report').reportError>[0];
 const reportError = (input: ErrorInput) =>
   void import('@/lib/error-report').then(({ reportError: report }) => report(input)).catch(() => undefined);
 
+// Lo que cada sistema necesita antes que nada (start.ts).
+startPlatform();
 // Tema (claro/oscuro/dispositivo) aplicado antes de montar la interfaz.
 initTheme();
+mark('tema');
 
 // El menú del clic derecho lo pone el motor web, y ofrece "Atrás",
 // "Actualizar", "Imprimir", "Guardar como…": opciones de navegador que en una
-// app de escritorio no significan nada y pueden dejar la ventana en un estado
-// que el usuario no pidió. Se desactiva.
+// app no significan nada y pueden dejar la ventana en un estado que el usuario
+// no pidió. En Android es el de la pulsación larga («copiar», «buscar en la
+// web»…), que sobre una tarjeta solo tapa la interfaz. Se desactiva.
 //
 // Con UNA excepción: los campos de texto. Ahí el menú es el de cortar, copiar
 // y pegar —útil y sin nada de navegación—, y quitarlo solo estorbaría. Si el
@@ -36,7 +44,8 @@ document.addEventListener('contextmenu', (event) => {
   event.preventDefault();
 });
 
-// Archivos arrastrados desde el explorador (1.6.5). La ventana principal deja
+// Archivos arrastrados desde el explorador (1.6.5) o desde otra app, en pantalla
+// dividida (Android). La ventana principal deja
 // que el motor web reciba los soltados (`dragDropEnabled: false`) para que la
 // zona de «Adjuntar archivo» los enlace; fuera de esa zona, soltar un archivo
 // no debe hacer nada (el motor lo abriría y la app se iría de su página).
@@ -90,6 +99,8 @@ if (!isMiniTimerWindow && !isSchedulePeekWindow) {
     });
   });
 }
+
+mark('react-montado');
 
 /** Raíz suscrita al idioma: al cambiarlo, toda la interfaz se repinta en el
  *  acto (el árbol se crea aquí dentro, así que nada se queda sin repintar). */

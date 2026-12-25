@@ -1,26 +1,17 @@
-import React, { lazy, Suspense, useEffect, useState, ReactNode, useCallback, useSyncExternalStore } from 'react';
-import Header from '@/components/layout/header';
-import Sidebar from '@/components/layout/sidebar';
-import { CourseProvider, useCourse } from '@/context/CourseContext';
+import React, { useEffect, useState, ReactNode, useCallback } from 'react';
+import AppShell from '@/components/layout/AppShell';
+import { CourseProvider } from '@/context/CourseContext';
 import OverdueTasksAlert from '@/components/tasks/OverdueTasksAlert';
 import AuthForm from '@/components/auth/AuthForm';
 import type { UserProfile, InterruptedSession } from '@/types';
 import CompleteProfileForm from '@/components/auth/CompleteProfileForm';
 import PageLoader from '@/components/layout/PageLoader';
 import { Toaster } from '@/components/ui/toaster';
-import MusicPlayer from '@/components/music/MusicPlayer';
-import { SidebarContent } from '@/components/layout/SidebarContent';
-import { Button } from '@/components/ui/button';
-import { ChevronRight, ChevronUp } from 'lucide-react';
-import { cn } from '@/lib/utils';
 import InterruptedSessionManager from '@/components/auth/InterruptedSessionManager';
 import { clearRecoverableSession, readRecoverableSession } from '@/lib/session-recovery';
 import { flushEvents, hookTelemetryFlushOnOnline, pruneTelemetryStamps, trackDaily, trackEvent } from '@/lib/telemetry';
 import { usePathname } from '@/lib/navigation';
 import { APP_VERSION } from '@/lib/version';
-// Solo en el navegador (desarrollo): fuera del paquete de arranque de la app.
-const MiniTimerCard = lazy(() => import('@/components/temporizador/MiniTimerCard'));
-import AppCloseGuard from '@/components/layout/AppCloseGuard';
 import { findGuestToAdopt, rememberAdoptionAnswer } from '@/lib/guest-migration';
 import {
   clearGuestLinkPending,
@@ -33,14 +24,6 @@ import {
 } from '@/lib/guest-link';
 import GuestLinkOverlay from '@/components/auth/GuestLinkOverlay';
 import { validateUsername } from '@/components/auth/AuthShell';
-
-import StudyVideoHost from '@/components/temporizador/StudyVideoHost';
-import InterfaceErrorBoundary from '@/components/layout/InterfaceErrorBoundary';
-import UpdateDialog from '@/components/layout/UpdateDialog';
-import WireRuntime from '@/components/extensions/wire/WireRuntime';
-import IaRuntime from '@/components/extensions/ia/IaRuntime';
-import MusicDownloadsRuntime from '@/components/music/MusicDownloadsRuntime';
-import AppBackdrop from '@/components/extensions/animaciones/Backdrops';
 import { isSupabaseConfigured } from '@/lib/supabase/client';
 import {
   SESSION_OPENED_EVENT,
@@ -61,22 +44,15 @@ import { startSyncCheck } from '@/lib/sync-check';
 import { startRecordingsSweep } from '@/lib/recordings-sync';
 import { startDevices } from '@/lib/devices';
 import { resetSyncStatus } from '@/lib/sync-status';
-import SyncIssuesDialog from '@/components/sync/SyncIssuesDialog';
 import { startImageSync } from '@/lib/image-sync';
 import { clearSessionLost, markSessionLost } from '@/lib/connection-status';
-import ConnectionNotice from '@/components/layout/ConnectionNotice';
-import ReconnectDialog from '@/components/auth/ReconnectDialog';
 import { startSessionGuard } from '@/lib/supabase/session-guard';
 import { consumeIntentionalSignOut } from '@/lib/supabase/auth';
-import { startUpdaterLoop, setUpdateBusyGuard } from '@/lib/updater';
-import { isRecorderBusy, subscribeRecorderBusy } from '@/lib/recordings';
-import { onStorageQuotaError } from '@/lib/safe-storage';
+import { startUpdaterLoop } from '@/lib/updater';
+import { mark } from '@/lib/boot-trace';
+import { IS_ANDROID } from '@/lib/platform';
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import { IMAGE_UPDATED_EVENT, getImage } from '@/lib/music-db';
-import { currentTimetableImageKey } from '@/lib/timetable';
-import { activeProfileId, prepareProfile } from '@/lib/profile-scope';
-import { useToast } from '@/hooks/use-toast';
-import { useKeepAwake } from '@/hooks/use-keep-awake';
+import { prepareProfile } from '@/lib/profile-scope';
 import type { Session } from '@supabase/supabase-js';
 
 
@@ -84,185 +60,6 @@ import type { Session } from '@supabase/supabase-js';
 import { tr, useLang } from '@/lib/i18n';
 import { GUEST_NAME, usernameLabel } from '@/lib/enum-labels';
 import { disconnectGoogle } from '@/lib/google/auth';
-
-function AppLayout({ children, userProfile }: { children: ReactNode; userProfile: UserProfile | null }) {
-    const { currentSong, isPlaying, isTimerActive, isPlayerVisible, setPlayerVisible, isSidebarCollapsed } = useCourse();
-    const { toast } = useToast();
-    const [isMobileNavOpen, setMobileNavOpen] = useState(false);
-
-    const recording = useSyncExternalStore(subscribeRecorderBusy, isRecorderBusy);
-    useKeepAwake(isTimerActive || recording);
-
-    // Quedarse sin espacio es la vía más silenciosa de perder datos: el
-    // guardado falla, la app sigue como si nada y el trabajo del día se
-    // esfuma al recargar. Aquí se avisa en cuanto ocurre.
-    useEffect(() => {
-        onStorageQuotaError((_key, where) => {
-            toast({
-                variant: 'destructive',
-                title: tr('No hay espacio para guardar'),
-                description:
-                    where === 'disk'
-                        ? tr('Lo último no se guardó. Libera espacio en el equipo o borra grabaciones y música que ya no uses.')
-                        : tr('Lo último no se guardó: el almacén de tareas y sesiones está lleno. Vacía la cola de «Añadir música» o desactiva la Biblioteca.'),
-            });
-        });
-        return () => onStorageQuotaError(null);
-    }, [toast]);
-
-    // Nada de reiniciar para actualizar mientras el usuario está estudiando,
-    // escuchando música o con una grabación a medias: el actualizador lo
-    // consulta antes de instalar (y el recuadro de actualización no deja
-    // confirmar mientras dure). La grabadora se lee en el momento: su estado
-    // vive fuera de React.
-    useEffect(() => {
-        setUpdateBusyGuard(() => isTimerActive || isPlaying || isRecorderBusy());
-        return () => setUpdateBusyGuard(null);
-    }, [isTimerActive, isPlaying]);
-
-
-    // Vistazo al horario desde el borde izquierdo de la pantalla. El vigilante
-    // del cursor vive en Rust y nace apagado: encenderlo sin imagen guardada
-    // abriría una ventana vacía cada vez que el ratón roza el borde.
-    useEffect(() => {
-        if (!isTauri()) return;
-        let alive = true;
-        const sync = async () => {
-            const uid = activeProfileId();
-            const image = uid ? await getImage(currentTimetableImageKey(uid)).catch(() => null) : null;
-            if (!alive) return;
-            void invoke('schedule_peek_enable', { enabled: Boolean(image) }).catch(() => undefined);
-        };
-        void sync();
-        // Otro horario elegido o borrado, uno llegado de otro dispositivo o su foto.
-        const events = ['scheduleImageUpdated', CLOUD_APPLIED_EVENT, IMAGE_UPDATED_EVENT];
-        for (const name of events) window.addEventListener(name, sync);
-        return () => {
-            alive = false;
-            for (const name of events) window.removeEventListener(name, sync);
-            void invoke('schedule_peek_enable', { enabled: false }).catch(() => undefined);
-        };
-        // Otro perfil, otro horario (1.6.7): se vuelve a mirar al cambiar de cuenta.
-    }, [userProfile?.id]);
-
-
-    return (
-        // El color de fondo lo pone <body>. Sin constelación desde la 1.6.8
-        // (Diego): el fondo de la app es liso.
-        <div className="relative flex h-screen text-foreground">
-            {/* Extensión Animaciones (1.7.3): fondo y animación detrás de todo. */}
-            <AppBackdrop />
-            <Sidebar userProfile={userProfile} />
-
-            {/* Mobile sidebar and trigger - CORRECCIÓN MAGISTRAL DE CAPAS */}
-            <div className="md:hidden">
-                {/* Hover trigger area (Z-30) */}
-                <div className="group fixed left-0 top-1/2 -translate-y-1/2 z-30 h-48 w-12">
-                    <Button
-                        variant="secondary"
-                        className={cn(
-                            "absolute left-0 top-1/2 -translate-y-1/2 z-10 h-24 w-8 rounded-l-none p-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100",
-                            isMobileNavOpen && "!opacity-0 pointer-events-none"
-                        )}
-                        onClick={() => setMobileNavOpen(true)}
-                    >
-                        <ChevronRight className="h-5 w-5" />
-                    </Button>
-                </div>
-                
-                {/* Overlay (AHORA Z-40: QUEDA DEBAJO DEL SIDEBAR) */}
-                {isMobileNavOpen && (
-                    <div 
-                        className="fixed inset-0 bg-black/60 z-40 animate-in fade-in-0" 
-                        onClick={() => setMobileNavOpen(false)}
-                    />
-                )}
-
-                {/* Mobile Sidebar content (AHORA Z-50: QUEDA ENCIMA DE TODO) */}
-                <div className={cn(
-                    "fixed top-0 left-0 h-full w-[250px] z-50 transition-transform duration-300 ease-in-out shadow-2xl",
-                    isMobileNavOpen ? "translate-x-0" : "-translate-x-full"
-                )}>
-                    <SidebarContent userProfile={userProfile} onLinkClick={() => setMobileNavOpen(false)} showCloseButton={true} hostDialogs={false} />
-                </div>
-            </div>
-
-            {/* `min-w-0`: sin él este item flexible conserva su `min-width:
-                auto` y cualquier contenido ancho (una tabla, un calendario)
-                estira toda la app en lugar de desplazarse dentro de su caja. */}
-            <div className="flex min-w-0 flex-1 flex-col">
-                <Header userProfile={userProfile} />
-                {/* Invitado: la «G» del pie del menú vincula su cuenta (GuestLinkBadge).
-                    Cuenta: «Sin conexión» sube a la campana (ConnectionNotice). */}
-                {userProfile && !userProfile.isGuest && <ConnectionNotice uid={userProfile.id} />}
-                <div className="flex-1 flex flex-col min-h-0">
-                    {/* `relative` envuelve SOLO el área con scroll, siempre
-                        por encima del reproductor de música. `data-frame-content`:
-                        aquí va la imagen de fondo de Animaciones (1.8.0). */}
-                    <div data-frame-content className="relative flex min-h-0 flex-1 flex-col">
-                    <div className="flex-1 overflow-y-auto">
-                        {/* h-full: las interfaces incrustadas (Calendario,
-                            Gmail, YouTube, Drive) se centran verticalmente en
-                            el espacio real, con o sin barra de reproducción. */}
-                        {/* La frontera va DENTRO de <main>: si una interfaz
-                            revienta, el sidebar y la cabecera siguen en pie y
-                            el usuario tiene por dónde salir. */}
-                        <main className="h-full">
-                            <InterfaceErrorBoundary>
-                                {children}
-                            </InterfaceErrorBoundary>
-                        </main>
-                    </div>
-                    </div>
-                    {currentSong && <MusicPlayer />}
-                </div>
-            </div>
-            
-            {/* Show Music Player Button */}
-            {currentSong && !isPlayerVisible && (
-                <div className={cn(
-                    "group fixed bottom-0 z-30 h-12",
-                    "left-0 right-0",
-                    isSidebarCollapsed ? "md:left-[68px]" : "md:left-[250px]"
-                )}>
-                    <Button
-                        variant="secondary"
-                        className="absolute bottom-0 left-1/2 -translate-x-1/2 z-10 h-8 w-24 rounded-b-none p-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
-                        onClick={() => setPlayerVisible(true)}
-                    >
-                        <ChevronUp className="h-5 w-5" />
-                    </Button>
-                </div>
-            )}
-
-
-            {/* Mini temporizador flotante: visible en cualquier interfaz */}
-            {/* En la app de escritorio la vista flotante es una VENTANA NATIVA
-                (MiniTimerWindow); esta tarjeta solo se usa en el navegador
-                (desarrollo). Antes se montaba igual y se repintaba cada
-                segundo de la sesión para devolver nada. */}
-            {!isTauri() && (
-              <Suspense fallback={null}>
-                <MiniTimerCard />
-              </Suspense>
-            )}
-
-            {/* Verificador de sincronización: se abre desde la campana (1.6.8). */}
-            {userProfile && !userProfile.isGuest && <SyncIssuesDialog />}
-
-            {/* Despedida: sólo interrumpe el cierre si hay sesión en curso */}
-            <AppCloseGuard />
-            {/* Reproductor de vídeos de estudio: vive aquí para no desmontarse
-                al cambiar de interfaz (Enfoque solo le reserva el hueco). */}
-            <StudyVideoHost />
-            <WireRuntime />
-            <IaRuntime />
-            {/* Cola de descargas de Música (1.8.1): sigue al cambiar de interfaz. */}
-            <MusicDownloadsRuntime />
-
-        </div>
-    );
-}
 
 function MainApp({ children, userProfile }: { children: ReactNode; userProfile: UserProfile | null }) {
   const lang = useLang();
@@ -353,22 +150,20 @@ function MainApp({ children, userProfile }: { children: ReactNode; userProfile: 
     return <PageLoader />;
   }
 
+  mark('datos-cargados');
+
   return (
     <CourseProvider userProfile={userProfile}>
-      <AppLayout userProfile={userProfile}>
+      <AppShell userProfile={userProfile}>
         {/* Al cambiar de idioma, la página abierta se monta de nuevo: así nada
             de lo que calculó (y guardó en memoria) se queda en el idioma
             anterior. El resto (barra lateral, reproductor, datos) solo se
             repinta: la música y el temporizador siguen como estaban. */}
         <React.Fragment key={lang}>{children}</React.Fragment>
-      </AppLayout>
+      </AppShell>
       <Toaster />
       {/* Alerta diaria de tareas vencidas (reprogramar/culminar/eliminar) */}
       <OverdueTasksAlert />
-      {/* Recuadro de actualización: lo abren el testigo junto al perfil y la campana. */}
-      <UpdateDialog />
-      {/* La nube cerró la sesión de este equipo: se reconecta sin salir (la campana, Dispositivos). */}
-      {userProfile && !userProfile.isGuest && <ReconnectDialog userProfile={userProfile} />}
       {interruptedSession && (
         <InterruptedSessionManager
           session={interruptedSession}
@@ -393,11 +188,11 @@ function AppController({ children }: { children: React.ReactNode }) {
   // cambiar de cuenta se cierran las del anterior, y la sesión de Google que
   // hasta la 1.6.6 compartían todos los perfiles se borra una sola vez.
   useEffect(() => {
-    if (!isTauri()) return;
+    if (IS_ANDROID || !isTauri()) return;
     void invoke('google_embed_close_all').catch(() => undefined);
   }, [userProfile?.id]);
   useEffect(() => {
-    if (!isTauri() || localStorage.getItem('googleSessionIsolated') === '1') return;
+    if (IS_ANDROID || !isTauri() || localStorage.getItem('googleSessionIsolated') === '1') return;
     void invoke<number>('clear_shared_google_session')
       .then(() => localStorage.setItem('googleSessionIsolated', '1'))
       .catch(() => undefined);
@@ -781,6 +576,7 @@ function AppController({ children }: { children: React.ReactNode }) {
   }
   
   if (authStatus === 'authenticated' && userProfile) {
+    mark('perfil-leido');
     return (
       <>
         <MainApp key={userProfile.id} userProfile={userProfile}>{children}</MainApp>
