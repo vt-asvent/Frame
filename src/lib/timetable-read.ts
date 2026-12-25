@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getImage } from '@/lib/music-db';
-import { NubeAuthError, nubeCall, sessionProblemText } from '@/lib/nube';
+import { NubeAuthError, nubeCall, sessionProblemText, nubeVuelve } from '@/lib/nube';
 import { getSupabase } from '@/lib/supabase/client';
 import { localImageKey, readTimetables, tidyClasses, updateTimetable } from '@/lib/timetable';
 import { linkAfterReading } from '@/lib/timetable-links';

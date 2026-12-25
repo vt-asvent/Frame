@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { authorizeDrive, refreshGoogleAccess, revokeGoogleToken } from '@/lib/google/auth';
-import { extRead, extWrite, onExtensionTeardown } from '@/lib/extensions/store';
+import { extKey, extRead, extWrite, onExtensionTeardown } from '@/lib/extensions/store';
 import { libraryKeys } from '@/lib/song-keys';
 import { getImage, getImageRecord, getRecordingAudio, listRecordingAudioIds, saveImage, saveRecordingAudio } from '@/lib/music-db';
 import { entityOfImage, isEntityImageKey, readImageRefs, reconcileImageRefs, type ImageRef } from '@/lib/image-refs';
@@ -215,14 +215,15 @@ export const wireConnection = (): WireConnection | null => {
 /** Aquí hay un Drive conectado, pero no es de quien tiene Frame abierta. */
 export const wireOfAnother = (): boolean => !!savedConnection() && !wireConnection();
 
-/** Hasta la 2.0.2 la conexión no decía de quién era. Se atribuye solo si no hay duda: hay un único perfil, o uno
- *  solo de ellos relevó con ella. Si no, de nadie: quien la quiera la conecta otra vez. Nunca «a quien esté abierto». */
+/** Hasta la 2.0.2 la conexión no decía de quién era. Se atribuye solo con pruebas: por ella relevó una sola persona, y es
+ *  una de las que siguen aquí. Si no (nadie, varias, o alguien que ya no está), de nadie: quien la quiera la conecta otra
+ *  vez. Nunca «a quien esté abierto». */
 async function ownerOfOldConnection(): Promise<string | null> {
-  const profiles = [...profilesOnDevice()];
-  if (profiles.length === 1) return profiles[0];
-  const used: string[] = [];
-  for (const uid of profiles) if (extRead<unknown>(WIRE, stateName(await userTagOf(uid)), null)) used.push(uid);
-  return used.length === 1 ? used[0] : null;
+  const prefix = extKey(WIRE, stateName(''));
+  const used = Object.keys(localStorage).filter((key) => key.startsWith(prefix));
+  if (used.length !== 1) return null;
+  for (const uid of profilesOnDevice()) if (prefix + (await userTagOf(uid)) === used[0]) return uid;
+  return null;
 }
 
 /** Frame se abrió con esta persona: de quién es el Drive de aquí, y nada en memoria de la anterior. */

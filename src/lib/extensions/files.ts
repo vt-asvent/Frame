@@ -33,4 +33,4 @@ export const readExtFile = <T>(id: string, name: string): Promise<T | null> =>
 
 /** Guarda algo con ese nombre; `null` lo borra. Falla si no se pudo. */
 export const writeExtFile = (id: string, name: string, value: unknown): Promise<unknown> =>
-  withFiles<unknown>(id, 'readwrite', (store) => (value === null ? store.delete(name) : store.put(value, name)));
+  withFiles(id, 'readwrite', (store): IDBRequest => (value === null ? store.delete(name) : store.put(value, name)));

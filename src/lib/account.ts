@@ -1,17 +1,11 @@
-import { closeMusicDB, getAllSongMetadata, MUSIC_DB_NAME } from '@/lib/music-db';
+import { closeMusicDB, getAllSongMetadata } from '@/lib/music-db';
 import { disconnectGoogle } from '@/lib/google/auth';
-import { FILE_HANDLES_DB_NAME } from '@/lib/file-handles';
-import { RECORDING_DRAFT_DB_NAME, wipeDrafts } from '@/lib/recording-draft';
+import { wipeDrafts } from '@/lib/recording-draft';
 import { guestsOf, profilesOnDevice, wipeProfileMedia } from '@/lib/profile-scope';
 import { forgetWireOf } from '@/lib/extensions/wire/relay';
 import { runPurge } from '@/lib/pending-purge';
-import { closeListeningDb, deleteListening, LISTENING_DB_NAME } from '@/lib/listening';
+import { closeListeningDb, deleteListening } from '@/lib/listening';
 import { forgetAllExtensions } from '@/lib/extensions/store';
-
-/** Base del antiguo módulo Conocimiento (Aether KN): sin pantalla desde la
- *  Fase 16 y sin código desde la 1.6.7. Sus datos siguen en el equipo de quien
- *  la usó; borrar la cuenta también la elimina. */
-const KNOWLEDGE_DB_NAME = 'AetherDatabase_KN_V2';
 
 /** Rescate para `onblocked`: una conexión viva en otra ventana dejaría la
  *  promesa sin resolver y el diálogo colgado con el indicador de carga. */
@@ -45,6 +39,13 @@ function deleteIndexedDb(name: string): Promise<void> {
       done();
     }
   });
+}
+
+/** Todas las bases que Frame tenga en el equipo, también las que se estrenen mañana: una lista escrita a mano siempre
+ *  olvida alguna (pasó con los adjuntos y con el índice de la Biblioteca). */
+async function wipeStores(): Promise<void> {
+  const all = await indexedDB.databases().catch(() => []);
+  await Promise.all(all.map(({ name }) => name && deleteIndexedDb(name)));
 }
 
 /**
@@ -124,16 +125,7 @@ export async function wipeLocalAccountData(uid?: string): Promise<void> {
   closeMusicDB();
   closeListeningDb();
 
-  await Promise.all([
-    deleteIndexedDb(MUSIC_DB_NAME),
-    // Las estadísticas de escucha (1.8.0).
-    deleteIndexedDb(LISTENING_DB_NAME),
-    deleteIndexedDb(KNOWLEDGE_DB_NAME),
-    // Copias y manejadores de los archivos adjuntos a tareas. Se quedaba atrás:
-    // "eliminar todo mi rastro" dejaba en el equipo los documentos adjuntados.
-    deleteIndexedDb(FILE_HANDLES_DB_NAME),
-    deleteIndexedDb(RECORDING_DRAFT_DB_NAME),
-  ]);
+  await wipeStores();
 
   try {
     window.localStorage.clear();

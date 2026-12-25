@@ -49,7 +49,9 @@ describe('descubrimiento y OAuth', () => {
     }
     // Lo que no dice cuánto pesa tampoco se lee entero.
     const enorme = new ReadableStream({ start: (c) => { for (let i = 0; i < 64; i++) c.enqueue(new TextEncoder().encode('x'.repeat(65_536))); c.close(); } });
-    expect((await a.pedir('/register', { method: 'POST', body: enorme })).estado).toBe(400);
+    // (Al dejar de leer, el servidor puede contestar o cortar: las dos cosas valen, y sigue atendiendo a los demás.)
+    expect(await a.pedir('/register', { method: 'POST', body: enorme }).then((r) => r.estado, () => 'cortado')).toBeOneOf([400, 'cortado']);
+    expect((await a.pedir('/')).estado).toBe(200);
     // Registrarse no escribe en la base: nadie puede llenarla ni gastar su cupo, y el registro no caduca al día siguiente.
     for (let i = 0; i < 30; i++) await registrar();
     expect(await a.sql('SELECT count(*) AS n FROM clients')).toEqual([{ n: 0 }]);
