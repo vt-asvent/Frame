@@ -1372,7 +1372,7 @@ async function importItem(client: EngineClient, item: DownloadItem) {
   try {
     let bytes: ArrayBuffer;
     try {
-      bytes = await client.file(item.job);
+      bytes = await client.file(item.job, item.finalBytes);
     } catch (error) {
       if (isNetworkError(error) || error instanceof EngineTimeout) {
         // El programa no está o se quedó a medias: se vuelve a pedir el archivo cuando conteste.
@@ -1436,6 +1436,8 @@ async function importItem(client: EngineClient, item: DownloadItem) {
       uncounted += 1;
       if (uncounted >= 20 || finishedAt - uncountedSince >= 600_000) flushDownloadCount();
       patch(item.id, { state: 'done', songId, finishedAt, error: undefined, attempts: undefined, slow: undefined, retryAt: undefined });
+      // En el móvil la canción ya vive en la carpeta propia de Frame: que el programa suelte la suya.
+      void client.forget(item.job).catch(() => undefined);
     } finally {
       releaseMemorySource(source);
     }

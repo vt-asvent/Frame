@@ -122,6 +122,13 @@ export function setExtensionEnabled(id: string, enabled: boolean): void {
   write(read().map((e) => (e.id === id ? { ...e, enabled } : e)));
 }
 
+/** Enciende una extensión oficial, instalándola si hacía falta, o la apaga. */
+export function setExtensionOn(id: OfficialId, on: boolean): void {
+  const manifest = read().some((e) => e.id === id) ? null : officialById(id)?.manifest();
+  if (on && manifest) installExtension(manifest, true);
+  else setExtensionEnabled(id, on);
+}
+
 // ------------------------------------------------------------
 // Datos de cada extensión (con su prefijo)
 // ------------------------------------------------------------

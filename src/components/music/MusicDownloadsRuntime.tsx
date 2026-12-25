@@ -4,6 +4,7 @@ import { useContributions } from '@/lib/extensions/store';
 import { EngineClient } from '@/lib/extensions/yt-mp3';
 import { attachDownloads } from '@/lib/extensions/yt-mp3-downloads';
 import { ensureEngine } from '@/lib/extensions/engine-app';
+import { IS_ANDROID } from '@/lib/platform';
 import { toast } from '@/hooks/use-toast';
 import { tr } from '@/lib/i18n';
 
@@ -33,13 +34,15 @@ export default function MusicDownloadsRuntime() {
   const uid = userProfile?.id ?? null;
 
   // El programa de cada fuente, abierto y al día desde que Frame arranca (o se
-  // activa la extensión), sin esperar a que alguien abra «+ Añadir».
+  // activa la extensión), sin esperar a que alguien abra «+ Añadir». En Android
+  // no: es otra app, con su servicio y su batería; la despierta la cola cuando
+  // tiene algo que bajar, y la página «Añadir música» al abrirse.
   const engineSources = sources
     .filter((source) => source.value.engine)
     .map((source) => source.id)
     .join(',');
   useEffect(() => {
-    if (!uid || !engineSources) return;
+    if (IS_ANDROID || !uid || !engineSources) return;
     const timer = window.setTimeout(() => {
       for (const source of live.current.sources) {
         if (source.value.engine) void ensureEngine(source.id, clientOf(source.value.page));

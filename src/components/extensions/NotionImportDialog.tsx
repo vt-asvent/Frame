@@ -1,3 +1,4 @@
+import { IS_ANDROID } from '@/lib/platform';
 import { useMemo, useRef, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { ArrowLeft, CalendarDays, CheckSquare, FileUp, Loader2 } from 'lucide-react';
@@ -38,6 +39,17 @@ import { dateLocale, tr } from '@/lib/i18n';
 // Ver lib/extensions/notion-import.ts para cómo se leen los archivos.
 // ============================================================
 
+const NOTION_FILE_TYPES = [
+  '.zip',
+  '.csv',
+  'application/zip',
+  'application/x-zip-compressed',
+  'text/csv',
+  'text/comma-separated-values',
+  // Descargas sin tipo reconocido (algunos navegadores guardan así el .zip).
+  'application/octet-stream',
+].join(',');
+
 type ImportAs = 'tasks' | 'events';
 
 const MAPPING_LABEL: Record<keyof NotionMapping, string> = {
@@ -66,6 +78,14 @@ const plain = (s: string) =>
     .trim();
 
 const NOTION = 'frame.notion';
+
+function readJson<T>(key: string): T | null {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? 'null') as T | null;
+  } catch {
+    return null;
+  }
+}
 /** Huellas guardadas, como mucho (las más antiguas salen primero). */
 const MAX_REMEMBERED = 20000;
 
@@ -119,7 +139,12 @@ export default function NotionImportDialog({
   }, [importAs, tasks, archivedTasks, localEvents]);
 
   /** Lo que se importó antes con la extensión (aunque luego se borrara). */
-  const remembered = useMemo(() => new Set(extRead<string[]>(NOTION, rememberedKey, [])), [rememberedKey, open]);
+  // En Android, hasta la 2.0.3 estas huellas vivían en otra clave: siguen valiendo.
+  const oldKey = `notionImported_${userProfile?.id ?? 'local'}`;
+  const remembered = useMemo(
+    () => new Set([...extRead<string[]>(NOTION, rememberedKey, []), ...(readJson<string[]>(oldKey) ?? [])]),
+    [rememberedKey, oldKey, open]
+  );
 
   /** Por qué no conviene importar una fila: ya está, se repite en el archivo o ya se trajo antes. */
   const duplicates = useMemo(() => {
@@ -288,7 +313,7 @@ export default function NotionImportDialog({
             onClick={reset}
             title={tr('Elegir otro archivo')}
             aria-label={tr('Atrás: elegir otro archivo')}
-            className="absolute left-4 top-4 z-10 h-7 w-7 text-muted-foreground hover:bg-primary/10 hover:text-primary"
+            className="absolute left-4 top-4 z-10 h-7 w-7 text-muted-foreground hover:bg-primary/10 hover:text-primary android:left-3 android:top-3 android:h-9 android:w-9"
           >
             <ArrowLeft className="h-4 w-4" />
           </Button>
@@ -320,13 +345,13 @@ export default function NotionImportDialog({
                 </li>
               ))}
             </ol>
-            <input ref={fileRef} type="file" accept=".zip,.csv" multiple className="hidden" onChange={(e) => void onFiles(e.target.files)} />
-            <Button className="w-full gap-2" onClick={() => fileRef.current?.click()} disabled={busy}>
+            <input ref={fileRef} type="file" accept={NOTION_FILE_TYPES} multiple className="hidden" onChange={(e) => void onFiles(e.target.files)} />
+            <Button className="w-full gap-2 android:h-11" onClick={() => fileRef.current?.click()} disabled={busy}>
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}
               {tr('Elegir el archivo de Notion')}
             </Button>
             {error && <p className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
-            <p className="text-center text-[11px] text-muted-foreground">{tr('Todo ocurre en tu equipo: Frame no se conecta a tu cuenta de Notion.')}</p>
+            <p className="text-center text-[11px] text-muted-foreground">{tr(IS_ANDROID ? 'Todo ocurre en el dispositivo: Frame no se conecta a tu cuenta de Notion.' : 'Todo ocurre en tu equipo: Frame no se conecta a tu cuenta de Notion.')}</p>
           </div>
         ) : (
           <>
@@ -354,7 +379,7 @@ export default function NotionImportDialog({
                     type="button"
                     onClick={() => setImportAs(value)}
                     className={cn(
-                      'flex items-center gap-1.5 px-3 py-1 transition-colors',
+                      'flex items-center gap-1.5 px-3 py-1 transition-colors android:py-2',
                       importAs === value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
                     )}
                   >

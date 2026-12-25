@@ -7,8 +7,7 @@ import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
 import { rememberLoreAccess } from '@/lib/extensions/aklore/access';
 import { AKLORE, activateLore, fetchLoreAccess, requestLoreCode, type LoreAccess } from '@/lib/extensions/aklore/source';
-import { officialById } from '@/lib/extensions/catalog';
-import { installExtension, listInstalled, setExtensionEnabled } from '@/lib/extensions/store';
+import { setExtensionOn } from '@/lib/extensions/store';
 import { tr } from '@/lib/i18n';
 
 // ============================================================
@@ -39,9 +38,7 @@ export default function LibraryActivateDialog({ uid, open, onClose }: { uid: str
   const finish = (access: LoreAccess) => {
     if (!uid) return;
     rememberLoreAccess(uid, access);
-    const manifest = officialById(AKLORE)?.manifest();
-    if (listInstalled().some((entry) => entry.id === AKLORE)) setExtensionEnabled(AKLORE, true);
-    else if (manifest) installExtension(manifest, true);
+    setExtensionOn(AKLORE, true);
     toast({ title: tr('Biblioteca activada'), description: tr('Está en la barra lateral, debajo de Calendario.') });
     onClose();
     navigate('/biblioteca');

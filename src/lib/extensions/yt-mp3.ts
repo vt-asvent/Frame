@@ -265,7 +265,10 @@ export class EngineClient {
   cancel = (id: number) => this.call('/cancel', { id }, 8000);
 
   /** El archivo terminado de un trabajo, tal cual. */
-  file(id: number): Promise<ArrayBuffer> {
+  /** Frame ya guardó la canción. En Windows el programa conserva la suya: es la que la persona ve en su carpeta. */
+  forget = async (_id: number): Promise<void> => undefined;
+  /** `size` (lo que el programa dijo que pesa) solo lo usa Android, que pone tope a lo que recibe. */
+  file(id: number, _size?: number): Promise<ArrayBuffer> {
     return this.post('/file', { id }, 120_000, async (response) => {
       if (response.ok) return response.arrayBuffer();
       let message = '';

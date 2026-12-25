@@ -1,0 +1,9 @@
+[package]
+name = "almacen"
+version = "1.0.0"
+description = "Donde Frame guarda el trabajo de cada persona: diario y foto, a prueba de cortes. Lo comparten Windows y Android."
+edition = "2021"
+publish = false
+
+[dependencies]
+serde_json = "1"
