@@ -3,7 +3,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { tr } from '@/lib/i18n';
 import { notify } from '@/lib/notify';
 import { IS_ANDROID } from '@/lib/platform';
-import { armSessionAlarm, disarmSessionAlarm, sessionAlarmIsArmedFor } from '@/lib/session-alarm';
+import { sessionEndsIn, systemSaysSessionEnd } from '@/lib/reminder-voice';
 import { activeSessionKey, clearRecoverableSession } from '@/lib/session-recovery';
 import { sinceBoot, steady, steadyDrifted, syncSteady } from '@/lib/steady-clock';
 import { timerClock } from '@/lib/timer-clock';
@@ -119,7 +119,7 @@ async function tick(): Promise<void> {
 /** El equipo durmió: lo estudiado es lo que llevaba, y qué hacer con ello lo decide la persona. */
 function cut(session: InterruptedSession): void {
   halt();
-  disarmSessionAlarm();
+  sessionEndsIn(null);
   keep({ ...session, since: undefined, origin: 'asleep' });
   clean();
   window.dispatchEvent(new Event(SESSION_CUT_EVENT));
@@ -131,13 +131,11 @@ function finished(): void {
   halt();
   done = state.goal * 1000;
   stoppedAt = endedAt;
-  // Si terminó con Frame en segundo plano, quien avisó a su hora fue Android (session-alarm.ts): repetirlo sobraría.
-  const announced = sessionAlarmIsArmedFor(endedAt) && Date.now() - endedAt > 2500;
-  disarmSessionAlarm();
   set({ running: false, finish: 'auto' });
   show();
   beat();
-  if (!announced) void notify({ text: () => ({ title: tr('Sesión terminada'), body: tr('Tu sesión de estudio ha terminado.') }), kind: 'sesion', route: '/temporizador' });
+  // En Android lo dice él, a su hora y aunque Frame no esté delante (lib/reminder-voice.ts).
+  if (!systemSaysSessionEnd()) void notify({ text: () => ({ title: tr('Sesión terminada'), body: tr('Tu sesión de estudio ha terminado.') }), kind: 'sesion', route: '/temporizador' });
 }
 
 function halt(): void {
@@ -166,7 +164,7 @@ function run(from = steady()): void {
   // no está delante cuando toque, el aviso queda encargado a Android.
   const left = Math.max(0, Math.round(state.goal * 1000 - studiedMs()));
   if (isTauri()) void invoke('schedule_wake', { ms: left + 250 }).catch(() => undefined);
-  armSessionAlarm(Date.now() + left);
+  sessionEndsIn(left);
 }
 
 export const study = {
@@ -188,7 +186,7 @@ export const study = {
       window.removeEventListener('frame:clock-sync', sync);
       window.removeEventListener('pagehide', beat);
       beat();
-      if (state.running) disarmSessionAlarm();
+      if (state.running) sessionEndsIn(null);
       halt();
       clean();
       uid = '';
@@ -214,7 +212,7 @@ export const study = {
     done = studiedMs();
     halt();
     stoppedAt = Date.now();
-    disarmSessionAlarm();
+    sessionEndsIn(null);
     set({ running: false });
     show();
     beat();
@@ -232,7 +230,7 @@ export const study = {
   /** Se registró o se tiró: ni rastro. */
   reset(): void {
     halt();
-    disarmSessionAlarm();
+    sessionEndsIn(null);
     clean();
     set({ goal: 0 });
     show();

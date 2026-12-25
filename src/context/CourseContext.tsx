@@ -1,10 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { useLocalEventReminders } from '@/components/calendar/useEventReminders';
 import { useMiniTimer } from '@/context/use-mini-timer';
 import { useMusic } from '@/context/use-music';
-import { useTaskReminders } from '@/context/use-task-reminders';
+import { useReminders } from '@/context/use-reminders';
 import { plannerFor } from '@/data/planner';
 import { edit, stored, useStored } from '@/data/stored';
 import { study, studied, useStudy } from '@/data/study-clock';
@@ -135,8 +134,7 @@ function useEverything(userProfile: UserProfile) {
     const off = listen('frame-wake', () => window.dispatchEvent(new Event('frame:clock-sync')));
     return () => void off.then((f) => f());
   }, []);
-  useLocalEventReminders(data.localEvents, `localEvents_${uid}`);
-  useTaskReminders(uid, data.tasks);
+  useReminders(uid, data.tasks, data.localEvents);
   useUsageReport(userProfile, music.songs.length, !music.areSongsLoading);
 
   const pathname = usePathname();

@@ -240,8 +240,7 @@ export function eventWhenLabel(event: LocalCalendarEvent, today: string): string
  * que acaba el día; el último día del evento, solo hasta su hora. Vacío si ese
  * día no avisa (no es uno de sus días de la semana, el evento ya pasó o, en un
  * «Recordatorio», aún no empezó). Cada aviso lleva su clave (`r#id#día#tramo`)
- * para darse una sola vez; la usan el reloj de la app y, en Android, las
- * alarmas del sistema.
+ * para darse una sola vez (data/reminders.ts).
  */
 export function eventReminderSlots(event: LocalCalendarEvent, day: string): { mark: string; at: number }[] {
   if (event.reminderEnabled !== true || !event.reminderTime) return [];

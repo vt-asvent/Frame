@@ -3,8 +3,7 @@ import { richNoteToLine } from '@/lib/rich-note';
 import { tr } from '@/lib/i18n';
 import { eventWhenLabel, toKey } from './calendar-model';
 
-// Qué dice y cuándo toca el aviso de un evento: el mismo si lo da Frame (useEventReminders.ts) o si se le encarga al
-// sistema (event-alarms.ts, Android).
+// Qué dice y cuándo toca el aviso de un evento (data/reminders.ts).
 
 const clock = (date: Date) =>
   `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;

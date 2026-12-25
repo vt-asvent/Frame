@@ -4,6 +4,7 @@ import { disconnectGoogle } from '@/lib/google/auth';
 import { guestsOf, profilesOnDevice } from '@/lib/profile-scope';
 import { forgetWireOf } from '@/lib/extensions/wire/relay';
 import { forgetAllExtensions } from '@/lib/extensions/store';
+import { silenceReminders } from '@/lib/reminder-voice';
 import { nativeStore } from '@/lib/safe-storage';
 
 /** Rescate para `onblocked`: una conexión viva en otra ventana dejaría la
@@ -79,6 +80,8 @@ async function othersOnDevice(mine: Set<string>): Promise<boolean> {
 export async function wipeLocalAccountData(uid?: string): Promise<void> {
   // Los invitados que esta cuenta absorbió son ella misma.
   const mine = new Set(uid ? [uid, ...guestsOf(uid)] : []);
+  // Los avisos que Android tuviera encargados de esta persona.
+  await silenceReminders().catch(() => undefined);
   // La llave de Drive de Wire, si la conectó esta persona: se retira el permiso y se borra.
   if (uid) await forgetWireOf(mine).catch(() => undefined);
   if (uid && (await othersOnDevice(mine))) {

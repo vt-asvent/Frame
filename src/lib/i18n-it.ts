@@ -3096,6 +3096,8 @@ const DICT: Record<string, string> = {
   "ya está en tu biblioteca": "è già nella tua libreria",
   "Por si los corregiste": "Nel caso li avessi corretti",
   "Los archivos que abriste desde Frame con otro programa están en Documentos\\Frame\\Corregidos.": "I file che hai aperto da Frame con un altro programma sono in Documenti\\Frame\\Corregidos.",
+  "Avisos": "Avvisi",
+  "sin sonido": "senza suono",
 };
 
 export default DICT;

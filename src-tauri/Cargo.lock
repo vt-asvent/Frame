@@ -33,14 +33,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "almacen"
-version = "1.0.0"
-dependencies = [
- "serde_json",
- "tauri",
-]
-
-[[package]]
 name = "android_system_properties"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -540,6 +532,15 @@ checksum = "ba5a308b75df32fe02788e748662718f03fde005016435c444eea572398219fd"
 dependencies = [
  "bytes",
  "memchr",
+]
+
+[[package]]
+name = "comun"
+version = "1.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "serde_json",
+ "tauri",
 ]
 
 [[package]]
@@ -1133,10 +1134,10 @@ dependencies = [
 
 [[package]]
 name = "frame"
-version = "2.0.3"
+version = "2.0.4"
 dependencies = [
- "almacen",
  "base64 0.22.1",
+ "comun",
  "minisign-verify",
  "reqwest",
  "rfd",
@@ -1150,6 +1151,7 @@ dependencies = [
  "tauri-plugin-process",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
+ "webview2-com",
  "windows",
  "windows-future",
  "windows-sys 0.61.2",

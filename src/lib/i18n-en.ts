@@ -3098,6 +3098,8 @@ const EN: Record<string, string> = {
   "ya está en tu biblioteca": "it is already in your library",
   "Por si los corregiste": "In case you edited them",
   "Los archivos que abriste desde Frame con otro programa están en Documentos\\Frame\\Corregidos.": "The files you opened from Frame with another program are in Documents\\Frame\\Corregidos.",
+  "Avisos": "Alerts",
+  "sin sonido": "no sound",
 };
 
 export default EN;

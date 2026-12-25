@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { fileOf, saveFile } from '@/data/files';
 import { edit } from '@/data/stored';
+import { tr } from '@/lib/i18n';
 import { IS_ANDROID } from '@/lib/platform';
 import { draftSaved, draftWriter, dropDraft, takeRescue, type DraftWriter } from '@/lib/recording-draft';
 import type { Recording } from '@/types';
@@ -141,7 +142,7 @@ export async function startRecording(uid: string | null, maxMinutes: number): Pr
     // El aviso de Android, antes que el micrófono: sin él, no lo daría en segundo plano.
     const got = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true } });
     if ((now.phase as Phase) !== 'asking') return got.getTracks().forEach((track) => track.stop());
-    if (IS_ANDROID) await invoke('recording_guard', { on: true }).catch((error) => console.error('Sin aviso de grabación', error));
+    if (IS_ANDROID) await invoke('recording_guard', { on: true, title: tr('Grabando…') }).catch((error) => console.error('Sin aviso de grabación', error));
     stream = got;
     const mimeType = pickMime();
     const recorder = new MediaRecorder(got, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: bitsFor(mimeType) });

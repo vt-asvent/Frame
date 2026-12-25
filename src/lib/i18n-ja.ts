@@ -3096,6 +3096,8 @@ const DICT: Record<string, string> = {
   "ya está en tu biblioteca": "すでにライブラリにあります",
   "Por si los corregiste": "編集していた場合に備えて",
   "Los archivos que abriste desde Frame con otro programa están en Documentos\\Frame\\Corregidos.": "Frame から別のプログラムで開いたファイルは「ドキュメント\\Frame\\Corregidos」にあります。",
+  "Avisos": "お知らせ",
+  "sin sonido": "音なし",
 };
 
 export default DICT;

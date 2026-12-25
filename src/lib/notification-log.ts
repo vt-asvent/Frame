@@ -159,9 +159,9 @@ export function syncCurrent(current: Omit<LogEntry, 'at' | 'read'>[], readIds?: 
 }
 
 /** Una notificación que llega al sistema (recordatorio, fin de sesión…). */
-export function logNotification(entry: Omit<LogEntry, 'id' | 'at' | 'read'> & { id?: string }) {
+/** `at`: cuándo salió, si no es ahora (los que dio Android con Frame cerrada). */
+export function logNotification({ at = Date.now(), ...entry }: Omit<LogEntry, 'id' | 'at' | 'read'> & { id?: string; at?: number }) {
   if (!currentUser) return;
-  const at = Date.now();
   entries = [{ ...entry, id: entry.id ?? `${entry.kind}-${at}`, at, read: false }, ...entries];
   persist();
 }

@@ -24,7 +24,6 @@ import MonthGrid, { type GridSelection } from './MonthGrid';
 import SelectionBar from './SelectionBar';
 import DayEventsDialog, { type CalendarPanel } from './DayEventsDialog';
 import { TOUCH_TEXT } from './CalendarBits';
-import { requestAlarmResync } from './event-alarms';
 import ClearDaysDialog, { type ClearDaysRequest } from './ClearDaysDialog';
 import type { EventPreset } from './LocalEventDialog';
 import {
@@ -207,13 +206,7 @@ export default function FullCalendarView({
 
       const reminder = payload.reminderEnabled ? eventReminderLabel({ ...payload, id: '' }) : null;
       if (reminder) {
-        // Con el permiso concedido (quizá ahora mismo), los avisos se le
-        // encargan a Android en el acto: llegan aunque Frame quede en segundo plano.
-        void ensureNotificationPermission()
-          .then((granted) => {
-            if (granted) requestAlarmResync();
-          })
-          .catch(() => undefined);
+        void ensureNotificationPermission().catch(() => undefined);
         if (!existing) toast({ title: tr('Recordatorio programado'), description: reminder });
       }
       if (!existing) setSelection(null);
