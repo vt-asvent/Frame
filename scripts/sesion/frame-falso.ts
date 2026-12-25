@@ -24,3 +24,4 @@ export async function removeCloudImages(): Promise<void> {
 /** El texto en español es la clave: se devuelve tal cual. */
 export const tr = (text: string): string => text;
 export const getLang = (): string => 'es';
+export const intlLocale = (): string => 'es-PE';

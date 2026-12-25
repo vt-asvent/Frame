@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // ============================================================
-// Prueba de Música → Añadir y de la traducción de letras (1.9.2).
+// Prueba de Música → Añadir (1.9.2).
 //
 //   node scripts/probar-listas.mjs
-//   node scripts/probar-listas.mjs --solo=cola     (enlaces, csv, emparejar, traduccion o cola)
+//   node scripts/probar-listas.mjs --solo=cola     (enlaces, csv, emparejar o cola)
 //
 // Corre el código REAL de src/lib (playlist-link.ts, yt-mp3.ts,
-// yt-mp3-match.ts, yt-mp3-downloads.ts, lyrics-translate.ts), empaquetado con
+// yt-mp3-match.ts, yt-mp3-downloads.ts), empaquetado con
 // esbuild, en contextos aislados de Node. Lo simulado es lo de fuera: las
 // páginas de los servicios, el programa de descargas, la biblioteca y la nube
 // de Frame (scripts/listas/). No usa la red, y el reloj es de mentira: las
@@ -19,11 +19,10 @@
 import { summary } from './listas/base.mjs';
 import { csv, links } from './listas/enlaces.mjs';
 import { matching } from './listas/emparejar.mjs';
-import { translation } from './listas/traduccion.mjs';
 import { queue } from './listas/cola.mjs';
 
 const only = process.argv.find((arg) => arg.startsWith('--solo='))?.slice(7);
-const groups = { enlaces: links, csv, emparejar: matching, traduccion: translation, cola: queue };
+const groups = { enlaces: links, csv, emparejar: matching, cola: queue };
 if (only && !groups[only]) {
   console.error(`No hay un grupo «${only}». Los que hay: ${Object.keys(groups).join(', ')}.`);
   process.exit(2);

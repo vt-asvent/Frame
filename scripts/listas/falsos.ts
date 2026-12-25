@@ -1,12 +1,12 @@
 // Lo que el código de Música → Añadir usa del resto de Frame, reducido a lo
 // que su prueba necesita simular u observar (scripts/probar-listas.mjs).
 // Sustituye a @tauri-apps/api/core, react, lib/i18n, lib/extensions/engine-app,
-// lib/music-import, lib/music-db, lib/telemetry, lib/supabase/client y lib/nube.
+// lib/music-import, data/files, data/move-files, lib/telemetry, lib/supabase/client y lib/nube.
 
 interface Probe {
   /** Lo que contesta el núcleo nativo a `playlist_page`. */
   page: (url: string, body: string | null) => { url: string; status: number; body: string };
-  /** Lo guardado en IndexedDB (traducciones, índice de lo descargado). */
+  /** Los archivos guardados (el índice de lo descargado). */
   images: Map<string, string>;
   /** Eventos de las métricas. */
   events: { event: string; props: Record<string, unknown> }[];
@@ -16,7 +16,7 @@ interface Probe {
   lang: string;
   /** La sesión de Supabase: true, false (sin entrar) o null (sin nube). */
   session: boolean | null;
-  /** La nube de Frame (traducción de letras). */
+  /** La nube de Frame. */
   nube: (url: string, init: RequestInit) => Promise<Response>;
 }
 
@@ -51,10 +51,10 @@ export const MIN_ENGINE = '1.0.0';
 export const versionBelow = () => false;
 export const ensureEngine = async () => 'up';
 
-// ---------- lib/music-db ----------
-export const getImage = async (key: string): Promise<string | null> => probe.images.get(key) ?? null;
-export const saveImage = async (key: string, value: string): Promise<void> => void probe.images.set(key, value);
-export const deleteImage = async (key: string): Promise<void> => void probe.images.delete(key);
+// ---------- data/files, data/move-files ----------
+export const readFile = async (_kind: string, id: string): Promise<Blob | null> => (probe.images.has(id) ? new Blob([probe.images.get(id)!]) : null);
+export const saveFile = async (_kind: string, id: string, blob: Blob): Promise<void> => void probe.images.set(id, await blob.text());
+export const moveIndex = async (): Promise<void> => undefined;
 
 // ---------- lib/telemetry ----------
 export const trackEvent = (event: string, props: Record<string, unknown> = {}): void => void probe.events.push({ event, props });
@@ -91,16 +91,18 @@ export async function planMusicImport(source: { files: { name: string; bytes: Ar
 export async function storeImportedSongs(
   plan: FakePlan,
   _library: FakeSong[],
+  _owner: string,
   _progress: () => void,
   add: (songs: FakeSong[]) => Promise<void>,
   cancelled: () => boolean
 ) {
-  const outcome: { imported: number; lyrics: number; covers: number; cancelled: boolean; skipped: { name: string; reason: string }[]; stoppedFor?: string } = {
+  const outcome: { imported: number; lyrics: number; covers: number; cancelled: boolean; skipped: { name: string; reason: string }[]; stoppedFor?: string; ids: Map<string, string> } = {
     imported: 0,
     lyrics: 0,
     covers: 0,
     cancelled: false,
     skipped: [],
+    ids: new Map(plan.existing),
   };
   for (const entry of plan.entries) {
     if (cancelled()) break;
@@ -110,6 +112,7 @@ export async function storeImportedSongs(
     }
     const meta = JSON.parse(new TextDecoder().decode(entry.bytes)) as { title: string; artist: string; duration: number };
     probe.songs += 1;
+    outcome.ids.set(entry.name, `cancion-${probe.songs}`);
     await add([{ id: `cancion-${probe.songs}`, title: meta.title, artist: meta.artist, duration: meta.duration, fileName: entry.name }]);
     outcome.imported += 1;
   }

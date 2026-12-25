@@ -16,6 +16,7 @@ await build({
   alias: { '@': path.join(raiz, 'src') }, define: { __ANDROID__: 'false', __APP_VERSION__: '"0"', __BUILD_DATE__: '""', 'import.meta.env': '{}' }, jsx: 'automatic',
 });
 const guardado = new Map();
+globalThis.Storage = class {}; // aquí no hay motor web que vigilar
 globalThis.localStorage = { getItem: (k) => guardado.get(k) ?? null, setItem: (k, v) => void guardado.set(k, String(v)), removeItem: (k) => void guardado.delete(k), key: (i) => [...guardado.keys()][i] ?? null, get length() { return guardado.size; } };
 globalThis.window = Object.assign(globalThis, { localStorage, addEventListener() {}, removeEventListener() {}, dispatchEvent() {} });
 const { remindersOf, givenReminders, noteGiven, wasGiven } = await import(pathToFileURL(salida));

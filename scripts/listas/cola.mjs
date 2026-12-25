@@ -15,7 +15,7 @@ function makeQueue(plan = () => ({})) {
   const made = makeFrame();
   const { frame, context, probe } = made;
   const q = frame.queue;
-  const engine = { jobs: new Map(), seq: 0, tries: new Map(), orders: [], searches: [], cancelled: [], down: false };
+  const engine = { jobs: new Map(), seq: 0, tries: new Map(), orders: [], searches: [], cancelled: [], forgotten: [], down: false };
   const need = () => {
     if (engine.down) throw new context.TypeError('Failed to fetch');
   };
@@ -94,6 +94,7 @@ function makeQueue(plan = () => ({})) {
       throw new context.Error('HTTP 404');
     },
     image: async () => undefined,
+    forget: async (id) => void engine.forgotten.push(id),
   };
   const library = [];
   const playlists = new Map();

@@ -55,6 +55,8 @@ const bundle = await esbuild.build({
     'import.meta.env.VITE_SUPABASE_URL': '"https://frame-prueba.supabase.co"',
     'import.meta.env.VITE_SUPABASE_ANON_KEY': '"llave-publica-de-prueba"',
     'import.meta.env.VITE_SITE_URL': '"http://localhost"',
+    'import.meta.env': '{}',
+    __ANDROID__: 'false',
   },
   plugins: [
     {

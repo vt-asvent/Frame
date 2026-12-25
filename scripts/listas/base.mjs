@@ -9,7 +9,7 @@ import * as esbuild from 'esbuild';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const dir = path.join(root, 'scripts', 'listas');
 
-const FAKED = /^(@tauri-apps\/api\/core|react|@\/lib\/(i18n|extensions\/engine-app|music-import|music-db|telemetry|supabase\/client|nube))$/;
+const FAKED = /^(@tauri-apps\/api\/core|react|@\/(data\/(files|move-files)|lib\/(i18n|extensions\/engine-app|music-import|telemetry|supabase\/client|nube)))$/;
 
 const bundle = await esbuild.build({
   entryPoints: [path.join(dir, 'entrada.ts')],
@@ -20,6 +20,7 @@ const bundle = await esbuild.build({
   target: 'es2022',
   logLevel: 'error',
   alias: { '@': path.join(root, 'src') },
+  define: { __ANDROID__: 'false', 'import.meta.env': '{}' },
   plugins: [
     {
       name: 'frame-falso',
@@ -109,6 +110,7 @@ export function makeFrame({ lang = 'es' } = {}) {
     URL,
     URLSearchParams,
     Response,
+    Blob,
     Headers,
     AbortController,
     DOMException,
