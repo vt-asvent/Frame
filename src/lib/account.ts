@@ -4,6 +4,7 @@ import { FILE_HANDLES_DB_NAME } from '@/lib/file-handles';
 import { RECORDING_DRAFT_DB_NAME, wipeDrafts } from '@/lib/recording-draft';
 import { guestsOf, profilesOnDevice, wipeProfileMedia } from '@/lib/profile-scope';
 import { forgetWireOf } from '@/lib/extensions/wire/relay';
+import { runPurge } from '@/lib/pending-purge';
 import { closeListeningDb, deleteListening, LISTENING_DB_NAME } from '@/lib/listening';
 import { forgetAllExtensions } from '@/lib/extensions/store';
 
@@ -87,6 +88,8 @@ export async function wipeLocalAccountData(uid?: string): Promise<void> {
     }
     // Su música e imágenes también (1.6.7: son de cada perfil). Antes que sus
     // claves, porque de ellas salen los ids.
+    // Primero, lo que un borrado suyo dejó para después (pending-purge.ts): sus claves aún dicen qué era.
+    for (const id of mine) await runPurge(id).catch(() => undefined);
     await wipeProfileMedia(mine).catch(() => undefined);
     for (const id of mine) await wipeDrafts(id).catch(() => undefined);
     // Su escucha (1.8.0): cuánto oyó cada canción, playlist y artista.

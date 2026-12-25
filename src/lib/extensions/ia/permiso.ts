@@ -1,4 +1,4 @@
-import { extRead, extWrite } from '@/lib/extensions/store';
+import { extRead, extWrite, listInstalled } from '@/lib/extensions/store';
 import { IA } from '@/lib/extensions/ia/tools';
 import { profilesOnDevice } from '@/lib/profile-scope';
 
@@ -16,8 +16,8 @@ export function iaAllowed(uid: string | undefined): boolean {
   if (!uid) return false;
   const people = extRead<string[] | null>(IA, 'people', null);
   if (Array.isArray(people)) return people.includes(uid);
-  // Hasta la 2.0.2 no se preguntaba. Con un solo perfil no hay duda de quién la puso; con varios, que lo diga cada uno.
-  const alone = [...profilesOnDevice()].every((other) => other === uid);
+  // Hasta la 2.0.2 no se preguntaba. Instalada y con un solo perfil no hay duda de quién la puso; con varios, que lo diga cada uno.
+  const alone = listInstalled().some((entry) => entry.id === IA) && [...profilesOnDevice()].every((other) => other === uid);
   if (alone) extWrite(IA, 'people', [uid]);
   return alone;
 }

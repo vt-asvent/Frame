@@ -1,4 +1,4 @@
-import { getRecordingAudio, saveRecordingAudio } from '@/lib/music-db';
+import { deleteRecordingAudio, getRecordingAudio, saveRecordingAudio } from '@/lib/music-db';
 import { announceNoSpace, isQuotaError, safeReadArray } from '@/lib/safe-storage';
 
 // ============================================================
@@ -165,5 +165,8 @@ export async function reassignDrafts(fromUid: string, toUid: string): Promise<vo
 
 /** Al eliminar una cuenta en un equipo con más perfiles. */
 export async function wipeDrafts(uid: string): Promise<void> {
-  for (const draft of await draftsOf(uid)) await remove(draft.id, draft.pieces);
+  for (const draft of await draftsOf(uid)) {
+    await deleteRecordingAudio(draft.id).catch(() => undefined); // terminada y sin guardar: su audio ya está con los demás
+    await remove(draft.id, draft.pieces);
+  }
 }

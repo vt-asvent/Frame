@@ -1541,7 +1541,6 @@ const DICT: Record<string, string> = {
   "se borrarán {removed} eventos": "verranno eliminati {removed} eventi",
   "Se cerrará tu sesión en este dispositivo y volverás a la pantalla de acceso. Antes de salir se guarda un último respaldo, así que tus datos sincronizados se conservan intactos.": "La sessione verrà chiusa su questo dispositivo e tornerai alla schermata di accesso. Prima di uscire viene salvato un ultimo backup, quindi i tuoi dati sincronizzati restano intatti.",
   "Se conserva todo lo grabado hasta el fallo.": "Tutto ciò che è stato registrato fino all’errore viene conservato.",
-  "Se copian dentro de Frame: después puedes mover o borrar los archivos originales.": "Vengono copiati in Frame: poi puoi spostare o eliminare i file originali.",
   "Se culminaron {tasksDone} {p}": "Completate {tasksDone} {p}",
   "Se detiene sola al llegar al límite": "Si ferma da sola al limite",
   "Se detuvo al llegar a {minutesLabel}. Ya puedes guardarla.": "Si è fermata a {minutesLabel}. Ora puoi salvarla.",

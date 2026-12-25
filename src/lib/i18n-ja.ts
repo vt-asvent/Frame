@@ -1541,7 +1541,6 @@ const DICT: Record<string, string> = {
   "se borrarán {removed} eventos": "予定 {removed} 件を削除",
   "Se cerrará tu sesión en este dispositivo y volverás a la pantalla de acceso. Antes de salir se guarda un último respaldo, así que tus datos sincronizados se conservan intactos.": "このデバイスからログアウトし、ログイン画面に戻ります。終了前に最後のバックアップを保存するので、同期済みのデータはそのまま残ります。",
   "Se conserva todo lo grabado hasta el fallo.": "失敗するまでに録音した内容は保持されます。",
-  "Se copian dentro de Frame: después puedes mover o borrar los archivos originales.": "Frame 内にコピーされるため、元のファイルはあとで移動や削除をしても大丈夫です。",
   "Se culminaron {tasksDone} {p}": "{tasksDone} {p}を完了",
   "Se detiene sola al llegar al límite": "上限に達すると自動で停止します",
   "Se detuvo al llegar a {minutesLabel}. Ya puedes guardarla.": "{minutesLabel}に達したため停止しました。保存できます。",

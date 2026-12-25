@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useState, ReactNode, useCallback, useRef } from 'react';
+import React, { lazy, Suspense, useEffect, useState, ReactNode, useCallback } from 'react';
 import Header from '@/components/layout/header';
 import Sidebar from '@/components/layout/sidebar';
 import { CourseProvider, useCourse } from '@/context/CourseContext';
@@ -76,6 +76,7 @@ import { IMAGE_UPDATED_EVENT, getImage } from '@/lib/music-db';
 import { currentTimetableImageKey } from '@/lib/timetable';
 import { activeProfileId, prepareProfile } from '@/lib/profile-scope';
 import { useToast } from '@/hooks/use-toast';
+import { useKeepAwake } from '@/hooks/use-keep-awake';
 import type { Session } from '@supabase/supabase-js';
 
 
@@ -85,67 +86,11 @@ import { GUEST_NAME, usernameLabel } from '@/lib/enum-labels';
 import { disconnectGoogle } from '@/lib/google/auth';
 
 function AppLayout({ children, userProfile }: { children: ReactNode; userProfile: UserProfile | null }) {
-    const { currentSong, isPlaying, isTimerActive, hasInteracted, isPlayerVisible, setPlayerVisible, isSidebarCollapsed } = useCourse();
+    const { currentSong, isPlaying, isTimerActive, isPlayerVisible, setPlayerVisible, isSidebarCollapsed } = useCourse();
     const { toast } = useToast();
-    const silentAudioRef = useRef<HTMLAudioElement>(null);
-    const wakeLockSentinelRef = useRef<any>(null); // Use 'any' as WakeLockSentinel might not be in default TS libs
     const [isMobileNavOpen, setMobileNavOpen] = useState(false);
 
-    useEffect(() => {
-        const shouldStayAwake = isPlaying || isTimerActive;
-
-        // --- Silent Audio for Background Wake Lock ---
-        // This is a robust fallback for when the tab is not in the foreground.
-        const audio = silentAudioRef.current;
-        if (audio) {
-            // Only attempt to play after the user has interacted with the document
-            if (shouldStayAwake && hasInteracted) {
-                const playPromise = audio.play();
-                if (playPromise !== undefined) {
-                    playPromise.catch(error => {
-                        // Autoplay was prevented. This is a standard browser behavior.
-                    });
-                }
-            } else {
-                audio.pause();
-            }
-        }
-
-        // --- Screen Wake Lock API for Foreground Wake Lock ---
-        // This is the primary method when the tab is active.
-        const manageWakeLock = async () => {
-            if ('wakeLock' in navigator) {
-                if (shouldStayAwake && !wakeLockSentinelRef.current) {
-                    try {
-                        const wakeLock = await navigator.wakeLock.request('screen');
-                        wakeLock.onrelease = () => {
-                            // The lock was released by the system (e.g., tab visibility change).
-                            wakeLockSentinelRef.current = null;
-                        };
-                        wakeLockSentinelRef.current = wakeLock;
-                    } catch (err) {
-                        // The request can fail if the document is not visible, etc. This is not a critical error.
-                    }
-                } else if (!shouldStayAwake && wakeLockSentinelRef.current) {
-                    // Use a variable to avoid race conditions with the ref
-                    const lock = wakeLockSentinelRef.current;
-                    await lock.release();
-                    wakeLockSentinelRef.current = null;
-                }
-            }
-        };
-
-        manageWakeLock();
-        
-        // Cleanup function to release the lock if the component unmounts while active.
-        return () => {
-            if (wakeLockSentinelRef.current) {
-                wakeLockSentinelRef.current.release();
-                wakeLockSentinelRef.current = null;
-            }
-        };
-
-    }, [isPlaying, isTimerActive, hasInteracted]);
+    useKeepAwake(isTimerActive);
 
     // Quedarse sin espacio es la vía más silenciosa de perder datos: el
     // guardado falla, la app sigue como si nada y el trabajo del día se
@@ -314,15 +259,6 @@ function AppLayout({ children, userProfile }: { children: ReactNode; userProfile
             {/* Cola de descargas de Música (1.8.1): sigue al cambiar de interfaz. */}
             <MusicDownloadsRuntime />
 
-            {/*
-                This silent audio element provides a robust way to prevent system sleep
-                when the app is in the background but has an active process.
-            */}
-            <audio
-                ref={silentAudioRef}
-                src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA="
-                loop
-            />
         </div>
     );
 }

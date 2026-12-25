@@ -1543,7 +1543,6 @@ const EN: Record<string, string> = {
   "se borrarán {removed} eventos": "{removed} events will be deleted",
   "Se cerrará tu sesión en este dispositivo y volverás a la pantalla de acceso. Antes de salir se guarda un último respaldo, así que tus datos sincronizados se conservan intactos.": "You’ll be signed out on this device and return to the sign-in screen. A final backup is saved before leaving, so your synced data stays intact.",
   "Se conserva todo lo grabado hasta el fallo.": "Everything recorded up to the failure is kept.",
-  "Se copian dentro de Frame: después puedes mover o borrar los archivos originales.": "They’re copied into Frame: afterwards you can move or delete the original files.",
   "Se culminaron {tasksDone} {p}": "{tasksDone} {p} were completed",
   "Se detiene sola al llegar al límite": "It stops on its own when it reaches the limit",
   "Se detuvo al llegar a {minutesLabel}. Ya puedes guardarla.": "It stopped when it reached {minutesLabel}. You can save it now.",

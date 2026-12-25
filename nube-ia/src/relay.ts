@@ -49,6 +49,8 @@ interface Device {
   /** Último mensaje suyo. */
   seen: number;
   ready: boolean;
+  /** Generación de los permisos al conectarse: la recuerda si el almacén se queda sin cupo. */
+  gen?: number;
 }
 
 interface Tool {
@@ -100,6 +102,7 @@ export class FrameRelay extends DurableObject<Env> {
   private waiters = new Map<string, Waiter>();
   private catalogCache: Catalog | null | undefined;
   private gen: number | undefined;
+  private spent: Record<string, number> = {};
   private tokens = RATE;
   private refilled = Date.now();
 
@@ -118,11 +121,15 @@ export class FrameRelay extends DurableObject<Env> {
     const until = Number(req.headers.get('x-frame-caduca') ?? 0);
     const now = Date.now();
     if (!pass || !(until > now)) return new Response(null, { status: 401 });
-    const used = (await this.ctx.storage.get<Record<string, number>>('pases')) ?? {};
+    // Con el cupo del día agotado (es de toda la cuenta de Cloudflare) no se puede guardar: los pases
+    // gastados siguen en memoria, y cada uno dura muy poco.
+    const used = { ...((await this.sinCupo(this.ctx.storage.get<Record<string, number>>('pases'))) ?? {}), ...this.spent };
     for (const [k, v] of Object.entries(used)) if (v < now) delete used[k];
     if (used[pass]) return new Response(null, { status: 401 });
     used[pass] = until;
-    await this.ctx.storage.put('pases', used);
+    this.spent = used;
+    await this.sinCupo(this.ctx.storage.put('pases', used));
+    const gen = await this.generation();
 
     const open = this.ctx.getWebSockets();
     if (open.length >= MAX_SOCKETS) {
@@ -136,7 +143,7 @@ export class FrameRelay extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ sid: crypto.randomUUID(), id: '', name: '', platform: '', version: '', at: now, seen: now, ready: false } satisfies Device);
+    server.serializeAttachment({ sid: crypto.randomUUID(), id: '', name: '', platform: '', version: '', at: now, seen: now, ready: false, gen } satisfies Device);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -206,15 +213,24 @@ export class FrameRelay extends DurableObject<Env> {
 
   /** Generación de los permisos: sube cada vez que se retiran. */
   async generation(): Promise<number> {
-    this.gen ??= (await this.ctx.storage.get<number>('gen')) ?? 0;
+    if (this.gen !== undefined) return this.gen;
+    try {
+      this.gen = (await this.ctx.storage.get<number>('gen')) ?? 0;
+    } catch (e) {
+      // Sin cupo, la recuerdan las Frame conectadas. Si no hay ninguna, no se adivina: un permiso retirado podría volver.
+      const known = this.ctx.getWebSockets().flatMap((ws) => this.device(ws)?.gen ?? []);
+      if (!known.length) throw e;
+      return Math.max(...known);
+    }
     return this.gen;
   }
 
   /** Retira los permisos: los accesos ya entregados dejan de valer. */
   async revoke(): Promise<number> {
     const next = (await this.generation()) + 1;
-    this.gen = next;
+    // Primero se guarda: si no se puede, la persona debe saber que el permiso sigue vivo.
     await this.ctx.storage.put('gen', next);
+    this.gen = next;
     for (const ws of this.ctx.getWebSockets()) {
       try {
         ws.send(JSON.stringify({ t: 'revoked' }));
@@ -286,15 +302,27 @@ export class FrameRelay extends DurableObject<Env> {
   }
 
   private async catalog(): Promise<Catalog | null> {
-    if (this.catalogCache === undefined) this.catalogCache = (await this.ctx.storage.get<Catalog>('catalogo')) ?? null;
-    return this.catalogCache;
+    if (this.catalogCache !== undefined) return this.catalogCache;
+    const saved = await this.sinCupo(this.ctx.storage.get<Catalog>('catalogo'));
+    if (saved !== null) this.catalogCache = saved ?? null;
+    return saved ?? null;
   }
 
   private async saveCatalog(next: Catalog): Promise<void> {
     const current = await this.catalog();
     if (current && JSON.stringify(current) === JSON.stringify(next)) return;
     this.catalogCache = next;
-    await this.ctx.storage.put('catalogo', next);
+    await this.sinCupo(this.ctx.storage.put('catalogo', next));
+  }
+
+  /** Lo que no es vital guardar: si el almacén no responde, `null` y se sigue. */
+  private async sinCupo<T>(p: Promise<T>): Promise<T | null> {
+    try {
+      return await p;
+    } catch (e) {
+      console.warn('relé sin almacén', String(e).slice(0, 120));
+      return null;
+    }
   }
 
   private allow(): boolean {

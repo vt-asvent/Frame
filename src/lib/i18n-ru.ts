@@ -1541,7 +1541,6 @@ const DICT: Record<string, string> = {
   "se borrarán {removed} eventos": "будут удалены события: {removed}",
   "Se cerrará tu sesión en este dispositivo y volverás a la pantalla de acceso. Antes de salir se guarda un último respaldo, así que tus datos sincronizados se conservan intactos.": "Ты выйдешь из аккаунта на этом устройстве и вернёшься на экран входа. Перед выходом сохраняется последняя резервная копия, так что синхронизированные данные останутся нетронутыми.",
   "Se conserva todo lo grabado hasta el fallo.": "Всё, что записано до сбоя, сохраняется.",
-  "Se copian dentro de Frame: después puedes mover o borrar los archivos originales.": "Они копируются в Frame: после этого исходные файлы можно перемещать или удалять.",
   "Se culminaron {tasksDone} {p}": "Выполнено: {tasksDone} {p}",
   "Se detiene sola al llegar al límite": "Останавливается сама при достижении лимита",
   "Se detuvo al llegar a {minutesLabel}. Ya puedes guardarla.": "Запись остановилась на отметке {minutesLabel}. Теперь её можно сохранить.",

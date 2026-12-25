@@ -1541,7 +1541,6 @@ const DICT: Record<string, string> = {
   "se borrarán {removed} eventos": "{removed} Termine werden gelöscht",
   "Se cerrará tu sesión en este dispositivo y volverás a la pantalla de acceso. Antes de salir se guarda un último respaldo, así que tus datos sincronizados se conservan intactos.": "Du wirst auf diesem Gerät abgemeldet und kehrst zum Anmeldebildschirm zurück. Vor dem Abmelden wird eine letzte Sicherung gespeichert, sodass deine synchronisierten Daten unverändert erhalten bleiben.",
   "Se conserva todo lo grabado hasta el fallo.": "Alles bis zum Fehler Aufgenommene bleibt erhalten.",
-  "Se copian dentro de Frame: después puedes mover o borrar los archivos originales.": "Sie werden in Frame kopiert: Danach kannst du die Originaldateien verschieben oder löschen.",
   "Se culminaron {tasksDone} {p}": "{tasksDone} {p} erledigt",
   "Se detiene sola al llegar al límite": "Stoppt automatisch, wenn das Limit erreicht ist",
   "Se detuvo al llegar a {minutesLabel}. Ya puedes guardarla.": "Sie wurde bei {minutesLabel} gestoppt. Du kannst sie jetzt speichern.",

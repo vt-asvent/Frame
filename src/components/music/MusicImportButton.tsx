@@ -320,9 +320,6 @@ export default function MusicImportButton({ variant = 'button' }: { variant?: 'b
                     : tr('{count} archivos quedan fuera: están en {formats}, que Frame no reproduce.', { count: plan.unsupported.length, formats: formatsOf(plan.unsupported) })}
                 </p>
               )}
-              <p className="text-xs text-muted-foreground">
-                {tr('Se copian dentro de Frame: después puedes mover o borrar los archivos originales.')}
-              </p>
             </div>
           )}
 
