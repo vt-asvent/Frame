@@ -35,6 +35,9 @@ minisign-verify = "0.2"
 rfd = "0.15"
 
 [target.'cfg(windows)'.dependencies]
+# Una sola Frame a la vez. Fijada: es la última que acepta Tauri 2.11; desde la
+# 2.5.0 exige Tauri 2.12. Al subir Tauri, súbela también (ver 1.3 en A.md).
+tauri-plugin-single-instance = "=2.4.5"
 # «Pegar» del menú propio de los campos de texto: lee el portapapeles.
 # Security_Cryptography: DPAPI, para las llaves de las extensiones (1.7.3).
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_Security_Cryptography", "Win32_UI_WindowsAndMessaging"] }

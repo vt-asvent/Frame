@@ -24,10 +24,14 @@ use tauri::{Manager, Runtime, WebviewWindow, WebviewWindowBuilder};
 
 /// Apaga la sesión multimedia del motor web.
 const OWN_MEDIA: &str = "HardwareMediaKeyHandling";
+/// Lo guardado llega al disco en unos 2 s y no en 60: Chromium frena esas
+/// escrituras, y un apagón se llevaba el último minuto de trabajo. Android ya
+/// lo trae puesto.
+const FLUSH: &str = "--enable-aggressive-domstorage-flushing";
 /// Los tres primeros y el de reproducción automática son los que Tauri pone por
 /// su cuenta: al dar argumentos propios hay que repetirlos.
 const ENGINE_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,HardwareMediaKeyHandling \
-                           --autoplay-policy=no-user-gesture-required";
+                           --autoplay-policy=no-user-gesture-required --enable-aggressive-domstorage-flushing";
 /// Con este argumento Frame abre con los ajustes de siempre (lo usa el vigilante).
 const PLAIN_ENGINE: &str = "--motor-normal";
 
@@ -35,6 +39,11 @@ const PLAIN_ENGINE: &str = "--motor-normal";
 const OTHER_ENGINE: Duration = Duration::from_secs(6);
 /// Un equipo lento en frío tarda bastante en dar la primera ventana: de sobra.
 const NO_WINDOW: Duration = Duration::from_secs(45);
+
+/// La página principal ya empezó a cargar: el motor web contestó. Que `build` vuelva
+/// bien no lo demuestra: con el motor ocupado vuelve igual y la ventana no llega nunca
+/// (comprobado el 24-dic-2026: el vigilante no saltaba).
+static READY: AtomicBool = AtomicBool::new(false);
 
 /// ¿Llevan `ENGINE_ARGS` las ventanas de este proceso? Lo decide la principal.
 static TUNED: AtomicBool = AtomicBool::new(false);
@@ -58,16 +67,27 @@ pub fn tune<'a, R: Runtime, M: Manager<R>>(builder: WebviewWindowBuilder<'a, R, 
 /// Crea la ventana principal de tauri.conf.json (`"create": false`).
 pub fn create(app: &tauri::App) -> tauri::Result<WebviewWindow> {
     let config = app.config().app.windows.iter().find(|w| w.label == "main").ok_or(tauri::Error::WindowNotFound)?;
-    let build = || tune(WebviewWindowBuilder::from_config(app.handle(), config)?).build();
+    let build = || {
+        tune(WebviewWindowBuilder::from_config(app.handle(), config)?)
+            .on_page_load(|_, _| READY.store(true, Ordering::SeqCst))
+            .build()
+    };
 
     let plain = std::env::args().any(|arg| arg == PLAIN_ENGINE);
     TUNED.store(cfg!(windows) && choose(!plain, || engine_in(&data_folder(app)?), OTHER_ENGINE), Ordering::SeqCst);
 
-    static READY: AtomicBool = AtomicBool::new(false);
-    if owns_media() && !plain {
-        std::thread::spawn(|| {
-            std::thread::sleep(NO_WINDOW);
+    // También con los ajustes de siempre: un motor con unos distintos de los dos deja
+    // igual a Frame sin ventana. Relanzada, espera el doble antes de volver a probar.
+    let patience = if plain { NO_WINDOW * 2 } else { NO_WINDOW };
+    {
+        #[cfg(windows)]
+        let handle = app.handle().clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(patience);
             if !READY.load(Ordering::SeqCst) {
+                // Antes de relanzar: si no, la nueva ve viva a esta, le cede el paso y se cierra.
+                #[cfg(windows)]
+                tauri_plugin_single_instance::destroy(&handle);
                 if let Ok(exe) = std::env::current_exe() {
                     let _ = std::process::Command::new(exe).arg(PLAIN_ENGINE).spawn();
                 }
@@ -83,7 +103,6 @@ pub fn create(app: &tauri::App) -> tauri::Result<WebviewWindow> {
         TUNED.store(false, Ordering::SeqCst);
         build()
     });
-    READY.store(true, Ordering::SeqCst);
     window
 }
 
@@ -126,7 +145,7 @@ fn data_dir_of(command: &str) -> Option<&str> {
 /// si lleva el ajuste propio. Los auxiliares (`--type=`) no cuentan.
 fn engine_command(command: &str, folder: &Path) -> Option<bool> {
     let same = data_dir_of(command)?.to_lowercase() == folder.to_str()?.to_lowercase();
-    (same && !command.contains("--type=")).then(|| command.contains(OWN_MEDIA))
+    (same && !command.contains("--type=")).then(|| command.contains(OWN_MEDIA) && command.contains(FLUSH))
 }
 
 /// ¿Hay ya un motor web con esa carpeta abierta? ¿Lleva el ajuste propio?
@@ -199,7 +218,10 @@ mod tests {
         let line = |features: &str, dir: &str, more: &str| {
             format!(r#""C:\x\msedgewebview2.exe" --embedded-browser-webview=1 --user-data-dir="{dir}" --disable-features={features} {more}"#)
         };
-        assert_eq!(engine_command(&line("a,HardwareMediaKeyHandling", FOLDER, ""), folder), Some(true));
+        assert!(ENGINE_ARGS.contains(OWN_MEDIA) && ENGINE_ARGS.contains(FLUSH));
+        assert_eq!(engine_command(&line("a,HardwareMediaKeyHandling", FOLDER, FLUSH), folder), Some(true));
+        // Uno anterior, sin la escritura rápida: no es igual, y mezclarlos deja a Frame sin ventana.
+        assert_eq!(engine_command(&line("a,HardwareMediaKeyHandling", FOLDER, ""), folder), Some(false));
         assert_eq!(engine_command(&line("a", &FOLDER.to_uppercase(), ""), folder), Some(false));
         // El de otra app, el de las páginas de Google y los procesos auxiliares no cuentan.
         assert_eq!(engine_command(&line("a", r"C:\otra\EBWebView", ""), folder), None);

@@ -1269,31 +1269,36 @@ fn spawn_hot_corner(app: tauri::AppHandle) {
     });
 }
 
-/// Trae la ventana principal al frente (p. ej. al presionar Finalizar
-/// desde la ventana flotante).
+/// Trae la ventana principal al frente: lo piden la vista flotante (Finalizar),
+/// la IA y el segundo clic en el icono con Frame ya abierta.
+///
+/// Con `get_window`: `get_webview_window("main")` da `None` en cuanto se abre
+/// Gmail, YouTube, Classroom o Drive, que son webviews hijos de esta ventana.
+fn bring_to_front(app: &tauri::AppHandle) {
+    let Some(w) = app.get_window("main") else { return };
+    let _ = w.show();
+    let _ = w.unminimize();
+    // Windows no deja que una ventana se ponga delante de otra app solo
+    // con pedir el foco: la hace parpadear en la barra de tareas y la
+    // deja detrás. Ponerla un instante «siempre encima» la trae al
+    // frente de verdad; enseguida se quita, para que después se comporte
+    // como una ventana normal.
+    //
+    // Quitarlo en el acto no bastaba cuando Frame no era la app activa
+    // (fin de una sesión con la vista flotante): Windows la volvía a dejar
+    // detrás. Se mantiene encima un momento y luego se suelta.
+    let _ = w.set_always_on_top(true);
+    let _ = w.set_focus();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        let _ = w.set_always_on_top(false);
+        let _ = w.set_focus();
+    });
+}
+
 #[tauri::command]
 async fn focus_main_window(app: tauri::AppHandle) -> Result<(), String> {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.show();
-        let _ = w.unminimize();
-        // Windows no deja que una ventana se ponga delante de otra app solo
-        // con pedir el foco: la hace parpadear en la barra de tareas y la
-        // deja detrás. Ponerla un instante «siempre encima» la trae al
-        // frente de verdad; enseguida se quita, para que después se comporte
-        // como una ventana normal.
-        //
-        // Quitarlo en el acto no bastaba cuando Frame no era la app activa
-        // (fin de una sesión con la vista flotante): Windows la volvía a dejar
-        // detrás. Se mantiene encima un momento y luego se suelta.
-        let _ = w.set_always_on_top(true);
-        let _ = w.set_focus();
-        let w2 = w.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(1500));
-            let _ = w2.set_always_on_top(false);
-            let _ = w2.set_focus();
-        });
-    }
+    bring_to_front(&app);
     Ok(())
 }
 
@@ -1992,7 +1997,19 @@ fn install_tls_provider() {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     install_tls_provider();
-    tauri::Builder::default()
+    // Las pruebas con el .exe usan otra identidad: otra carpeta de datos y otro
+    // cerrojo. Así conviven con la Frame abierta de quien las lanza.
+    let mut context: tauri::Context = tauri::generate_context!();
+    if let Some(id) = std::env::var("FRAME_IDENTIDAD").ok().filter(|id| id.starts_with("com.frame.app.")) {
+        context.config_mut().identifier = id;
+    }
+    let builder = tauri::Builder::default();
+    // Una sola Frame a la vez: dos se borran el trabajo entre sí. El primero de
+    // todos: la segunda termina aquí, antes de abrir el motor web y de vaciar la
+    // carpeta temporal de adjuntos.
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| bring_to_front(app)));
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -2117,8 +2134,10 @@ pub fn run() {
                 }
 
                 // Segunda pulsación de la X: se cierra sin preguntar. Es la
-                // válvula de escape si la interfaz no respondiera.
+                // válvula de escape si la interfaz no respondiera. Termina el
+                // proceso: destruir solo `main` dejaba viva la vista flotante.
                 if CLOSE_ASKED.swap(true, Ordering::SeqCst) {
+                    window.app_handle().exit(0);
                     return;
                 }
 
@@ -2129,7 +2148,7 @@ pub fn run() {
                 }
             }
         })
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running Frame");
 }
 

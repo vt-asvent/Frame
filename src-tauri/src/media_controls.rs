@@ -352,7 +352,7 @@ mod windows_media {
 
     /// El hilo que habla con Windows. Vive lo que viva el canal.
     pub fn run(app: AppHandle, rx: Receiver<Message>, ready: Sender<bool>) {
-        let hwnd = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize);
+        let hwnd = app.get_window("main").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize);
         let Some(hwnd) = hwnd else {
             let _ = ready.send(false);
             return;
