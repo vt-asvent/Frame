@@ -31,21 +31,18 @@ export const offline = () => fail(tr('Sin conexión: vuelve a intentarlo cuando 
 /** La cuenta no pudo atenderse (nube.ts): sin sesión aquí, sesión cerrada en la nube, o no se pudo comprobar ahora. */
 const accountProblem = (error: NubeAuthError, signedOut: string) => fail(error.problem === 'signed-out' ? signedOut : sessionProblemText(error.problem));
 
-// El pase (2.0.3): lo da la nube con el índice, vale un día y solo sirve para leer la Biblioteca. Con él, cada archivo y
-// cada portada es una petición y no dos (va en `accept`, que el navegador deja pasar sin pedir permiso antes), y sale
-// aunque la sesión no se pueda comprobar en ese momento. Es de una cuenta: con otra no se usa.
-const PASS = 'pase';
+// El pase (2.0.3): lo da la nube con el índice, vale unas horas y solo sirve para leer la Biblioteca. Con él, cada
+// archivo y cada portada es una petición y no dos (va en `accept`, que el navegador deja pasar sin pedir permiso
+// antes), y sale aunque la sesión no se pueda comprobar en ese momento. Vive solo en memoria y es de una cuenta: al
+// cerrar Frame, al salir o con otra cuenta, ya no está.
 let pass: { uid: string; pase: string; hasta: number } | null = null;
 
 export function rememberPass(out: { pase?: unknown; hasta?: unknown }): void {
   const uid = activeProfileId();
-  if (!uid || typeof out.pase !== 'string' || typeof out.hasta !== 'number') return;
-  pass = { uid, pase: out.pase, hasta: out.hasta };
-  extWrite(AKLORE, PASS, pass);
+  pass = uid && typeof out.pase === 'string' && typeof out.hasta === 'number' ? { uid, pase: out.pase, hasta: out.hasta } : null;
 }
 
 async function withPass(path: string, signal?: AbortSignal, headers?: Record<string, string>): Promise<Response | null> {
-  pass ??= extRead<typeof pass>(AKLORE, PASS, null);
   if (!path.startsWith('/app/biblioteca/') || !pass || pass.uid !== activeProfileId() || pass.hasta < Date.now()) return null;
   const resp = await nubeFetch(`${NUBE}${path}`, { headers: { ...headers, accept: `*/*;pase=${pass.pase}` }, ...(signal ? { signal } : {}) });
   return resp.status === 401 ? null : resp;
@@ -64,6 +61,7 @@ export async function fromCloud(path: string, signal?: AbortSignal, headers?: Re
   const body = (await resp.json().catch(() => null)) as { error?: string } | null;
   if (resp.status === 403) {
     // La nube dice que esta cuenta ya no la tiene activada (venció o es otra cuenta): access.ts lo anota.
+    pass = null;
     window.dispatchEvent(new Event(LORE_LOCKED_EVENT));
     throw fail(tr('Activa la Biblioteca con tu correo institucional.'));
   }

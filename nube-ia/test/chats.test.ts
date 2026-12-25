@@ -47,6 +47,9 @@ describe('descubrimiento y OAuth', () => {
     for (const uri of [CLAUDE, 'https://chatgpt.com/connector_platform_oauth_redirect', 'http://localhost:3334/cb', 'http://127.0.0.1:9/cb']) {
       expect((await a.pedir('/register', { json: { client_name: 'X', redirect_uris: [uri] } })).estado).toBe(201);
     }
+    // Lo que no dice cuánto pesa tampoco se lee entero.
+    const enorme = new ReadableStream({ start: (c) => { for (let i = 0; i < 64; i++) c.enqueue(new TextEncoder().encode('x'.repeat(65_536))); c.close(); } });
+    expect((await a.pedir('/register', { method: 'POST', body: enorme })).estado).toBe(400);
     // Registrarse no escribe en la base: nadie puede llenarla ni gastar su cupo, y el registro no caduca al día siguiente.
     for (let i = 0; i < 30; i++) await registrar();
     expect(await a.sql('SELECT count(*) AS n FROM clients')).toEqual([{ n: 0 }]);
@@ -146,13 +149,12 @@ describe('descubrimiento y OAuth', () => {
   it('equivocarse no estropea el código de nadie; quien prueba sin parar, espera', async () => {
     const par = await a.pedir('/app/pair', { method: 'POST', token: sesion(cuenta()) });
     const cliente = await registrar();
-    for (let i = 0; i < 40; i++) expect((await autorizar(cliente, `MALO-${String(i).padStart(4, '0')}`, '10.0.0.2')).estado).toBe(400);
-    // Con los cien fallos de una dirección, esa dirección espera, aunque acierte…
-    const clave = (await a.sql("SELECT clave FROM lore_envios WHERE clave GLOB 'codigo:*' AND n = 40 AND clave <> 'codigo:todos'"))[0].clave as string;
-    expect(clave).not.toContain('10.0.0.2');
-    await a.sql('UPDATE lore_envios SET n = 100 WHERE clave = ?', clave);
+    // Con cien fallos, una dirección espera, aunque acierte…
+    const fallos = await Promise.all(Array.from({ length: 100 }, (_, i) => autorizar(cliente, `MALO-${String(i).padStart(4, '0')}`, '10.0.0.2')));
+    expect(fallos.every((r) => r.estado === 400)).toBe(true);
     const freno = await autorizar(cliente, par.datos.code, '10.0.0.2');
     expect([freno.estado, freno.texto.includes('Espera diez minutos')]).toEqual([429, true]);
+    expect(await a.sql("SELECT count(*) AS n FROM lore_envios WHERE clave GLOB 'codigo:*'")).toEqual([{ n: 0 }]);
     // …y las demás siguen entrando.
     expect((await autorizar(cliente, par.datos.code, '10.0.0.3')).estado).toBe(302);
   });

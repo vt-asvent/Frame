@@ -177,7 +177,7 @@ describe('Biblioteca 2: la carpeta «AK Lore» de Drive', () => {
 
   it('con el pase del índice, una petición por archivo y sin preguntarle nada a nadie', async () => {
     const { pase, hasta } = (await ver('')).datos as { pase: string; hasta: number };
-    expect(hasta).toBeGreaterThan(Date.now() + 23 * 3_600_000);
+    expect(hasta).toBeGreaterThan(Date.now() + 5 * 3_600_000);
     // Cabe en `accept`, que el navegador manda sin pedir permiso antes (hasta 128 letras y sin signos raros).
     const accept = `*/*;pase=${pase}`;
     expect(accept.length).toBeLessThan(128);
@@ -189,7 +189,7 @@ describe('Biblioteca 2: la carpeta «AK Lore» de Drive', () => {
     expect((await con('/biblioteca/tarjetas/fisica-guia')).datos.de).toBe('fisica-guia');
     expect(PREGUNTAS).toEqual(preguntas);
     // Solo sirve para eso, y no se falsifica.
-    for (const ruta of ['/pair', '/status', '/lore', '/horario']) expect((await con(ruta)).estado, ruta).toBe(401);
+    for (const ruta of ['/biblioteca', '/pair', '/status', '/lore', '/horario']) expect((await con(ruta)).estado, ruta).toBe(401);
     const otro = Buffer.from(pase, 'base64url');
     otro[0]! ^= 1;
     expect((await con('/biblioteca/archivo/guia-fisica-001', `*/*;pase=${otro.toString('base64url')}`)).estado).toBe(401);
@@ -362,6 +362,9 @@ describe('Biblioteca 2: la carpeta «AK Lore» de Drive', () => {
       expect([tramo.estado, tramo.texto]).toEqual([206, pdfDe('guia-fisica-001').slice(5, 10)]);
       expect((await con('/vista/guia-fisica-001')).estado).toBe(200);
       expect((await con('/archivo/no-existe-nunca')).estado).toBe(404);
+      // Lo apartado sigue apartado, y lo de `_Biblioteca` solo enseña su portada.
+      for (const id of ['archivo-viejo-1', 'oculto-punto-1', 'tarjetas-fis-01', 'carpeta-fis-001']) expect((await con(`/archivo/${id}`)).estado, id).toBe(404);
+      expect((await con('/vista/archivo-viejo-1')).estado).toBe(404);
       // Lo mismo con la sesión, sin pase (las apps que no lo conocen).
       expect((await ver('/archivo/guia-fisica-001')).estado).toBe(200);
       // El índice sí la necesita: lo dice, y la app enseña su copia.

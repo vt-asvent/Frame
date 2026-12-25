@@ -313,7 +313,7 @@ async function leerCarpeta(env: Env, v: Vuelta, estado: Record<string, string>, 
 // Lo que pide la app
 // ------------------------------------------------------------
 
-/** El índice por partes, con el pase del día. Con `si` igual al último, solo dice que no cambió (una lectura de D1). */
+/** El índice por partes, con un pase nuevo. Con `si` igual al último, solo dice que no cambió (una lectura de D1). */
 export async function bibliotecaIndice(env: Env, owner: string, url: URL): Promise<Response> {
   const n = Number(url.searchParams.get('parte') ?? '0');
   const parte = Number.isInteger(n) && n >= 0 && n < 1000 ? n : -1;
@@ -368,14 +368,33 @@ async function nodoDe(env: Env, id: string): Promise<Nodo | null> {
       .first<Nodo>();
   } catch (e) {
     console.error('biblioteca sin base', String(e).slice(0, 120));
-    const r = await drive(env, `files/${encodeURIComponent(id)}?fields=name,mimeType,size,trashed,thumbnailLink`);
-    const f = r?.ok ? ((await r.json().catch(() => null)) as { name: string; mimeType: string; size?: string; trashed?: boolean; thumbnailLink?: string } | null) : null;
-    if (!f) {
-      if (r?.status === 404) return null;
-      throw e;
-    }
-    return { nombre: f.name, mime: f.mimeType, tamano: Number(f.size ?? 0), dentro: f.trashed ? 0 : 1, apartado: /^[_.]/.test(f.name) ? 1 : 0, propio: 0, enlace: f.thumbnailLink ?? null };
+    return nodoSegunDrive(env, id, e);
   }
+}
+
+/** Lo mismo, preguntándole a Drive: qué es y de qué carpetas cuelga, hasta la última que ve el lector (la raíz). */
+async function nodoSegunDrive(env: Env, id: string, error: unknown): Promise<Nodo | null> {
+  type Ficha = { name: string; mimeType: string; size?: string; trashed?: boolean; thumbnailLink?: string; parents?: string[] };
+  const ficha = async (cual: string): Promise<Ficha | null> => {
+    const r = await drive(env, `files/${encodeURIComponent(cual)}?fields=name,mimeType,size,trashed,thumbnailLink,parents`);
+    if (r?.status === 404) return null;
+    const f = r?.ok ? ((await r.json().catch(() => null)) as Ficha | null) : null;
+    if (!f) throw error;
+    return f;
+  };
+  const f = await ficha(id);
+  if (!f) return null;
+  const nombres = [f.name];
+  for (let padre = f.parents?.[0], i = 0; padre && i < 12; i++) {
+    const p = await ficha(padre);
+    if (!p) break;
+    nombres.push(p.name);
+    padre = p.parents?.[0];
+  }
+  nombres.pop();
+  const propio = nombres.at(-1) === '_Biblioteca';
+  if (propio) nombres.pop();
+  return { nombre: f.name, mime: f.mimeType, tamano: Number(f.size ?? 0), dentro: f.trashed ? 0 : 1, apartado: Number(nombres.some((n) => /^[_.]/.test(n))), propio: Number(propio), enlace: f.thumbnailLink ?? null };
 }
 
 const TIPOS_SERVIBLES = /^(application\/(pdf|json|msword|vnd\.openxmlformats-officedocument\.[a-z.]+|vnd\.ms-[a-z.]+|vnd\.oasis\.opendocument\.[a-z.]+|epub\+zip)|image\/(jpeg|png|webp|gif)|audio\/(mpeg|mp4|ogg|wav|x-wav|webm|aac|x-m4a)|video\/(mp4|webm|quicktime)|text\/(plain|csv|markdown))$/;

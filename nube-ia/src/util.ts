@@ -77,7 +77,7 @@ export async function verifyToken<T extends { p: string; e: number }>(env: Env, 
 }
 
 const PASE = text.encode('biblioteca');
-const PASE_MS = 24 * 3_600_000;
+const PASE_MS = 6 * 3_600_000;
 
 /** Los 16 bytes de la firma de un pase: cuenta y caducidad, y solo para la Biblioteca. */
 async function firmaDePase(env: Env, datos: Uint8Array): Promise<Uint8Array> {
@@ -88,7 +88,7 @@ async function firmaDePase(env: Env, datos: Uint8Array): Promise<Uint8Array> {
 }
 
 /**
- * El pase de la Biblioteca: 48 letras que valen un día y solo sirven para leer su material. Con él, cada archivo
+ * El pase de la Biblioteca: 48 letras que valen seis horas y solo sirven para leer su material. Con él, cada archivo
  * y cada portada es una petición y no dos (cabe en `accept`, que el navegador deja pasar sin pedir permiso antes),
  * y no hay que preguntarle nada a Supabase ni a la base, aunque no respondan.
  */
@@ -130,6 +130,17 @@ export async function pedir(url: string, init: RequestInit = {}, ms = 12_000): P
   } finally {
     clearTimeout(reloj);
   }
+}
+
+/** El cuerpo como texto; `null` si pasa de `max` letras: lo que sobra ni se lee. */
+export async function cuerpo(req: Request, max: number): Promise<string | null> {
+  const letras = new TextDecoder();
+  let s = '';
+  for await (const parte of (req.body ?? []) as AsyncIterable<Uint8Array>) {
+    s += letras.decode(parte, { stream: true });
+    if (s.length > max) return null;
+  }
+  return s + letras.decode();
 }
 
 /** Los topes del plan gratis son de toda la cuenta de Cloudflare y vuelven a medianoche UTC (las 19:00 en Perú). */

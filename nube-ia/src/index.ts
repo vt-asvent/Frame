@@ -12,7 +12,7 @@ import { hasLoreAccess, loreAccess, loreActivate, loreSendCode } from './lore-ac
 import { accessFrom, authorize, metadata, newPairing, ownerStatus, register, token } from './oauth';
 import { salud } from './salud';
 import { callerFromApp } from './supabase';
-import { cuentaDelPase, type Env, fallo, json, random, relayOf, signToken, verifyToken } from './util';
+import { cuentaDelPase, cuerpo, type Env, fallo, json, random, relayOf, signToken, verifyToken } from './util';
 
 export { FrameRelay } from './relay';
 
@@ -42,8 +42,8 @@ async function mcp(req: Request, env: Env, origin: string): Promise<Response> {
   if (!access) return denied();
   if (req.method === 'DELETE') return new Response(null, { status: 204 });
   if (req.method !== 'POST') return new Response(null, { status: 405, headers: { allow: 'POST' } });
-  const raw = await req.text();
-  if (raw.length > MAX_BODY) return json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Request too large' } }, 413);
+  const raw = await cuerpo(req, MAX_BODY);
+  if (raw === null) return json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Request too large' } }, 413);
   const out = await relayOf(env, access.o).mcp(raw, { gen: access.g, client: access.n, chat: access.k });
   if (out.status === 401) return denied();
   if (out.body === undefined) return new Response(null, { status: out.status });
@@ -53,7 +53,8 @@ async function mcp(req: Request, env: Env, origin: string): Promise<Response> {
 /** Lo que pide la app, con su sesión de Frame; la Biblioteca, también con su pase. */
 async function app(req: Request, env: Env, path: string, url: URL, luego: (p: Promise<unknown>) => void): Promise<Response> {
   const biblioteca = /^\/app\/(biblioteca|lore)(?:\/(archivo|vista|tarjetas)\/(.+))?$/.exec(path);
-  let owner = biblioteca?.[1] === 'biblioteca' && req.method === 'GET' ? await cuentaDelPase(env, req) : null;
+  // El pase solo abre lo que hay dentro. El índice, que es quien da el siguiente, pide siempre la sesión: un pase no se renueva solo.
+  let owner = biblioteca?.[1] === 'biblioteca' && biblioteca[2] && req.method === 'GET' ? await cuentaDelPase(env, req) : null;
   if (!owner) {
     const caller = await callerFromApp(env, req.headers.get('authorization'));
     // 401 solo si Supabase dijo que esa sesión no vale. Si no se le pudo preguntar, la sesión

@@ -375,7 +375,7 @@ export async function crearArnes(): Promise<Arnes> {
       cab['content-type'] = 'application/x-www-form-urlencoded';
       body = new URLSearchParams(init.form).toString();
     }
-    const r = await mf.dispatchFetch(`${ORIGEN}${ruta}`, { method: init.method ?? (body ? 'POST' : 'GET'), headers: cab, body, redirect: 'manual' } as never);
+    const r = await mf.dispatchFetch(`${ORIGEN}${ruta}`, { method: init.method ?? (body ? 'POST' : 'GET'), headers: cab, body, redirect: 'manual', ...(body instanceof ReadableStream ? { duplex: 'half' } : {}) } as never);
     const texto = await r.text();
     let datos: unknown = null;
     try {

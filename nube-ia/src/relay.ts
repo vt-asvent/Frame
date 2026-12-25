@@ -32,6 +32,12 @@ export const CHAT_MS = 180 * 86_400_000;
 /** Un chat puede refrescar dos veces a la vez con la misma llave: por un momento, las dos reciben la misma siguiente. */
 const GRACE_MS = 5 * 60_000;
 const MAX_CHATS = 20;
+/**
+ * Fallos cada diez minutos al escribir el código de Frame: por dirección (una clase entera sale por una sola) y entre
+ * todas. Hay 31⁸ códigos: con estos topes, acertar uno ajeno es cosa de una vez en millones de años.
+ */
+const TRIES_PER_IP = 100;
+const TRIES_ALL = 3000;
 
 export const OFFLINE =
   'Frame no está abierta en ningún equipo con esta cuenta, o no tiene activados los chats en la web (Extensiones › Conexiones con IA). Pide al usuario que la abra y vuelve a intentarlo.';
@@ -136,6 +142,8 @@ export class FrameRelay extends DurableObject<Env> {
   private chatsCache: Record<string, Chat> | undefined;
   private gen: number | undefined;
   private spent: Record<string, number> = {};
+  private misses = new Map<string, number>();
+  private missesSlot = 0;
   private tokens = RATE;
   private refilled = Date.now();
 
@@ -352,6 +360,20 @@ export class FrameRelay extends DurableObject<Env> {
     }
     const out = await this.dispatch(body as Rpc, meta.client);
     return out ? { status: 200, body: JSON.stringify(out) } : { status: 202 };
+  }
+
+  // ---------------- Los códigos (el relé «codigos», uno para todo Frame) ----------------
+
+  /** ¿Puede esta dirección probar otro código? */
+  async mayTry(who: string): Promise<boolean> {
+    const slot = Math.floor(Date.now() / 600_000);
+    if (slot !== this.missesSlot) this.misses.clear();
+    this.missesSlot = slot;
+    return (this.misses.get(who) ?? 0) < TRIES_PER_IP && (this.misses.get('') ?? 0) < TRIES_ALL;
+  }
+
+  async missed(who: string): Promise<void> {
+    for (const k of [who, '']) this.misses.set(k, (this.misses.get(k) ?? 0) + 1);
   }
 
   // ---------------- Por dentro ----------------

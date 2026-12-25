@@ -10,20 +10,15 @@
 // minutos, porque es lo único que hay que buscar sin saber de quién es.
 import { LOGO } from './logo';
 import { CHAT_MS } from './relay';
-import { type Env, esCupo, huella, json, random, relayOf, sha256, signToken, verifyToken } from './util';
+import { cuerpo, type Env, esCupo, huella, json, random, relayOf, sha256, signToken, verifyToken } from './util';
 
 const ACCESS_SECONDS = 3600;
 const CODE_MS = 5 * 60_000;
 const PAIR_MS = 10 * 60_000;
 /** Códigos vivos por cuenta: pedir otro anula los más viejos. */
 const PAIRS_PER_OWNER = 3;
-/**
- * Fallos cada diez minutos: por dirección (una clase entera sale por una sola) y entre todas. Hay 31⁸ códigos: con
- * estos topes, acertar uno ajeno es cosa de una vez en millones de años, y equivocarse no estropea el de nadie.
- */
-const TRIES_PER_IP = 100;
-const TRIES_ALL = 3000;
-const MAX_REGISTER = 8_192;
+/** Lo más que ocupa un registro, un código o un pedido de llaves. */
+const MAX_FORM = 8_192;
 const MAX_REDIRECTS = 5;
 
 /** Acceso de un chat: cuenta, chat, su nombre, generación de permisos y caducidad. */
@@ -111,12 +106,11 @@ export function allowedRedirect(uri: string): boolean {
 const secretOf = (env: Env, id: string) => huella(env, 'secreto', id);
 
 export async function register(req: Request, env: Env): Promise<Response> {
-  const raw = Number(req.headers.get('content-length') ?? 0) > MAX_REGISTER ? '' : await req.text();
   let body: { client_name?: unknown; redirect_uris?: unknown; token_endpoint_auth_method?: unknown } | null = null;
   try {
-    if (raw.length <= MAX_REGISTER) body = JSON.parse(raw);
+    body = JSON.parse((await cuerpo(req, MAX_FORM)) ?? '');
   } catch {
-    /* no es JSON: sin direcciones, se rechaza abajo */
+    /* no es JSON, o es enorme: sin direcciones, se rechaza abajo */
   }
   const redirects = Array.isArray(body?.redirect_uris) ? body.redirect_uris.filter((u): u is string => typeof u === 'string') : [];
   if (!redirects.length || redirects.length > MAX_REDIRECTS || !redirects.every(allowedRedirect)) return json({ error: 'invalid_redirect_uri' }, 400);
@@ -292,14 +286,14 @@ ${body}</main></body></html>`;
 const FIELDS = ['client_id', 'redirect_uri', 'state', 'code_challenge', 'code_challenge_method', 'scope', 'resource', 'response_type'];
 
 export async function authorize(req: Request, env: Env): Promise<Response> {
-  const from = req.method === 'POST' ? await req.formData() : new URL(req.url).searchParams;
-  const fields = Object.fromEntries(FIELDS.map((k) => [k, String(from.get(k) ?? '')])) as Record<string, string>;
+  const from = req.method === 'POST' ? new URLSearchParams((await cuerpo(req, MAX_FORM)) ?? '') : new URL(req.url).searchParams;
+  const fields: Record<string, string> = Object.fromEntries(FIELDS.map((k) => [k, from.get(k) ?? '']));
   const redirect = fields.redirect_uri ?? '';
   const client = await verifyToken<Client>(env, fields.client_id ?? '', 'c');
   if (!client?.r.includes(redirect) || fields.response_type !== 'code' || fields.code_challenge_method !== 'S256' || !fields.code_challenge) return page(req, '', {}, 'broken');
   if (req.method !== 'POST') return page(req, client.m, fields);
 
-  const pairing = await spendPairing(env, String(from.get('code') ?? ''), req.headers.get('cf-connecting-ip') ?? '').catch((e): 'later' => {
+  const pairing = await spendPairing(env, from.get('code') ?? '', req.headers.get('cf-connecting-ip') ?? '').catch((e): 'later' => {
     console.error('código', esCupo(e) ? 'sin cupo' : String(e).slice(0, 120));
     return 'later';
   });
@@ -315,19 +309,16 @@ export async function authorize(req: Request, env: Env): Promise<Response> {
 export const normalizeCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 /**
- * Gasta el código de una vez. Los fallos se cuentan por dirección (solo su huella, y un día como mucho) y entre
- * todas: quien prueba códigos se queda esperando, y los de los demás siguen valiendo.
+ * Gasta el código de una vez. Los fallos los cuenta un relé aparte, en memoria (relay.ts): quien prueba códigos se
+ * queda esperando, los de los demás siguen valiendo y la base no gasta ni una escritura en ello.
  */
 export async function spendPairing(env: Env, code: string, ip: string): Promise<{ owner: string; gen: number } | 'wrong' | 'wait'> {
-  const now = Date.now();
-  const slot = new Date(now).toISOString().slice(0, 15);
-  const keys = [`codigo:${await huella(env, 'ip', ip)}`, 'codigo:todos'];
-  const { results } = await env.DB.prepare('SELECT clave, n FROM lore_envios WHERE clave IN (?, ?) AND tramo = ?').bind(...keys, slot).all<{ clave: string; n: number }>();
-  if (results.some((r) => r.n >= (r.clave === keys[1] ? TRIES_ALL : TRIES_PER_IP))) return 'wait';
-  const row = await env.DB.prepare('DELETE FROM pairings WHERE code=?1 AND expires>=?2 RETURNING owner, gen').bind(await sha256(normalizeCode(code)), now).first<{ owner: string; gen: number }>();
+  const guard = relayOf(env, 'codigos');
+  const who = await huella(env, 'ip', ip);
+  if (!(await guard.mayTry(who))) return 'wait';
+  const row = await env.DB.prepare('DELETE FROM pairings WHERE code=?1 AND expires>=?2 RETURNING owner, gen').bind(await sha256(normalizeCode(code)), Date.now()).first<{ owner: string; gen: number }>();
   if (row) return row;
-  const count = env.DB.prepare('INSERT INTO lore_envios (clave, tramo, n) VALUES (?, ?, 1) ON CONFLICT (clave, tramo) DO UPDATE SET n = n + 1');
-  await env.DB.batch(keys.map((k) => count.bind(k, slot)));
+  await guard.missed(who);
   return 'wrong';
 }
 
@@ -345,7 +336,7 @@ async function issue(env: Env, name: string, base: Pick<Refresh, 'o' | 'g' | 'c'
 }
 
 export async function token(req: Request, env: Env): Promise<Response> {
-  const form = new URLSearchParams(await req.text());
+  const form = new URLSearchParams((await cuerpo(req, MAX_FORM)) ?? '');
   let id = form.get('client_id') ?? '';
   let secret = form.get('client_secret') ?? '';
   const basic = req.headers.get('authorization');
