@@ -110,6 +110,11 @@ impl Puente {
         Sitio::de(self.almacen.raiz(), camino).ok_or(Falla::Lote)
     }
 
+    /// Dónde escribir algo que manda la página, o que ella nombra. Un enlace no: los hace el programa con lo que la persona elige.
+    pub fn sitio_nuevo(&self, camino: &str) -> Result<Sitio, Falla> {
+        self.sitio(camino).and_then(|s| if s.es_enlace() { Err(Falla::Lote) } else { Ok(s) })
+    }
+
     /// `camino\ndesde total cuando\nbase64`. Con `-` de total, aún no se sabe cuánto medirá: sigue llegando.
     fn archivo(&self, cuerpo: &str) -> Result<u64, Falla> {
         let mut lineas = cuerpo.splitn(3, '\n');
@@ -123,14 +128,14 @@ impl Puente {
             Ok(total) => hasta == total,
             Err(_) => false,
         };
-        self.sitio(camino)?.escribir(desde, &bytes, entero.then_some(cuando))?;
+        self.sitio_nuevo(camino)?.escribir(desde, &bytes, entero.then_some(cuando))?;
         Ok(entero.into())
     }
 
     /// Una canción de la carpeta de música que Android tenía junto a esta (`musica/<id>.<tipo>`): cambia de sitio.
     fn adoptar(&self, cuerpo: &str) -> Result<u64, Falla> {
         let camino = cuerpo.lines().next().unwrap_or_default();
-        let sitio = self.sitio(camino)?;
+        let sitio = self.sitio_nuevo(camino)?;
         let nombre = camino.rsplit('/').next().unwrap_or_default();
         let origen = self.almacen.raiz().parent().ok_or(Falla::Disco)?.join("musica").join(nombre);
         sitio.traer(&origen, true).map(|_| 1)

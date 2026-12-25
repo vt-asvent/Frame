@@ -22,6 +22,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const CARPETA: &str = "archivos";
 const PARTE: &str = ".parte";
 const ENLACE: &str = ".enlace";
+/// La única clase que puede ser un enlace. Los enlaces solo los hace el programa (`enlazar`), nunca la página.
+const ENLAZABLE: &str = "adjunto";
 /// Las clases cuyos archivos conservan su nombre, cada uno en su carpeta.
 const CON_NOMBRE: &[&str] = &["documento", "adjunto"];
 /// La que se escribe mientras ocurre: cada trozo, al plato.
@@ -57,6 +59,12 @@ fn nombre_real(nombre: &str) -> bool {
         && !nombre.starts_with(['.', ' '])
         && !matches!(raiz.as_str(), "con" | "prn" | "aux" | "nul")
         && !puerto
+}
+
+/// Un archivo de un disco de este equipo. Con una ruta de red (`\\equipo\carpeta`), solo mirar si existe ya hace que Windows se
+/// identifique ante ese equipo: esos se guardan como copia.
+fn se_puede_enlazar(destino: &Path) -> bool {
+    destino.is_absolute() && (cfg!(not(windows)) || !destino.to_string_lossy().starts_with(['\\', '/']))
 }
 
 fn sin_porcentajes(texto: &str) -> Option<String> {
@@ -105,14 +113,19 @@ impl Sitio {
         self.dir.join(format!("{}{PARTE}", self.nombre))
     }
 
+    /// ¿Es un enlace al archivo de la persona? Solo `adjunto/<id>.enlace`: un documento que se llame «algo.enlace» es un
+    /// documento, venga de donde venga, y lo que diga dentro no lleva a ningún sitio.
+    pub fn es_enlace(&self) -> bool {
+        self.clase == ENLAZABLE && self.dir.file_name() == Some(OsStr::new(ENLAZABLE)) && self.nombre.strip_suffix(ENLACE) == Some(&self.id)
+    }
+
     /// El archivo. De un enlace, el de la persona, allí donde lo tenga.
     pub fn ruta(&self) -> Option<PathBuf> {
         let aqui = self.dir.join(&self.nombre);
-        if !self.nombre.ends_with(ENLACE) {
+        if !self.es_enlace() {
             return Some(aqui);
         }
-        let destino = PathBuf::from(fs::read_to_string(aqui).ok()?);
-        destino.is_absolute().then_some(destino)
+        Some(PathBuf::from(fs::read_to_string(aqui).ok()?)).filter(|d| se_puede_enlazar(d))
     }
 
     /// Un trozo, a continuación de los `desde` bytes que ya llegaron. Con `fin` (cuándo cambió), es el último.
@@ -125,6 +138,14 @@ impl Sitio {
         };
         if f.metadata()?.len() != desde {
             return Err(Falla::Viejo);
+        }
+        // Un documento puede venir de cualquier parte: con esta marca, Windows y Office lo abren con cautela, como a una
+        // descarga. Al empezarlo, y no al acabar: escribirla cambia la fecha del archivo. Si la persona la quita, no vuelve.
+        #[cfg(windows)]
+        if desde == 0 && CON_NOMBRE.contains(&self.clase.as_str()) && !self.es_enlace() {
+            let mut marca = parte.as_os_str().to_owned();
+            marca.push(":Zone.Identifier");
+            let _ = fs::write(marca, "[ZoneTransfer]\r\nZoneId=3\r\n");
         }
         let hecho = (|| {
             f.seek(SeekFrom::End(0))?;
@@ -158,14 +179,7 @@ impl Sitio {
     fn dar_nombre(&self, parte: &Path) -> Result<(), Falla> {
         let destino = self.dir.join(&self.nombre);
         mover(parte, &destino)?;
-        // Un documento puede venir de cualquier parte: con esta marca, Windows y Office lo abren con cautela, como a una
-        // descarga. Se pone una vez: si la persona la quita, no vuelve.
-        #[cfg(windows)]
-        if CON_NOMBRE.contains(&self.clase.as_str()) && !self.nombre.ends_with(ENLACE) {
-            let mut marca = destino.as_os_str().to_owned();
-            marca.push(":Zone.Identifier");
-            let _ = fs::write(marca, "[ZoneTransfer]\r\nZoneId=3\r\n");
-        }
+
         #[cfg(unix)]
         File::open(&self.dir)?.sync_all()?;
         for otro in self.hermanos().filter(|r| *r != destino) {
@@ -193,7 +207,7 @@ impl Sitio {
 
     /// Lo deja enlazado al archivo de la persona, donde ella lo tiene.
     pub fn enlazar(&self, destino: &Path) -> Result<(), Falla> {
-        if !self.nombre.ends_with(ENLACE) || !destino.is_absolute() || !destino.is_file() {
+        if !self.es_enlace() || !se_puede_enlazar(destino) || !destino.is_file() {
             return Err(Falla::Lote);
         }
         self.escribir(0, destino.to_string_lossy().as_bytes(), Some(super::ahora_ms()))

@@ -10,9 +10,9 @@ export async function adoptGooglePicture(uid: string, url: string | undefined): 
   if (!uid || !url) return;
   const key = `profileAvatar_${uid}`;
   try {
-    if (await hasFile('imagen', key)) return;
+    if (await hasFile('imagen', key, uid)) return;
     const response = await fetch(url.replace(/=s\d+(-c)?/, '=s256$1'));
-    if (response.ok) await saveImage(key, await blobToDataUrl(await response.blob()), { at: 0 });
+    if (response.ok) await saveImage(key, await blobToDataUrl(await response.blob()), { who: uid, at: 0 });
   } catch {
     /* la foto es un extra: nunca frena la entrada */
   }

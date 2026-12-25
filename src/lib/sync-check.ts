@@ -239,7 +239,7 @@ export async function computeSyncIssues(uid: string): Promise<SyncIssue[]> {
     for (const row of Array.isArray(group.rows) ? (group.rows as Record<string, unknown>[]) : []) {
       const attachments = Array.isArray(row.attachments) ? (row.attachments as { id?: string; kind?: string; label?: string }[]) : [];
       for (const attachment of attachments) {
-        if (attachment.kind !== 'file' || !attachment.id || (await hasAttachment(attachment.id))) continue;
+        if (attachment.kind !== 'file' || !attachment.id || (await hasAttachment(attachment.id, uid))) continue;
         issues.push({
           id: `file:${attachment.id}`,
           kind: 'attachment',

@@ -248,11 +248,11 @@ async function reconcile(uid: string, onlyKeys?: Set<string>): Promise<Reconcile
     if (isEntityImageKey(key)) {
       if (refs.has(key) || !entry || entry.gone || !entry.h) continue;
       try {
-        if (await hasFile('imagen', localKey)) continue;
+        if (await hasFile('imagen', localKey, uid)) continue;
         const { data: blob, error } = await supabase.storage.from(BUCKET).download(objectPath(uid, key, entry.h));
         if (error || !blob) throw new Error(error?.message ?? tr('descarga vacía'));
         const dataUrl = await blobToDataUrl(blob);
-        await saveImage(localKey, dataUrl, { fromSync: true, at: entry.m ?? 0 });
+        await saveImage(localKey, dataUrl, { who: uid, fromSync: true, at: entry.m ?? 0 });
         base[key] = { l: await fingerprint(dataUrl), r: entry.h };
       } catch {
         allOk = false;
@@ -261,7 +261,7 @@ async function reconcile(uid: string, onlyKeys?: Set<string>): Promise<Reconcile
     }
     try {
       const known = base[key];
-      const record = await imageRecord(localKey).catch(() => null);
+      const record = await imageRecord(localKey, uid).catch(() => null);
       const localData = record?.dataUrl ?? null;
       const localHash = localData ? await fingerprint(localData) : null;
       const deletedAt = deleted[key];
@@ -286,13 +286,13 @@ async function reconcile(uid: string, onlyKeys?: Set<string>): Promise<Reconcile
 
       const pullRemote = async () => {
         if (!remoteHash) {
-          if (localData) await deleteImage(localKey, { fromSync: true });
+          if (localData) await deleteImage(localKey, { who: uid, fromSync: true });
           base[key] = { l: null, r: null };
         } else {
           const { data: blob, error } = await supabase.storage.from(BUCKET).download(objectPath(uid, key, remoteHash));
           if (error || !blob) throw new Error(error?.message ?? tr('descarga vacía'));
           const dataUrl = await blobToDataUrl(blob);
-          await saveImage(localKey, dataUrl, { fromSync: true, at: entry?.m ?? 0 });
+          await saveImage(localKey, dataUrl, { who: uid, fromSync: true, at: entry?.m ?? 0 });
           base[key] = { l: await fingerprint(dataUrl), r: remoteHash };
           announceLegacy(key);
         }

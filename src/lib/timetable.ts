@@ -297,7 +297,7 @@ export async function addTimetable(uid: string, month: string, dataUrl: string):
   // La ficha antes que la foto: image-sync solo sube la foto de un horario que ya es de este perfil.
   writeTimetables(uid, [...readTimetables(uid), timetable]);
   try {
-    await saveImage(timetable.image, dataUrl);
+    await saveImage(timetable.image, dataUrl, { who: uid });
   } catch (error) {
     writeTimetables(uid, readTimetables(uid).filter((item) => item.id !== id));
     throw error;
@@ -316,7 +316,7 @@ export async function removeTimetable(uid: string, id: string): Promise<void> {
   );
   // La foto de antes de la 1.9.0 la sigue usando el vistazo del borde
   // izquierdo de Frame con su clave de siempre: se borra igual, es la misma.
-  await deleteImage(localImageKey(uid, gone)).catch(() => undefined);
+  await deleteImage(localImageKey(uid, gone), { who: uid }).catch(() => undefined);
 }
 
 export function selectTimetable(uid: string, id: string | null): void {

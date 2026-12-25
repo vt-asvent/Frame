@@ -544,7 +544,7 @@ async function inventory(ctx: WireContext, deviceId: string, state: RelayState):
       if (a.kind !== 'file') continue;
       const key = `a:${a.id}`;
       attachments.set(key, { taskName: task.name });
-      if (await hasAttachment(a.id).catch(() => false)) {
+      if (await hasAttachment(a.id, ctx.uid).catch(() => false)) {
         have.add(key);
         uploadable.set(key, 'attachment');
       }
@@ -567,7 +567,7 @@ async function inventory(ctx: WireContext, deviceId: string, state: RelayState):
     const key = imageItemKey(ref);
     images.set(key, ref);
     if (!imagesHere.has(key)) {
-      const local = await imageRecord(ref.id).catch(() => null);
+      const local = await imageRecord(ref.id, ctx.uid).catch(() => null);
       if (local && (await fingerprint(local.dataUrl)) === ref.h) imagesHere.add(key);
     }
     if (imagesHere.has(key)) {
@@ -882,7 +882,7 @@ async function uploadSongMeta(drive: Drive, root: string, userTag: string, key: 
     fileName: song.fileName,
     ...(song.duration ? { duration: song.duration } : {}),
     ...(song.isFavorite ? { isFavorite: true } : {}),
-    lyrics: await storedLyrics(song.id).catch(() => null),
+    lyrics: await storedLyrics(song.id, song.owner).catch(() => null),
   };
   return drive.upload(
     { name: `${songDriveName(song)}.frame.json`, parents: [root], mimeType: 'application/json', appProperties: { frameWire: 'meta', key, user: userTag } },
@@ -1430,7 +1430,7 @@ async function receive(drive: Drive, item: RelayItem, metas: Map<string, DriveFi
         owner: ctx.uid,
       };
       await storeSongFile(song, new File([blob], fileName, { type: blob.type || 'audio/mpeg' }));
-      if (meta.lyrics) await importLyrics(song.id, meta.lyrics).catch(() => undefined);
+      if (meta.lyrics) await importLyrics(song.id, meta.lyrics, ctx.uid).catch(() => undefined);
       inv.ids[song.id] = item.key;
       arrived.push(song);
       return true;
@@ -1442,7 +1442,7 @@ async function receive(drive: Drive, item: RelayItem, metas: Map<string, DriveFi
       const dataUrl = await blobToDataUrl(await drive.download(item.id));
       // La huella de la imagen ya dice si llegó entera.
       if ((await fingerprint(dataUrl)) !== h) return false;
-      await saveImage(imageKey, dataUrl, { fromSync: true, at: current.at });
+      await saveImage(imageKey, dataUrl, { who: ctx.uid, fromSync: true, at: current.at });
       imagesHere.add(item.key);
       return true;
     }
@@ -1491,7 +1491,7 @@ async function send(
     blob = file;
     name = songDriveName(song);
   } else if (job.kind === 'attachment') {
-    const file = await readAttachment(job.key.slice(2), false).catch(() => null);
+    const file = await readAttachment(job.key.slice(2), false, inv.uid).catch(() => null);
     if (!file || file.size > MAX_FILE) return null;
     blob = file;
     name = safeName(file.name);
@@ -1503,7 +1503,7 @@ async function send(
     name = safeName(`${tr('Grabación')} · ${card.name || card.id}`) + (/mp4|m4a|aac/.test(audio.type) ? '.m4a' : /mpeg|mp3/.test(audio.type) ? '.mp3' : '.webm');
   } else if (job.kind === 'image') {
     const ref = inv.images.get(job.key);
-    blob = ref ? await readFile('imagen', ref.id).catch(() => null) : null;
+    blob = ref ? await readFile('imagen', ref.id, inv.uid).catch(() => null) : null;
     if (!ref || !blob) return null;
     const entity = entityOfImage(inv.uid, ref.id);
     name = safeName(`${tr('Imagen')} · ${entity?.name ?? ref.id}`) + (blob.type === 'image/png' ? '.png' : blob.type === 'image/webp' ? '.webp' : '.jpg');

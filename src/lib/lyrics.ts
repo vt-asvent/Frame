@@ -102,9 +102,9 @@ export function betterLyrics(a: SongLyrics | null, b: SongLyrics | null): SongLy
 }
 
 /** Letra guardada de una canción, o null si no tiene. */
-export async function storedLyrics(songId: string): Promise<SongLyrics | null> {
+export async function storedLyrics(songId: string, who?: string): Promise<SongLyrics | null> {
   try {
-    const file = await readFile('letra', songId);
+    const file = await readFile('letra', songId, who);
     if (!file) return null;
     const value = JSON.parse(await file.text()) as Partial<SongLyrics>;
     // Marca de «no encontrada» de la antigua búsqueda en internet: sin letra.
@@ -144,10 +144,10 @@ export const importLyrics = (songId: string, lyrics: SongLyrics, who?: string): 
   }, who);
 
 /** Ajuste fino de los tiempos de una canción (se guarda con su letra). */
-export async function setLyricsOffset(songId: string, offset: number): Promise<void> {
-  const stored = await storedLyrics(songId);
+export async function setLyricsOffset(songId: string, offset: number, who?: string): Promise<void> {
+  const stored = await storedLyrics(songId, who);
   if (!stored) return;
-  await save(songId, { ...stored, offset: Math.round(offset * 10) / 10 });
+  await save(songId, { ...stored, offset: Math.round(offset * 10) / 10 }, who);
 }
 
 /**

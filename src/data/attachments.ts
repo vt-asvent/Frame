@@ -103,7 +103,7 @@ export const storeDroppedFiles = (transfer: DataTransfer): Promise<StoredPick[]>
 export const storeAttachmentCopy = (id: string, file: File, who?: string): Promise<void> => saveFile('adjunto', id, file, { who, name: file.name });
 
 /** Uno de antes de la 2.0.5, enlazado por el motor web: se le pide el permiso y, de paso, se deja enlazado por el programa. */
-async function readOldLink(id: string, ask: boolean): Promise<File | null> {
+async function readOldLink(id: string, ask: boolean, who: string | null): Promise<File | null> {
   const old = await oldRead('adjunto', id).catch(() => null);
   if (!old || !('handle' in old)) return null;
   const handle = old.handle as FileSystemFileHandle & {
@@ -113,7 +113,6 @@ async function readOldLink(id: string, ask: boolean): Promise<File | null> {
   try {
     if (handle.queryPermission && (await handle.queryPermission({ mode: 'read' })) !== 'granted' && (!ask || (await handle.requestPermission?.({ mode: 'read' })) !== 'granted')) return null;
     const file = await handle.getFile();
-    const who = activeProfileId();
     if (who) void link([{ id, file }], who);
     return file;
   } catch {
@@ -122,11 +121,11 @@ async function readOldLink(id: string, ask: boolean): Promise<File | null> {
 }
 
 /** El archivo, como está ahora mismo. null si ya no está o no se puede leer. `ask`: la persona lo pidió, se le puede preguntar. */
-export async function readAttachment(id: string, ask = true): Promise<File | null> {
-  const found = await readStored('adjunto', id).catch(() => null);
-  if (!found) return readOldLink(id, ask);
+export async function readAttachment(id: string, ask = true, who = activeProfileId()): Promise<File | null> {
+  const found = await readStored('adjunto', id, who).catch(() => null);
+  if (!found) return readOldLink(id, ask, who);
   return new File([found.blob], found.name, { type: found.blob.type, lastModified: found.at });
 }
 
 /** ¿Está en este equipo? */
-export const hasAttachment = (id: string): Promise<boolean> => hasFile('adjunto', id);
+export const hasAttachment = (id: string, who?: string): Promise<boolean> => hasFile('adjunto', id, who);

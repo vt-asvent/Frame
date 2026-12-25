@@ -50,7 +50,7 @@ export async function runPurge(uid: string, what: Leftovers = read(uid)): Promis
   const remove: Record<Kind, (id: string) => Promise<unknown>> = {
     files: (id) => dropFile('adjunto', id, uid),
     // El archivo de un recurso iba con las imágenes, y así se anota.
-    images: (key) => (key.startsWith('noteFile_') ? dropFile('documento', key.slice(9), uid) : deleteImage(key)),
+    images: (key) => (key.startsWith('noteFile_') ? dropFile('documento', key.slice(9), uid) : deleteImage(key, { who: uid })),
     songs: (id) => dropSongFiles(id, uid),
   };
   for (const kind of KINDS) {

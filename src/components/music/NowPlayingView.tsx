@@ -248,7 +248,7 @@ export default function NowPlayingView({ open, onClose }: { open: boolean; onClo
     let alive = true;
     setLoaded(null);
     setLyricsNote(null);
-    void storedLyrics(songId)
+    void storedLyrics(songId, currentSong?.owner)
       .then((result) => alive && setLoaded({ songId, lyrics: result }))
       .catch(() => alive && setLoaded({ songId, lyrics: null }));
     return () => {
@@ -272,8 +272,9 @@ export default function NowPlayingView({ open, onClose }: { open: boolean; onClo
       setLyricsNote(tr('Ese archivo no trae ninguna letra.'));
       return;
     }
-    await importLyrics(song.id, parsed);
-    if (songRef.current?.id !== song.id) return; // cambió la canción mientras tanto
+    const saved = await importLyrics(song.id, parsed, song.owner).then(() => true, () => false);
+    // Sin sitio no hay letra (el aviso ya salió). Y si cambió la canción mientras tanto, no es la de esta.
+    if (!saved || songRef.current?.id !== song.id) return;
     setLoaded({ songId: song.id, lyrics: parsed });
     setLyricsNote(null);
   };
@@ -282,7 +283,7 @@ export default function NowPlayingView({ open, onClose }: { open: boolean; onClo
     if (!currentSong || !lyrics) return;
     const next = Math.max(-30, Math.min(30, Math.round(((lyrics.offset ?? 0) + delta) * 10) / 10));
     setLoaded({ songId: currentSong.id, lyrics: { ...lyrics, offset: next } });
-    void setLyricsOffset(currentSong.id, next);
+    setLyricsOffset(currentSong.id, next, currentSong.owner).catch(() => undefined); // el aviso ya salió
   };
 
   useEffect(() => {

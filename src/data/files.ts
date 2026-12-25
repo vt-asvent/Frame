@@ -53,7 +53,8 @@ const ENDS = new Map(Object.entries(TYPES).reverse().map(([end, type]) => [type,
 const escaped = (text: string): string => encodeURIComponent(text).replace(/[!'()*~.]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 const endOf = (type: string): string => {
   const base = type.split(';')[0].trim().toLowerCase();
-  return ENDS.get(base) ?? escaped(base || 'application/octet-stream');
+  // Un tipo que no lo es (lo dice quien manda el archivo) no puede decidir cómo se llama en el disco.
+  return ENDS.get(base) ?? escaped(/^[\w.+-]+\/[\w.+-]+$/.test(base) ? base : 'application/octet-stream');
 };
 const typeOf = (end: string): string => TYPES[end.toLowerCase()] ?? (end.includes('%2F') ? decodeURIComponent(end) : 'application/octet-stream');
 

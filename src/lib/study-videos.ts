@@ -9,6 +9,7 @@
 // ============================================================
 
 import { imageUrl, saveImage } from '@/data/images';
+import { activeProfileId } from '@/lib/active-profile';
 import type { StudyVideo } from '@/types';
 import { tr } from '@/lib/i18n';
 
@@ -61,7 +62,8 @@ export function cachedVideoThumbnail(id: string): Promise<string | null> {
   const running = inFlight.get(id);
   if (running) return running;
   const task = (async () => {
-    const stored = imageUrl(thumbKey(id));
+    const who = activeProfileId();
+    const stored = imageUrl(thumbKey(id), who);
     if (stored) return stored;
     const { invoke, isTauri } = await import('@tauri-apps/api/core');
     if (!isTauri()) return null;
@@ -69,7 +71,7 @@ export function cachedVideoThumbnail(id: string): Promise<string | null> {
       try {
         const dataUrl = await invoke<string>('http_get_data_url', { url: `https://i.ytimg.com/vi/${id}/${size}.jpg` });
         if (dataUrl.startsWith('data:image/')) {
-          await saveImage(thumbKey(id), dataUrl).catch(() => undefined);
+          await saveImage(thumbKey(id), dataUrl, { who }).catch(() => undefined);
           return dataUrl;
         }
       } catch {

@@ -15,16 +15,18 @@ export function useStoredImage(key: string | null | undefined): [url: string | n
   return [url ?? null, url !== undefined];
 }
 
-export const imageUrl = (key: string): string | null => fileUrl('imagen', key) ?? null;
-export const imageData = async (key: string): Promise<string | null> => {
-  const blob = await readFile('imagen', key);
+// `who`, de quién es. Quien trabaja a ratos (la sincronización, Wire) lo dice siempre: entre una espera y otra pudo entrar otra persona.
+
+export const imageUrl = (key: string, who?: string | null): string | null => fileUrl('imagen', key, who) ?? null;
+export const imageData = async (key: string, who?: string | null): Promise<string | null> => {
+  const blob = await readFile('imagen', key, who);
   return blob && blobToDataUrl(blob);
 };
 
 /** Con cuándo cambió (ms; 0, no se sabe) y de qué receta de la galería salió. */
-export async function imageRecord(key: string): Promise<{ dataUrl: string; at: number; tag: string } | null> {
-  const dataUrl = await imageData(key);
-  const file = fileOf('imagen', key);
+export async function imageRecord(key: string, who?: string | null): Promise<{ dataUrl: string; at: number; tag: string } | null> {
+  const dataUrl = await imageData(key, who);
+  const file = fileOf('imagen', key, who);
   return dataUrl ? { dataUrl, at: file?.at ?? 0, tag: file?.tag ?? '' } : null;
 }
 
@@ -38,20 +40,20 @@ export interface ImageEdited {
 }
 const edited = (detail: ImageEdited): void => void window.dispatchEvent(new CustomEvent<ImageEdited>(IMAGE_EDITED_EVENT, { detail }));
 
-interface ImageOptions extends Pick<SaveOptions, 'at' | 'recipe'> {
+interface ImageOptions extends Pick<SaveOptions, 'who' | 'at' | 'recipe'> {
   /** La trajo la sincronización: no se vuelve a subir. */
   fromSync?: boolean;
 }
 
 export async function saveImage(key: string, dataUrl: string, { fromSync, ...options }: ImageOptions = {}): Promise<void> {
   const blob = dataUrlToBlob(dataUrl);
-  if (!blob) throw new Error('imagen ilegible');
+  if (!blob || !/^image\/[\w.+-]+$/i.test(blob.type)) throw new Error('imagen ilegible');
   await saveFile('imagen', key, blob, options);
   if (!fromSync) edited({ key, deleted: false });
 }
 
-export async function deleteImage(key: string, { fromSync }: ImageOptions = {}): Promise<void> {
-  await dropFile('imagen', key);
+export async function deleteImage(key: string, { fromSync, who }: ImageOptions = {}): Promise<void> {
+  await dropFile('imagen', key, who);
   if (!fromSync) edited({ key, deleted: true });
 }
 

@@ -35,7 +35,7 @@ const LOOSE = '__loose__';
  */
 function SubjectCover({ imageKeys, className }: { imageKeys: string[]; className?: string }) {
   useFilesVersion('imagen');
-  const image = imageKeys.map(imageUrl).find(Boolean);
+  const image = imageKeys.map((key) => imageUrl(key)).find(Boolean);
 
   return (
     <span className={cn('relative block overflow-hidden bg-accent', className)}>

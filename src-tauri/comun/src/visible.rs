@@ -64,12 +64,12 @@ mod pruebas {
     fn nunca_pisa_el_que_ya_estaba() {
         let d = std::env::temp_dir().join(format!("visible-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
-        for n in 1..=600 {
-            escribir(&d, "Informe.pdf", format!("{n}").as_bytes()).unwrap();
-        }
-        assert_eq!(fs::read_dir(&d).unwrap().count(), 600);
-        assert_eq!(fs::read(d.join("Informe.pdf")).unwrap(), b"1");
-        assert_eq!(fs::read(d.join("Informe (600).pdf")).unwrap(), b"600");
+        escribir(&d, "Informe.pdf", b"el primero").unwrap();
+        // Hasta la 2.0.3, a partir de quinientos con el mismo nombre se pisaba el último.
+        (2..=505).for_each(|n| fs::write(d.join(format!("Informe ({n}).pdf")), b"de antes").unwrap());
+        assert_eq!(escribir(&d, "Informe.pdf", b"otro").unwrap(), d.join("Informe (506).pdf"));
+        assert_eq!(fs::read(d.join("Informe.pdf")).unwrap(), b"el primero");
+        assert_eq!(fs::read(d.join("Informe (505).pdf")).unwrap(), b"de antes");
         assert!(copiar(&d.join("no está"), &d, "copia").is_err() && !d.join("copia").exists());
         fs::remove_dir_all(&d).unwrap();
     }

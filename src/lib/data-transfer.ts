@@ -80,10 +80,10 @@ export async function buildTransferFile(profile: UserProfile): Promise<TransferF
     const note = /^noteFile_(.+)$/.exec(key)?.[1];
     const file = note ? await readFile('documento', note, uid).catch(() => null) : null;
     // En el equipo, el horario lleva el id del perfil; en el archivo, su nombre lógico.
-    const value = note ? file && (await blobToDataUrl(file)) : await imageData(key === 'scheduleImage' ? scheduleImageKey(uid) : key).catch(() => null);
+    const value = note ? file && (await blobToDataUrl(file)) : await imageData(key === 'scheduleImage' ? scheduleImageKey(uid) : key, uid).catch(() => null);
     if (value) images[key] = value;
   }
-  const avatar = await imageData(`profileAvatar_${uid}`).catch(() => null);
+  const avatar = await imageData(`profileAvatar_${uid}`, uid).catch(() => null);
   if (avatar) images[AVATAR_SLOT] = avatar;
 
   return {
@@ -158,11 +158,11 @@ export async function importTransferFile(file: TransferFile, uid: string, mode: 
   for (const [key, dataUrl] of Object.entries(file.images)) {
     const note = /^noteFile_(.+)$/.exec(key)?.[1];
     const target = key === AVATAR_SLOT ? `profileAvatar_${uid}` : key === 'scheduleImage' ? scheduleImageKey(uid) : key;
-    if (mode === 'merge' && (await (note ? hasFile('documento', note, uid) : hasFile('imagen', target)).catch(() => false))) continue;
+    if (mode === 'merge' && (await (note ? hasFile('documento', note, uid) : hasFile('imagen', target, uid)).catch(() => false))) continue;
     try {
       const document = note ? dataUrlToBlob(dataUrl) : null;
       if (note && document) await saveFile('documento', note, document, { who: uid, name: notes.find((n) => n.id === note)?.fileName });
-      else await saveImage(target, dataUrl);
+      else await saveImage(target, dataUrl, { who: uid });
       images += 1;
     } catch {
       /* una imagen que no entra no debe frenar el resto */

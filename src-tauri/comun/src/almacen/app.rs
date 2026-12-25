@@ -45,7 +45,7 @@ pub fn archivo(camino: &str) -> Option<PathBuf> {
 /// Mete en su sitio un archivo que ya está en el equipo. Devuelve lo que mide.
 pub fn traer(camino: &str, origen: &Path, mover: bool) -> Result<u64, String> {
     let puente = PUENTE.get().ok_or("sin almacén")?;
-    puente.sitio(camino).and_then(|s| s.traer(origen, mover)).map_err(|e| match e {
+    puente.sitio_nuevo(camino).and_then(|s| s.traer(origen, mover)).map_err(|e| match e {
         super::Falla::SinEspacio => "No hay espacio libre.".to_string(),
         otra => format!("No se pudo guardar ({otra:?})."),
     })

@@ -460,9 +460,14 @@ fn un_archivo_llega_a_trozos_y_nunca_hay_medio() {
 fn un_documento_conserva_su_nombre_y_lo_que_se_corrige_en_el() {
     let c = Carpeta::nueva();
     let nota = sitio(&c, &format!("{ANA}/documento/n1/Ensayo%20%C3%B1.docx"));
-    nota.escribir(0, b"borrador", Some(1)).unwrap();
+    nota.escribir(0, b"borra", None).unwrap();
+    nota.escribir(5, b"dor", Some(1_700_000_000_123)).unwrap();
     let ruta = nota.ruta().unwrap();
     assert!(ruta.ends_with("documento/n1/Ensayo ñ.docx"));
+    // Con la fecha de cuando cambió de verdad, y con la marca de lo que viene de fuera.
+    assert_eq!(lista(&c.caja(ANA))["documento"]["n1/Ensayo%20%C3%B1.docx"], (8, 1_700_000_000_123));
+    #[cfg(windows)]
+    assert!(fs::read_to_string(format!("{}:Zone.Identifier", ruta.display())).unwrap().contains("ZoneId=3"));
     // Word lo guarda aquí mismo, y deja lo suyo al lado.
     fs::write(&ruta, b"corregido en Word").unwrap();
     fs::write(ruta.with_file_name("~$sayo.docx"), b"").unwrap();
@@ -491,8 +496,40 @@ fn un_adjunto_enlazado_se_lee_donde_la_persona_lo_tiene() {
     // Quitarlo de la tarea no toca el archivo de la persona.
     enlace.quitar().unwrap();
     assert!(suyo.exists() && enlace.ver(None).estado == 404);
-    // Solo se enlaza lo que existe.
+    // Solo se enlaza lo que existe, y en un disco de este equipo.
     assert!(enlace.enlazar(&c.0.join("no está.txt")).is_err());
+    #[cfg(windows)]
+    for de_red in [r"\\equipo\carpeta\x.txt", "//equipo/carpeta/x.txt", r"\\?\C:\Windows\win.ini", r"\\.\C:\Windows\win.ini"] {
+        assert_eq!(enlace.enlazar(Path::new(de_red)), Err(Falla::Lote), "{de_red}");
+    }
+}
+
+#[test]
+fn nadie_hace_un_enlace_desde_la_pagina() {
+    let c = Carpeta::nueva();
+    let p = Puente::con_llave(Almacen::abrir(&c.0), "k".into());
+    let secreto = c.0.join("secreto.txt");
+    fs::write(&secreto, "lo que nadie debe leer").unwrap();
+    let ruta = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, secreto.to_string_lossy().as_bytes());
+    let mide = secreto.to_string_lossy().len();
+    let manda = |camino: &str| p.pedir("k", "archivo", &format!("{ANA}/{camino}\n0 {mide} 1\n{ruta}"));
+    // Un enlace, no lo puede escribir.
+    assert_eq!(manda("adjunto/a1.enlace"), "lote");
+    // Y lo que se llame así, venga de Wire, de un respaldo o de un tipo inventado, es un archivo como los demás.
+    for camino in ["documento/n1/apuntes.enlace", "adjunto/a2/apuntes.enlace", "imagen/courseImage_x.enlace", "cancion/c1.enlace"] {
+        assert_eq!(manda(camino), "1", "{camino}");
+        let vista = p.ver(&format!("k/{ANA}/{camino}"), None);
+        assert_eq!(vista.cuerpo, secreto.to_string_lossy().as_bytes(), "{camino}");
+    }
+    // Uno de verdad al que le cambian el destino por una dirección de red no se sigue.
+    let enlace = sitio(&c, &format!("{ANA}/adjunto/a3.enlace"));
+    enlace.enlazar(&secreto).unwrap();
+    assert_eq!(enlace.ver(None).estado, 200);
+    #[cfg(windows)]
+    {
+        fs::write(c.caja(ANA).join("archivos/adjunto/a3.enlace"), r"\\equipo\x\y").unwrap();
+        assert_eq!(enlace.ver(None).estado, 404);
+    }
 }
 
 #[test]

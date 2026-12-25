@@ -46,9 +46,9 @@ export async function reviewStoredSong(song: Song, knownArtists: ReadonlySet<str
     if (missingArtist && name.artist && foldName(name.artist) !== foldName(title)) updates.artist = name.artist;
   }
 
-  if (!(await storedLyrics(song.id))) {
+  if (!(await storedLyrics(song.id, song.owner))) {
     const lyrics = betterLyrics(lyricsFromLines(tags.syncedLyrics), lyricsFromText(tags.lyrics));
-    if (lyrics) await importLyrics(song.id, lyrics);
+    if (lyrics) await importLyrics(song.id, lyrics, song.owner);
   }
   return updates;
 }

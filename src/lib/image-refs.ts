@@ -95,17 +95,17 @@ const recipeOf = (ref: Pick<ImageRef, 'src' | 'crop' | 'out'>) =>
 export async function setEntityImage(uid: string | null | undefined, key: string, dataUrl: string | null, source?: ImageSource): Promise<void> {
   const ref: Omit<ImageRef, 'kind'> = { id: key, at: Date.now() };
   if (!dataUrl) {
-    await deleteImage(key);
+    await deleteImage(key, { who: uid });
     if (uid && isEntityImageKey(key)) writeRef(uid, { ...ref, kind: 'none' });
     return;
   }
   if (source) {
     const native: ImageRef = { ...ref, kind: 'native', src: source.native, crop: source.crop, out: source.out };
-    await saveImage(key, dataUrl, { recipe: recipeOf(native) });
+    await saveImage(key, dataUrl, { who: uid, recipe: recipeOf(native) });
     if (uid && isEntityImageKey(key)) writeRef(uid, native);
     return;
   }
-  await saveImage(key, dataUrl);
+  await saveImage(key, dataUrl, { who: uid });
   if (uid && isEntityImageKey(key)) writeRef(uid, { ...ref, kind: 'own', h: await fingerprint(dataUrl) });
 }
 
@@ -168,15 +168,15 @@ export async function reconcileImageRefs(uid: string): Promise<ImageRefsReport> 
   let notifiedChanged = false;
   for (const ref of readImageRefs(uid)) {
     if (!isEntityImageKey(ref.id)) continue;
-    const local = await imageRecord(ref.id).catch(() => null);
+    const local = await imageRecord(ref.id, uid).catch(() => null);
     if (ref.kind === 'none') {
-      if (local) await deleteImage(ref.id, { fromSync: true }).catch(() => undefined);
+      if (local) await deleteImage(ref.id, { who: uid, fromSync: true }).catch(() => undefined);
       continue;
     }
     if (ref.kind === 'native') {
       if (local?.tag === tagOf(recipeOf(ref))) continue;
       const dataUrl = await renderRecipe(ref);
-      if (dataUrl) await saveImage(ref.id, dataUrl, { fromSync: true, at: ref.at, recipe: recipeOf(ref) }).catch(() => undefined);
+      if (dataUrl) await saveImage(ref.id, dataUrl, { who: uid, fromSync: true, at: ref.at, recipe: recipeOf(ref) }).catch(() => undefined);
       else report.missing.push(ref);
       continue;
     }
