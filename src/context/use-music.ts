@@ -9,11 +9,11 @@ import { idle } from '@/lib/cover-shrink';
 import { UNKNOWN_ARTIST } from '@/lib/enum-labels';
 import { forgetRemovedSongs, noteSongRemoved } from '@/lib/extensions/wire/removed';
 import { tr } from '@/lib/i18n';
-import { freeName, sameSong, songOrder } from '@/lib/library-rules';
+import { songOrder } from '@/lib/library-rules';
 import { reviewStoredSong } from '@/lib/music-review';
 import { songTitle } from '@/lib/music-search';
-import { cardOf, saveCover, songOf } from '@/lib/music-store';
-import { adoptPlatformMusic, platformSongs } from '@/lib/old-music';
+import { addToLibrary, saveCover, songOf } from '@/lib/music-store';
+import { adoptPlatformMusic } from '@/lib/old-music';
 import { cancelPurge, notePurge, runPurge, type Leftovers } from '@/lib/pending-purge';
 import { IS_ANDROID } from '@/lib/platform';
 import { together } from '@/lib/safe-storage';
@@ -31,8 +31,6 @@ import type { RepeatMode, Song, StoredSong } from '@/types';
 // suena, la cola y el historial son siempre los de la biblioteca, con el corazón
 // y la portada de ahora.
 // ============================================================
-
-const lastSeq = (songs: StoredSong[]): number => songs.reduce((max, s) => Math.max(max, s.seq ?? -1), -1);
 
 function shuffled(ids: string[]): string[] {
   const out = [...ids];
@@ -90,7 +88,7 @@ export function useMusic(uid: string) {
         if (wait) await new Promise((r) => setTimeout(r, wait));
         if (!on) return;
         try {
-          await moveLibrary(uid, platformSongs);
+          await moveLibrary(uid);
           break;
         } catch (e) {
           console.error('No se pudo abrir la biblioteca de música', e);
@@ -140,31 +138,9 @@ export function useMusic(uid: string) {
     return () => window.removeEventListener(CLOUD_APPLIED_EVENT, applyFavorites);
   }, [areSongsLoading, applyFavorites]);
 
-  /**
-   * Suma canciones, con su audio ya guardado. Son de quien las trae: si entretanto entró otra persona, se quedan con su
-   * dueño y aquí no se ven.
-   */
+  /** Suma canciones, con su audio ya guardado. */
   const addSongs = useCallback(async (arrived: Song[]): Promise<void> => {
-    let known = 0;
-    for (const owner of new Set(arrived.map((song) => song.owner ?? uid))) {
-      const now = stored(owner, 'songs');
-      const have = new Set(now.map((s) => s.id));
-      const fresh: Song[] = [];
-      let next = lastSeq(now) + 1;
-      for (const song of arrived.filter((s) => (s.owner ?? uid) === owner)) {
-        const all = [...now, ...fresh];
-        if (have.has(song.id) || all.some((s) => s.fileName === song.fileName && sameSong(s, song))) {
-          known++;
-          continue;
-        }
-        // El mismo nombre en otra canción: entra, con el suyo.
-        fresh.push({ ...song, fileName: freeName(song.fileName, new Set(all.map((s) => s.fileName))), seq: song.seq ?? next++, owner });
-      }
-      // La portada antes que la ficha; sin sitio para ella, la canción entra igual (el aviso ya salió).
-      for (const song of fresh) if (song.picture) await saveCover(song, song.picture).catch(() => undefined);
-      const saved = edit(owner, 'songs', (list) => [...list, ...fresh.filter((s) => !list.some((o) => o.id === s.id)).map(cardOf)].sort(songOrder));
-      if (!saved) throw new Error('sin espacio');
-    }
+    const known = await addToLibrary(uid, arrived);
     if (known > 0) toast({ title: tr('Canciones omitidas'), description: tr('{skipped} ya estaban en tu biblioteca.', { skipped: known }) });
   }, [uid]);
 

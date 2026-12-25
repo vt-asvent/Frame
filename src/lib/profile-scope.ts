@@ -1,4 +1,4 @@
-import { oldDrop, oldRead, oldStoresExist, oldWrite } from '@/data/old-files';
+import { oldDrop, oldRead, oldWrite } from '@/data/old-files';
 import { blobToDataUrl } from '@/lib/data-url';
 import { SCOPED_KEYS } from '@/lib/storage-snapshot';
 import type { Song } from '@/types';
@@ -257,7 +257,7 @@ function migrateDeviceImages(currentUid: string): Promise<void> {
   imagesMigration ??= (async () => {
     const owner = legacyOwner(currentUid);
     // Sigue en la base de antes: aquí solo se le pone el nombre de su dueño, y se muda con lo demás suyo (data/move-files.ts).
-    const legacy = (await oldStoresExist()) ? await oldRead('imagen', 'scheduleImage') : null;
+    const legacy = await oldRead('imagen', 'scheduleImage');
     if (legacy && 'blob' in legacy) {
       try {
         localStorage.setItem(LEGACY_SCHEDULE_HASH_KEY, await fingerprint(await blobToDataUrl(legacy.blob)));

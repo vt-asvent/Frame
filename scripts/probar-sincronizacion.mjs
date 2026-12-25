@@ -34,6 +34,7 @@
 // ============================================================
 
 import vm from 'node:vm';
+import { crearDisco, entrar } from '../pruebas/disco.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
@@ -509,6 +510,10 @@ function device(name, version = 'actual', { clockOffset = 0 } = {}) {
     __uid: UID,
     __supabase: supabaseFor(dev),
   };
+  if (version === 'actual') {
+    const disco = crearDisco();
+    Object.assign(sandbox, { FrameAlmacen: { pedir: disco.pedir }, fetch: disco.fetch, location: { href: 'http://frame/' }, __alEntrar: () => entrar(sandbox, disco) });
+  }
   vm.createContext(sandbox);
   engines[version].runInContext(sandbox);
   dev.frame = sandbox.frame;

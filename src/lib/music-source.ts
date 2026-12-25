@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { markFileSaved, storedName } from '@/data/files';
+import { fromNative, type NativePicked } from '@/lib/extensions/native';
 import type { Song } from '@/types';
 
 // De dónde salen los archivos al importar música. En Windows, del explorador; en Android, de su selector (su capa).
@@ -24,10 +25,7 @@ export interface PickedSource {
 }
 
 /** Abre el explorador. null si se canceló. */
-export async function pickMusic(folder: boolean): Promise<PickedSource | null> {
-  const picked = await invoke<{ kind: 'folder' | 'files'; name: string; files: (Omit<PickedFile, 'at'> & { path: string })[] } | null>('music_pick', { folder });
-  return picked && { ...picked, files: picked.files.map(({ path, ...file }) => ({ ...file, at: path })) };
-}
+export const pickMusic = async (folder: boolean): Promise<PickedSource | null> => fromNative(await invoke<NativePicked>('music_pick', { folder }));
 
 /** Al terminar, lo elegido deja de poder leerse. */
 export const releasePickedMusic = (_source?: PickedSource | null): Promise<void> => invoke<void>('music_pick_release').catch(() => undefined);

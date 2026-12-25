@@ -1,6 +1,6 @@
 // El almacén entero, por el camino real: una página en Edge, el puente y Rust escribiendo en el disco.
 //   SERVIR=<almacen/target/…/servir.exe> node pruebas/almacen/pagina.mjs
-// (cargo build --example servir, en src-tauri/almacen)
+// (cargo build --release --example servir, en src-tauri/comun)
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -19,8 +19,9 @@ let fallos = 0;
 const mirar = (que, bien, detalle = '') => { console.log(`${bien ? '  bien ' : '✗ MAL  '} ${que}${detalle ? ` — ${detalle}` : ''}`); if (!bien) fallos++; };
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 let puerto = 0;
+// Siempre en la misma puerta: el almacén del motor web es de una dirección.
 async function servidor() {
-  const p = spawn(SERVIR, [dist, datos], { stdio: ['ignore', 'pipe', 'ignore'] });
+  const p = spawn(SERVIR, [dist, datos, ...(puerto ? [String(puerto)] : [])], { stdio: ['ignore', 'pipe', 'ignore'] });
   puerto = await new Promise((ok) => p.stdout.once('data', (d) => ok(+String(d))));
   return p;
 }
@@ -29,7 +30,6 @@ const enElDisco = (texto) => archivos(datos).filter((f) => !f.endsWith('candado'
 
 const ANA = '11111111-2222-4333-8444-555555555555';
 let s = await servidor();
-// El puerto cambia al reabrir el servidor, y con él el origen: el almacén del motor web solo se ve la primera vez.
 const nav = await abrirNavegador();
 try {
   // --- La mudanza ---
@@ -41,7 +41,7 @@ try {
   const trasMudar = await p.ev('({ ...localStorage })');
   mirar('está todo, con emojis', trasMudar[`tareas_${ANA}`] === '[{"n":"Leer 😀 «cap. 3»"}]' && trasMudar.notas_123456789012 === 'del invitado' && trasMudar.suelto === 'a\ufffdb');
   mirar('una lista rota se rehace de su copia, y las copias no se mudan', trasMudar[`rota_${ANA}`] === '[1]' && !Object.keys(trasMudar).some((k) => k.endsWith('__bak')));
-  mirar('cada cosa en la carpeta de su dueño', JSON.stringify(readdirSync(datos).sort()) === JSON.stringify([ANA, '123456789012', 'candado', 'equipo', 'llaves', 'mudado'].sort()), readdirSync(datos).join(' '));
+  mirar('cada cosa en la carpeta de su dueño', JSON.stringify(readdirSync(datos).sort()) === JSON.stringify([ANA, '123456789012', 'candado', 'equipo', 'llaves', 'mando', 'mudado'].sort()), readdirSync(datos).join(' '));
   mirar('la sesión, solo en su sitio', JSON.stringify(enElDisco('la-llave')) === JSON.stringify([path.join('llaves', 'foto')]), enElDisco('la-llave').join(' '));
 
   // --- Tiene la forma de localStorage ---
@@ -71,6 +71,33 @@ try {
   mirar('doce millones de letras: ya no hay tope de cinco', mucho === 12_000_000);
   await p.ev(`localStorage.removeItem('enorme_${ANA}')`);
 
+  // --- Averías ---
+  const averia = (cual) => p.ev(`fetch('/__falla?${cual}').then(() => 1)`);
+  await averia('espacio:llaves');
+  const cajas = await p.ev(`(() => { const oidas = []; addEventListener('frame:cambio', (e) => oidas.push(e.detail)); localStorage.setItem('aether-auth', 'otra-llave'); __almacen.confirmar(); localStorage.setItem('tareas_${ANA}', '[55]'); return [oidas, __almacen.confirmar(['tareas_${ANA}']), __almacen.confirmar(), __almacen.fallo()]; })()`);
+  mirar('que no quepa la sesión no impide guardar una tarea, y cada cambio se oye en el acto', JSON.stringify(cajas) === JSON.stringify([['aether-auth', `tareas_${ANA}`], true, false, 'espacio']) && enElDisco('[55]').length > 0, JSON.stringify(cajas));
+  await averia('');
+  mirar('y en cuanto cabe, entra', (await p.ev('__almacen.confirmar()')) && enElDisco('otra-llave').length === 1);
+  // Lo hace, pero la respuesta no llega: la página no sabe si está. Lo deshace y sigue; al abrir tiene que estar lo que se ve.
+  await p.ev(`(() => { localStorage.setItem('duda_${ANA}', 'z'.repeat(3000)); __almacen.confirmar(); })()`);
+  await averia('mudo');
+  const duda = await p.ev(`(() => { const k = 'duda_${ANA}'; const antes = localStorage.getItem(k); localStorage.setItem(k, antes.slice(0, 1500) + 'NUEVO' + antes.slice(1500)); const llego = __almacen.confirmar([k]); localStorage.setItem(k, antes); return [llego, __almacen.confirmar([k])]; })()`);
+  await averia('');
+  mirar('sin respuesta no se da por guardado, ni por deshecho', JSON.stringify(duda) === '[false,false]', JSON.stringify(duda));
+  await p.ev(`(() => { const k = 'duda_${ANA}'; const s = localStorage.getItem(k); localStorage.setItem(k, s.slice(0, 100) + 'FIN' + s.slice(100)); return __almacen.confirmar(); })()`);
+  const conDuda = await p.ev(`localStorage.getItem('duda_${ANA}')`);
+  s.kill('SIGKILL'); await espera(300); s = await servidor(); await p.ir(`http://127.0.0.1:${puerto}/`);
+  mirar('y al abrir está lo que se veía', (await p.ev(`localStorage.getItem('duda_${ANA}')`)) === conDuda && conDuda.length === 3003);
+
+  // --- Se reinstaló una versión de antes, se trabajó con ella y se volvió ---
+  const w = await nav.pagina(`http://127.0.0.1:${puerto}/vacio.txt`);
+  mirar('lo de antes de mudarse se conserva, sin sus copias ni la sesión', await w.ev(`localStorage.length > 0 && !Object.keys(localStorage).some((k) => /__bak$|^aether-auth/.test(k))`));
+  await w.ev(`(() => { localStorage.setItem('deviceDataScoped', '1'); localStorage.setItem('tareas_123456789012', '[{"id":"de-antes"}]'); })()`);
+  await p.ir(`http://127.0.0.1:${puerto}/`);
+  mirar('se sabe, y se puede recoger', (await p.ev(`__almacen.deAntes?.getItem('tareas_123456789012')`)) === '[{"id":"de-antes"}]');
+  await p.ev('__almacen.yaEsta()'); await p.ir(`http://127.0.0.1:${puerto}/`);
+  mirar('una sola vez', (await p.ev('__almacen.deAntes')) === null);
+
   // --- Dos ventanas ---
   const q = await nav.pagina(`http://127.0.0.1:${puerto}/?ventana=2`);
   const oir = `(async () => { let n = +(await (await fetch('/__otras?999999', { signal: AbortSignal.timeout(300) }).catch(() => null))?.json().length) || 0; for (;;) { const l = await (await fetch('/__otras?' + n)).json(); n += l.length; l.forEach(([a, b]) => (typeof a === 'string' ? __almacen.oye(a, b) : __almacen.llega(a, b))); } })()`;
@@ -87,6 +114,8 @@ try {
 
   // --- Eliminar la cuenta ---
   await r.ev(`(() => { Object.keys(localStorage).filter((k) => k.includes('${ANA}')).forEach((k) => localStorage.removeItem(k)); return __almacen.olvidar('${ANA}'); })()`);
+  await w.ir(`http://127.0.0.1:${puerto}/vacio.txt`);
+  mirar('tampoco en lo que quedaba de antes de mudarse', await w.ev(`!Object.keys(localStorage).some((k) => k.includes('${ANA}'))`));
   mirar('eliminar a una persona se lleva su carpeta y deja las demás', !existsSync(path.join(datos, ANA)) && (await r.ev(`localStorage.getItem('notas_123456789012')`)) === 'del invitado');
   await r.ev(`localStorage.clear()`);
   mirar('vaciar no deja rastro en el disco', !enElDisco('invitado').length && !enElDisco('la-llave').length && (await r.ev('localStorage.length')) === 0);

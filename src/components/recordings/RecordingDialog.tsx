@@ -29,7 +29,7 @@ import RecordingLimitPicker from '@/components/recordings/RecordingLimitPicker';
 import { clampLimit, loadRecordingLimit, sanitizeRecordingLimit } from '@/components/recordings/recording-limit';
 import { useCourse } from '@/context/CourseContext';
 import {
-  cancelAsking, discardRecording, onRecorder, recordedMs, rescueRecording, saveRecording, setRecordingLimit, startRecording, stopRecording, togglePause,
+  cancelAsking, discardRecording, leaveRecording, onRecorder, recordedMs, rescueRecording, saveRecording, setRecordingLimit, startRecording, stopRecording, togglePause,
   useRecorder, type RecorderNotice,
 } from '@/data/recorder';
 import { useToast } from '@/hooks/use-toast';
@@ -165,9 +165,11 @@ export default function RecordingDialog({ open, onOpenChange }: { open: boolean;
 
   // Un recuadro nuevo empieza de cero. Con una grabación en curso, el límite que rige es el suyo.
   useEffect(() => {
-    if (open && phase === 'idle') setSettings(loadRecordingLimit(uid));
+    if (before) setSettings(loadRecordingLimit(uid));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, uid]);
+  // Cerró la sesión con el micrófono abierto: lo suyo se queda con ella.
+  useEffect(() => () => void leaveRecording(), [uid]);
   // Cualquier minuto entre 1 y 4 h vale, y un cambio en plena grabación rige desde ese instante.
   const updateSettings = (patch: Partial<RecordingSettings>) => {
     const next = sanitizeRecordingLimit({ ...settings, ...patch });

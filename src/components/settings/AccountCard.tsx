@@ -163,14 +163,15 @@ export default function AccountMenu({ userProfile }: { userProfile: UserProfile 
       // Primero se borra y después se dice (2.0.3): hasta la 2.0.2 el recuadro lo daba por hecho y el borrado del
       // equipo esperaba a otro botón. Cerrar la sesión desmonta este menú: el resultado lo enseña la pantalla de
       // acceso tras recargar (AuthForm).
-      const notice = `${outcomeMessage(mode, remoteError)} ${tr(IS_ANDROID ? 'Los archivos que ya hubieras guardado por tu cuenta en carpetas del dispositivo (informes en Descargas, la música que copiaste) siguen donde los dejaste.' : 'Los archivos que ya hubieras guardado por tu cuenta en carpetas del equipo (audios exportados, música copiada) siguen donde los dejaste.')}`;
+      const kept = `${outcomeMessage(mode, remoteError)} ${tr(IS_ANDROID ? 'Los archivos que ya hubieras guardado por tu cuenta en carpetas del dispositivo (informes en Descargas, la música que copiaste) siguen donde los dejaste.' : 'Los archivos que ya hubieras guardado por tu cuenta en carpetas del equipo (audios exportados, música copiada) siguen donde los dejaste.')}`;
       try {
         // Fuera la sesión de TODOS los equipos: si solo se purgaron los datos, otro los volvería a subir.
         if (isCloud) await signOut({ everywhere: true });
       } catch {
         /* la sesión ya puede estar invalidada en el servidor */
       }
-      await wipeLocalAccountData(userProfile.id);
+      const whole = await wipeLocalAccountData(userProfile.id);
+      const notice = whole ? kept : `${kept} ${tr('Un archivo tuyo sigue abierto en otro programa: ciérralo y Frame terminará de borrarlo sola.')}`;
       leaveDeletedNotice(isCloud && mode === 'full' && !remoteError ? tr('Cuenta eliminada') : tr('Datos eliminados'), notice);
       // Recarga dura: cualquier desmontaje de React dispararía el respaldo automático del layout y resucitaría los datos.
       window.location.reload();

@@ -22,6 +22,7 @@ import {
   setGuestLinkState,
   usernameFromGoogle,
   type PendingGuestLink,
+  markGuestLinkPending,
 } from '@/lib/guest-link';
 import GuestLinkOverlay from '@/components/auth/GuestLinkOverlay';
 import { validateUsername } from '@/components/auth/AuthShell';
@@ -352,18 +353,28 @@ function AppController({ children }: { children: React.ReactNode }) {
         clearGuestLinkPending();
         pending = null;
       }
+      // Quien entró con Google desde la pantalla de acceso y tiene en este equipo un perfil de invitado con datos: se le
+      // ofrece sumarlo. Si dice que sí, queda la misma marca, y si algo se corta se termina al abrir.
+      let asked = false;
+      if (!pending && fresh && !guestLinkInFlight) {
+        const guest = findGuestToAdopt(user.id);
+        if (guest && (await askToBringGuest(guest.username ? usernameLabel(guest.username) : undefined))) {
+          markGuestLinkPending({ id: guest.id, username: guest.username, isGuest: true, createdAt: '' });
+          pending = readPendingGuestLink();
+          asked = true;
+        } else if (guest) rememberAdoptionAnswer(user.id);
+      }
       let linkedGuest: PendingGuestLink | null = null;
       if (pending && !guestLinkInFlight) {
         guestLinkInFlight = true;
         setGuestLinkState({ phase: 'merging' });
         try {
-          const result = await mergeGuestIntoAccount(
-            { id: pending.guestId, username: pending.username, createdAt: pending.createdAt },
-            user.id,
-            pending.picture
-          );
+          // Antes que nada, la cuenta entera: sin lo de su nube, las metas y los ajustes del invitado pasarían por suyos.
+          const cloud = await Promise.race([pull, new Promise<null>((resolve) => setTimeout(() => resolve(null), 60_000))]);
+          if (!cloud?.ok) throw new Error(tr('No se pudo traer tu cuenta de la nube.'));
+          const result = await mergeGuestIntoAccount({ id: pending.guestId }, user.id, pending.picture);
           clearGuestLinkPending();
-          linkedGuest = pending;
+          if (!asked) linkedGuest = pending;
           setGuestLinkState({ phase: 'uploading', result });
           try {
             await Promise.race([pushToCloud(user.id), new Promise((resolve) => setTimeout(resolve, 15_000))]);
@@ -376,29 +387,6 @@ function AppController({ children }: { children: React.ReactNode }) {
           setGuestLinkState({ phase: 'error', message: e?.message ? String(e.message) : undefined });
         } finally {
           guestLinkInFlight = false;
-        }
-      } else if (fresh) {
-        // Se entró con Google desde la pantalla de acceso y en este equipo
-        // queda un perfil de invitado con datos: se ofrece sumarlo.
-        const guest = findGuestToAdopt(user.id);
-        if (guest) {
-          const bring = await askToBringGuest(guest.username ? usernameLabel(guest.username) : undefined);
-          rememberAdoptionAnswer(user.id);
-          if (bring) {
-            setGuestLinkState({ phase: 'merging' });
-            try {
-              const result = await mergeGuestIntoAccount(guest, user.id);
-              setGuestLinkState({ phase: 'uploading', result });
-              try {
-                await Promise.race([pushToCloud(user.id), new Promise((resolve) => setTimeout(resolve, 15_000))]);
-              } catch {
-                /* el ciclo automático lo subirá */
-              }
-              setGuestLinkState({ phase: 'done', result });
-            } catch (e: any) {
-              setGuestLinkState({ phase: 'error', message: e?.message ? String(e.message) : undefined });
-            }
-          }
         }
       }
 

@@ -14,6 +14,7 @@ import {
   type Announced,
   type DeltaChange,
 } from '@/lib/sync-delta';
+import { onKeyChanged } from '@/lib/safe-storage';
 import { noteLocalEdits } from '@/lib/sync-merge';
 import { deliverPeerMessage, setPeerSender } from '@/lib/sync-peers';
 import { SYNC_DEEP_EVENT, markLiveChange } from '@/lib/sync-status';
@@ -298,19 +299,7 @@ export function startLiveSync(uid: string): () => void {
     deltaTimer = window.setTimeout(flushLocal, Math.min(DELTA_DEBOUNCE_MS, Math.max(0, deltaSince + DELTA_MAX_WAIT_MS - now)));
     schedule(LOCAL_DEBOUNCE_MS, true);
   };
-  const proto = Storage.prototype;
-  const originalSet = proto.setItem;
-  const originalRemove = proto.removeItem;
-  const patchedSet = function (this: Storage, key: string, value: string) {
-    originalSet.call(this, key, value);
-    if (this === window.localStorage) onLocalChange(key);
-  };
-  const patchedRemove = function (this: Storage, key: string) {
-    originalRemove.call(this, key);
-    if (this === window.localStorage) onLocalChange(key);
-  };
-  proto.setItem = patchedSet;
-  proto.removeItem = patchedRemove;
+  const stopWatching = onKeyChanged(onLocalChange);
 
   // --- 3. El canal de la cuenta (Realtime Broadcast) ---
   const supabase = getSupabase();
@@ -473,8 +462,7 @@ export function startLiveSync(uid: string): () => void {
     window.removeEventListener(SYNC_NOW_EVENT, onNow);
     stopAuth?.();
     releasePeers();
-    if (proto.setItem === patchedSet) proto.setItem = originalSet;
-    if (proto.removeItem === patchedRemove) proto.removeItem = originalRemove;
+    stopWatching();
     if (channel && supabase) void supabase.removeChannel(channel).catch(() => undefined);
   };
 }

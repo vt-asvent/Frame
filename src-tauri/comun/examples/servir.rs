@@ -3,7 +3,8 @@
 //!   cargo run --example servir -- <dist> <carpeta de datos> [puerto]      → escribe el puerto
 //!
 //! `?ventana=2` en la dirección hace de ventana auxiliar. Lo que guarda una llega a las demás por `/__otras`, como en Frame.
-//! `/__falla?espacio` hace de disco lleno (`disco`, de disco que no deja escribir; vacío, de uno sano).
+//! `/__falla?espacio` hace de disco lleno (`disco`, de disco que no deja escribir; vacío, de uno sano). `espacio:llaves`, solo
+//! para esa caja. `mudo`: lo hace, pero la respuesta no llega.
 
 use comun::almacen::{Almacen, Puente, RUTA, VER};
 use std::collections::HashMap;
@@ -59,9 +60,15 @@ fn atender(mut quien: TcpStream, dist: PathBuf, puente: &Puente, lotes: &Lotes) 
         } else if let Some(orden) = camino.strip_prefix(RUTA) {
             let cuerpo = String::from_utf8(cuerpo).ok()?;
             let falla = FALLA.lock().unwrap().clone();
-            let r = if falla.is_empty() || !matches!(orden, "guardar" | "archivo") { puente.pedir(cabeceras.get("x-frame-llave").map_or("", String::as_str), orden, &cuerpo) } else { falla };
+            let (falla, solo) = falla.split_once(':').unwrap_or((&falla, ""));
+            let guarda = matches!(orden, "guardar" | "aligerar");
+            let toca = !falla.is_empty() && (guarda || orden == "archivo") && (solo.is_empty() || cuerpo.starts_with(&format!("{{\"{solo}\"")));
+            let r = if toca && falla != "mudo" { falla.to_string() } else { puente.pedir(cabeceras.get("x-frame-llave").map_or("", String::as_str), orden, &cuerpo) };
+            if toca && falla == "mudo" {
+                return None;
+            }
             let aviso = match r.as_str() {
-                n if orden == "guardar" && n.parse::<u64>().is_ok() => Some((r.clone(), cuerpo)),
+                n if guarda && n.parse::<u64>().is_ok() => Some((r.clone(), cuerpo)),
                 "1" => Some((format!("{orden:?}"), format!("{:?}", cuerpo.splitn(3, '\n').take(2).collect::<Vec<_>>().join("\n")))),
                 _ => None,
             };

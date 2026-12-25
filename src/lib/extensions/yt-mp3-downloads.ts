@@ -21,6 +21,7 @@ import { cleanTitle, findSongLyrics, firstArtist } from '@/lib/extensions/yt-mp3
 import { findOfficialRelease, findSongVideo, songOfVideo, squareFromThumbnail } from '@/lib/extensions/yt-mp3-match';
 import { memorySource, planMusicImport, releaseMemorySource, storeImportedSongs } from '@/lib/music-import';
 import { readFile, saveFile } from '@/data/files';
+import { moveIndex } from '@/data/move-files';
 import { foldName } from '@/lib/song-names';
 import { trackEvent } from '@/lib/telemetry';
 import { decimalText, errorText, tr } from '@/lib/i18n';
@@ -396,6 +397,7 @@ function requestKeys(wanted: WantedSong): string[] {
 
 async function loadDownloaded(profile: string) {
   try {
+    await moveIndex(profile);
     const file = await readFile('indice', INDEX, profile);
     if (uid !== profile || !file) return;
     const list = JSON.parse(await file.text()) as unknown;

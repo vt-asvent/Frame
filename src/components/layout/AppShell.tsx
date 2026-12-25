@@ -65,7 +65,7 @@ function useWatchers(userProfile: UserProfile | null) {
   // falla, la app sigue como si nada y el trabajo del día se esfuma al cerrar.
   // Aquí se avisa en cuanto ocurre.
   useEffect(() => {
-    onSaveFailure((why) => {
+    onSaveFailure((why, undone) => {
       toast({
         variant: 'destructive',
         title: why === 'blocked' ? tr('No se pudo guardar') : tr('No hay espacio para guardar'),
@@ -73,7 +73,9 @@ function useWatchers(userProfile: UserProfile | null) {
           why === 'disk'
             ? tr('Lo último no se guardó. Libera espacio en el equipo o borra grabaciones y música que ya no uses.')
             : why === 'blocked'
-              ? tr('El disco no deja escribir. Frame lo sigue intentando: no la cierres todavía.')
+              ? undone
+                ? tr('El disco no dejó escribir y lo último no se guardó. Vuelve a intentarlo.')
+                : tr('El disco no deja escribir. Frame lo sigue intentando: no la cierres todavía.')
               : tr('Lo último no se guardó: el almacén de tareas y sesiones está lleno. Vacía la cola de «Añadir música» o desactiva la Biblioteca.'),
       });
     });
@@ -81,10 +83,13 @@ function useWatchers(userProfile: UserProfile | null) {
     const broken = nativeStore()?.avisos.splice(0) ?? [];
     if (broken.length > 0) {
       reportError({ scope: 'almacen', name: 'CajaRota', message: broken.map((a) => a.de).join(' · ') });
+      const lost = broken.some((a) => a.de.startsWith('nada')); // ni copia quedaba
       toast({
         variant: 'destructive',
-        title: tr('Se recuperó una copia de tus datos'),
-        description: tr('Un archivo de Frame estaba dañado y se abrió su última copia. Revisa si falta algo de lo más reciente.'),
+        title: lost ? tr('No se pudo leer parte de tus datos') : tr('Se recuperó una copia de tus datos'),
+        description: lost
+          ? tr('Un archivo de Frame está dañado. Si tienes una cuenta, lo que falte vuelve solo de la nube.')
+          : tr('Un archivo de Frame estaba dañado y se abrió su última copia. Revisa si falta algo de lo más reciente.'),
       });
     }
     return () => onSaveFailure(null);

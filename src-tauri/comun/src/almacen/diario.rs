@@ -4,20 +4,23 @@ use super::Mapa;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::time::Duration;
 
 const FOTO: &str = "foto";
+/// Entera y comprobada, a falta de ocupar su sitio.
 const NUEVA: &str = "foto.nueva";
+/// La que se está escribiendo.
+const TINTA: &str = "foto.tinta";
 const ANTES: &str = "foto.antes";
 const DIARIO: &str = "diario";
 const DIARIO_ANTES: &str = "diario.antes";
-const CORTADO: &str = "diario.cortado";
 const COPIA: &str = "copia-";
+const COPIA_NUEVA: &str = "copia.nueva";
 const MARCA: &str = "frame1";
-/// Un lote mayor no es un lote: son bytes que ya no significan nada.
-const LOTE_MAX: usize = 512 * 1024 * 1024;
+/// Con un diario así se hace otra foto.
+const DIARIO_MAX: u64 = 1024 * 1024;
 
 /// Todo lo de una caja en un momento. `n` es el número del último lote que incluye.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -30,10 +33,19 @@ pub struct Foto {
 // Los cambios de un lote
 // ------------------------------------------------------------
 
+/// Un texto como lo cuenta JavaScript, mientras se le aplican cambios. Ninguno: la clave no está.
+type Vivo = Option<Vec<u16>>;
+
+/// La huella de un texto, igual que la calcula puente.js (FNV-1a sobre sus unidades UTF-16).
+pub fn huella(texto: impl IntoIterator<Item = u16>) -> u32 {
+    texto.into_iter().fold(0x811C_9DC5, |h, c| (h ^ u32::from(c)).wrapping_mul(0x0100_0193))
+}
+
 /// Un cambio, como lo manda la página:
-/// `["clave", "texto"]` · `["clave", null]` (se borra) · `["clave", ini, fin, "medio", total, base]`: se queda el principio
+/// `["clave", "texto"]` · `["clave", null]` (se borra) · `["clave", ini, fin, "medio", nueva, vieja]`: se queda el principio
 /// (`ini`) y el final (`fin`) de lo que había y cambia lo de en medio. Los largos, en unidades UTF-16, que son las de
-/// JavaScript. `base`: el último lote que esa página conocía.
+/// JavaScript. `vieja` y `nueva`: la huella del texto antes y después. Un parche solo vale sobre el texto para el que se
+/// hizo, y al leerlo se sabe si lo que salió es lo que la persona tenía delante.
 pub struct Cambio;
 
 impl Cambio {
@@ -47,50 +59,67 @@ impl Cambio {
             }
     }
 
-    /// Un parche vale si nadie tocó ese texto después de lo que su página conocía.
-    pub fn al_dia(c: &Value, tocado: &HashMap<String, u64>) -> bool {
-        let Some(base) = c[5].as_u64() else { return true };
-        c[0].as_str().and_then(|k| tocado.get(k)).is_none_or(|n| *n <= base)
+    fn clave(c: &Value) -> &str {
+        c[0].as_str().unwrap_or_default()
     }
 
-    pub fn claves(cambios: &Value) -> impl Iterator<Item = &str> {
-        cambios.as_array().into_iter().flatten().filter_map(|c| c[0].as_str())
+    fn es_parche(c: &Value) -> bool {
+        c.as_array().is_some_and(|partes| partes.len() == 6)
     }
 
-    fn aplicar_todos(cambios: &Value, en: &mut Vivo) -> bool {
-        cambios.as_array().into_iter().flatten().fold(true, |bien, c| Self::aplicar(c, en) && bien)
-    }
-
-    /// Aplica el cambio. `false`: era un parche y no encaja con lo que hay.
-    fn aplicar(c: &Value, en: &mut Vivo) -> bool {
-        let clave = c[0].as_str().unwrap_or_default();
-        if c[1].is_null() {
-            en.remove(clave);
-        } else if let Some(texto) = c[1].as_str() {
-            en.insert(clave.into(), texto.encode_utf16().collect());
-        } else {
-            let (Some(ini), Some(fin), Some(medio), Some(total)) = (c[1].as_u64(), c[2].as_u64(), c[3].as_str(), c[4].as_u64()) else { return false };
-            let Some(viejo) = en.get_mut(clave) else { return false };
-            let (ini, fin) = (ini as usize, fin as usize);
-            if ini + fin > viejo.len() || ini + fin + medio.encode_utf16().count() != total as usize {
-                return false;
-            }
-            let hasta = viejo.len() - fin;
-            viejo.splice(ini..hasta, medio.encode_utf16());
+    /// Lo aplica. `false`: era un parche que no encaja; no toca nada. Con `mirando`, comprueba que es para este texto.
+    fn aplicar(c: &Value, texto: &mut Vivo, mirando: bool) -> bool {
+        if !Self::es_parche(c) {
+            *texto = c[1].as_str().map(|t| t.encode_utf16().collect());
+            return true;
         }
+        let (Some(ini), Some(fin), Some(medio), Some(viejo)) = (c[1].as_u64(), c[2].as_u64(), c[3].as_str(), texto) else { return false };
+        let (ini, fin) = (ini as usize, fin as usize);
+        if ini.saturating_add(fin) > viejo.len() || (mirando && c[5] != huella(viejo.iter().copied())) {
+            return false;
+        }
+        let hasta = viejo.len() - fin;
+        viejo.splice(ini..hasta, medio.encode_utf16());
         true
     }
+
+    /// ¿Dejó el último cambio lo que tenía que dejar?
+    fn cuadra(c: &Value, texto: &Vivo) -> bool {
+        !Self::es_parche(c) || texto.as_ref().is_some_and(|t| c[4] == huella(t.iter().copied()))
+    }
 }
 
-/// Los textos como los cuenta JavaScript, mientras se aplican cambios.
-type Vivo = BTreeMap<String, Vec<u16>>;
-
-fn a_vivo(mapa: Mapa) -> Vivo {
-    mapa.into_iter().map(|(k, v)| (k, v.encode_utf16().collect())).collect()
-}
-
-fn a_mapa(vivo: Vivo) -> Mapa {
-    vivo.into_iter().map(|(k, v)| (k, String::from_utf16_lossy(&v))).collect()
+/// Todos los cambios, en orden. `false`: de alguna clave no se pudo llegar al final, y queda con lo último que era bueno.
+fn rehacer(mapa: &mut Mapa, lotes: &[Lote]) -> bool {
+    let mut por_clave: BTreeMap<&str, Vec<&Value>> = BTreeMap::new();
+    for c in lotes.iter().flat_map(|l| l.cambios.as_array().into_iter().flatten()) {
+        por_clave.entry(Cambio::clave(c)).or_default().push(c);
+    }
+    let mut todas = true;
+    for (clave, cambios) in por_clave {
+        let antes = || mapa.get(clave).map(|t| t.encode_utf16().collect::<Vec<u16>>());
+        // Lo de antes del último texto entero ya no cuenta. Y mirar la huella en cada paso costaría leer la lista entera por
+        // cada cambio: basta con la del final.
+        let desde = cambios.iter().rposition(|c| !Cambio::es_parche(c)).unwrap_or(0);
+        let mut texto = antes();
+        cambios[desde..].iter().for_each(|c| {
+            Cambio::aplicar(c, &mut texto, false);
+        });
+        let ultimo = cambios[cambios.len() - 1];
+        if !Cambio::cuadra(ultimo, &texto) {
+            // Algo falta en medio: otra vez, y solo con lo que encaja de verdad.
+            texto = antes();
+            cambios.iter().for_each(|c| {
+                Cambio::aplicar(c, &mut texto, true);
+            });
+            todas &= Cambio::cuadra(ultimo, &texto);
+        }
+        match texto {
+            Some(t) => mapa.insert(clave.into(), String::from_utf16_lossy(&t)),
+            None => mapa.remove(clave),
+        };
+    }
+    todas
 }
 
 // ------------------------------------------------------------
@@ -117,9 +146,31 @@ fn crc32(bytes: &[u8]) -> u32 {
     !bytes.iter().fold(!0, |c, b| TABLA[((c ^ *b as u32) & 0xFF) as usize] ^ (c >> 8))
 }
 
+/// Un antivirus o una copia de seguridad que está mirando un archivo lo suelta enseguida: se vuelve a probar un momento.
+/// (32 y 33 son los de Windows para «lo tiene otro», que la biblioteca no traduce a ninguna clase.)
+pub fn con_paciencia<T>(hacer: impl Fn() -> io::Result<T>) -> io::Result<T> {
+    let mut intentos = 0;
+    loop {
+        match hacer() {
+            Err(e) if intentos < 10 && (e.kind() == io::ErrorKind::PermissionDenied || cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33))) => {
+                intentos += 1;
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            otro => return otro,
+        }
+    }
+}
+
+/// Lo que hay en un archivo; nada, si no existe. Si está y no se deja leer, el error: no es lo mismo que vacío.
+fn leer(f: &Path) -> io::Result<Vec<u8>> {
+    match con_paciencia(|| fs::read(f)) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        otro => otro,
+    }
+}
+
 fn leer_foto(f: &Path) -> Option<Foto> {
-    let mut texto = String::new();
-    File::open(f).ok()?.read_to_string(&mut texto).ok()?;
+    let texto = String::from_utf8(leer(f).ok()?).ok()?;
     let (cabeza, cuerpo) = texto.split_once('\n')?;
     let mut partes = cabeza.split(' ');
     let (marca, n, crc) = (partes.next()?, partes.next()?.parse().ok()?, partes.next()?);
@@ -134,30 +185,51 @@ struct Lote {
     cambios: Value,
 }
 
-/// Los lotes enteros de un diario y hasta qué byte llegan. Lo que haya detrás es un lote cortado.
-fn leer_diario(f: &Path) -> (Vec<Lote>, u64) {
-    let bytes = fs::read(f).unwrap_or_default();
-    let (mut lotes, mut i) = (Vec::new(), 0usize);
+/// `[largo, 4 bytes][crc32, 4 bytes][n, cuándo, cambios]`. Y cuánto ocupa.
+fn leer_lote(bytes: &[u8]) -> Option<(Lote, usize)> {
     let u32_en = |i: usize| bytes.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-    while let (Some(largo), Some(crc)) = (u32_en(i), u32_en(i + 4)) {
-        let largo = largo as usize;
-        let Some(cuerpo) = (largo <= LOTE_MAX).then(|| bytes.get(i + 8..i + 8 + largo)).flatten() else { break };
-        if crc32(cuerpo) != crc {
-            break;
-        }
-        let Ok(Value::Array(mut lote)) = serde_json::from_slice::<Value>(cuerpo) else { break };
-        let (Some(cambios), Some(n)) = (lote.pop(), lote.first().and_then(Value::as_u64)) else { break };
-        lotes.push(Lote { n, cambios });
-        i += 8 + largo;
+    let (largo, crc) = (u32_en(0)? as usize, u32_en(4)?);
+    let cuerpo = bytes.get(8..8usize.checked_add(largo)?)?;
+    if cuerpo.first() != Some(&b'[') || cuerpo.last() != Some(&b']') || crc32(cuerpo) != crc {
+        return None;
     }
-    (lotes, i as u64)
+    let Value::Array(mut lote) = serde_json::from_slice(cuerpo).ok()? else { return None };
+    let (cambios, n) = (lote.pop()?, lote.first()?.as_u64()?);
+    Some((Lote { n, cambios }, 8 + largo))
 }
 
-/// Lo que hay en la caja. Si algo no estaba bien, de dónde se rehízo.
-pub fn abrir(dir: &Path) -> (Foto, Option<String>) {
+struct Diario {
+    lotes: Vec<Lote>,
+    /// Hasta dónde llega el último lote bueno.
+    hasta: u64,
+    /// Había algo ilegible con lotes buenos detrás: no es un corte, es un daño.
+    roto: bool,
+}
+
+/// Los lotes de un diario. Lo que quedó a medias al final (un corte) no cuenta; de un daño en medio, se salta lo ilegible.
+fn leer_diario(f: &Path) -> io::Result<Diario> {
+    let bytes = leer(f)?;
+    let mut d = Diario { lotes: Vec::new(), hasta: 0, roto: false };
+    let mut i = 0;
+    while i + 8 < bytes.len() {
+        let Some((lote, ocupa)) = leer_lote(&bytes[i..]) else {
+            i += 1;
+            continue;
+        };
+        d.roto |= i as u64 != d.hasta;
+        i += ocupa;
+        d.hasta = i as u64;
+        d.lotes.push(lote);
+    }
+    Ok(d)
+}
+
+/// Lo que hay en la caja. Si algo no estaba bien, qué. Un diario que no se deja leer es un error: escribir detrás de lo que
+/// no se conoce sería perderlo.
+pub fn abrir(dir: &Path) -> io::Result<(Foto, Option<String>)> {
     let mut aviso = None;
     // La buena es la más nueva de las que se leen enteras. Un corte mientras se hacía otra puede haber dejado cualquiera.
-    let foto = [FOTO, NUEVA, ANTES].iter().filter_map(|f| leer_foto(&dir.join(f))).max_by_key(|f| f.n);
+    let foto = [ANTES, NUEVA, FOTO].iter().filter_map(|f| leer_foto(&dir.join(f))).max_by_key(|f| f.n);
     let foto = foto.or_else(|| {
         let copia = copias(dir).into_iter().rev().find_map(|c| leer_foto(&dir.join(c.nombre())).map(|f| (c.dia, f)));
         if let Some((dia, _)) = &copia {
@@ -167,61 +239,77 @@ pub fn abrir(dir: &Path) -> (Foto, Option<String>) {
         }
         copia.map(|(_, f)| f)
     });
-    let Foto { mut n, mapa } = foto.unwrap_or_default();
-    let mut vivo = a_vivo(mapa);
-    for diario in [DIARIO_ANTES, DIARIO] {
-        for lote in leer_diario(&dir.join(diario)).0 {
-            if lote.n <= n {
-                continue;
-            }
-            if !Cambio::aplicar_todos(&lote.cambios, &mut vivo) {
-                aviso.get_or_insert_with(|| "el diario, con un hueco".into());
-            }
-            n = lote.n;
+    let Foto { n, mut mapa } = foto.unwrap_or_default();
+    let mut lotes = Vec::new();
+    for nombre in [DIARIO_ANTES, DIARIO] {
+        let diario = leer_diario(&dir.join(nombre))?;
+        if diario.roto {
+            aviso.get_or_insert_with(|| format!("{nombre}, con un trozo ilegible"));
         }
+        lotes.extend(diario.lotes.into_iter().filter(|l| l.n > n));
     }
-    (Foto { n, mapa: a_mapa(vivo) }, aviso)
+    let falta = lotes.iter().zip(n + 1..).any(|(l, toca)| l.n != toca);
+    if !rehacer(&mut mapa, &lotes) || falta {
+        aviso.get_or_insert_with(|| "el diario, con un hueco".into());
+    }
+    Ok((Foto { n: lotes.last().map_or(n, |l| l.n), mapa }, aviso))
 }
 
-/// El diario abierto por el final, listo para el siguiente lote.
+/// El diario abierto por donde va, listo para el siguiente lote.
 pub struct Abierto {
     archivo: File,
-    pub n: u64,
+    n: u64,
     pub largo: u64,
+    /// A partir de qué tamaño se intenta otra foto.
+    pub otra_foto: u64,
+    /// De cada texto, la huella del que está escrito.
+    huellas: HashMap<String, u32>,
 }
 
 pub fn para_escribir(dir: &Path) -> io::Result<Abierto> {
     fs::create_dir_all(dir)?;
     // Un corte a mitad de una foto deja las piezas cambiadas de sitio (se leen bien igual): se acaba aquella antes de
-    // seguir, para que siempre haya dos juegos completos.
-    if dir.join(NUEVA).exists() || (!dir.join(DIARIO).exists() && dir.join(DIARIO_ANTES).exists()) {
-        fotografiar(dir, &abrir(dir).0)?;
+    // seguir. Son cambios de nombre: no hace falta sitio. Y si no se puede, no pasa nada.
+    if dir.join(NUEVA).exists() {
+        let de = |f: &str| leer_foto(&dir.join(f)).map(|f| f.n);
+        let _ = if de(NUEVA) > de(FOTO) { girar(dir) } else { fs::remove_file(dir.join(NUEVA)) };
     }
-    let ruta = dir.join(DIARIO);
-    let (_, largo) = leer_diario(&ruta);
-    let archivo = OpenOptions::new().create(true).append(true).open(&ruta)?;
-    // Lo que quedó a medias al cortarse se quita: detrás de un lote roto no se leería ninguno.
-    if archivo.metadata()?.len() != largo {
-        let _ = fs::copy(&ruta, dir.join(CORTADO));
-        OpenOptions::new().write(true).open(&ruta)?.set_len(largo)?;
-    }
-    Ok(Abierto { archivo, n: abrir(dir).0.n, largo })
+    let (foto, _) = abrir(dir)?;
+    let Diario { hasta: largo, .. } = leer_diario(&dir.join(DIARIO))?;
+    // No «al final»: por donde toca. Un lote que se quedó a medias (sin sitio) se pisa con el siguiente.
+    let archivo = con_paciencia(|| OpenOptions::new().create(true).truncate(false).write(true).open(dir.join(DIARIO)))?;
+    let _ = archivo.set_len(largo);
+    let huellas = foto.mapa.iter().map(|(k, v)| (k.clone(), huella(v.encode_utf16()))).collect();
+    Ok(Abierto { archivo, n: foto.n, largo, otra_foto: largo + DIARIO_MAX, huellas })
 }
 
 impl Abierto {
-    /// Añade un lote. Si falla, el diario queda como estaba.
-    pub fn anotar(&mut self, cambios: &Value, cuando: u64) -> io::Result<()> {
-        let cuerpo = format!("[{},{},{}]", self.n + 1, cuando, cambios);
+    /// ¿Son estos cambios para lo que hay escrito? Un parche sobre un texto que ya es otro no lo es.
+    pub fn al_dia(&self, cambios: &[Value]) -> bool {
+        cambios.iter().all(|c| !Cambio::es_parche(c) || self.huellas.get(Cambio::clave(c)).is_some_and(|h| c[5] == *h))
+    }
+
+    /// Añade un lote. Si falla, no ha entrado: lo siguiente se escribe encima.
+    pub fn anotar(&mut self, cambios: &[Value], cuando: u64) -> io::Result<()> {
+        let cuerpo = serde_json::to_string(&(self.n + 1, cuando, cambios))?;
         let mut bytes = Vec::with_capacity(cuerpo.len() + 8);
         bytes.extend_from_slice(&(cuerpo.len() as u32).to_le_bytes());
         bytes.extend_from_slice(&crc32(cuerpo.as_bytes()).to_le_bytes());
         bytes.extend_from_slice(cuerpo.as_bytes());
+        self.archivo.seek(SeekFrom::Start(self.largo))?;
         if let Err(e) = self.archivo.write_all(&bytes) {
             let _ = self.archivo.set_len(self.largo);
             return Err(e);
         }
         self.n += 1;
         self.largo += bytes.len() as u64;
+        for c in cambios {
+            let (clave, nueva) = (Cambio::clave(c), c[1].as_str().map(|t| huella(t.encode_utf16())).or_else(|| c[4].as_u64().map(|h| h as u32)));
+            match nueva {
+                Some(h) => self.huellas.insert(clave.into(), h),
+                None => self.huellas.remove(clave),
+            };
+        }
         Ok(())
     }
 
@@ -231,74 +319,89 @@ impl Abierto {
     }
 }
 
-/// Cambia un archivo de nombre, pisando el que hubiera. Un antivirus que lo está mirando lo suelta enseguida.
+/// Cambia un archivo de nombre, pisando el que hubiera.
 pub fn mover(de: &Path, a: &Path) -> io::Result<()> {
-    let mut intentos = 0;
-    loop {
-        match fs::rename(de, a) {
-            Err(e) if e.kind() == io::ErrorKind::PermissionDenied && intentos < 8 => {
-                intentos += 1;
-                std::thread::sleep(Duration::from_millis(25));
-            }
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-            _ => return Ok(()),
-        }
-    }
+    con_paciencia(|| fs::rename(de, a))
 }
 
 /// Un archivo entero o el de antes, nunca medio.
 pub fn escribir(ruta: &Path, bytes: &[u8]) -> io::Result<()> {
     let nuevo = ruta.with_extension("nuevo");
-    let mut f = File::create(&nuevo)?;
-    f.write_all(bytes)?;
-    f.sync_all()?;
-    drop(f);
-    mover(&nuevo, ruta)
+    let hecho = (|| {
+        let mut f = File::create(&nuevo)?;
+        f.write_all(bytes)?;
+        f.sync_all()
+    })();
+    hecho.and_then(|()| mover(&nuevo, ruta)).inspect_err(|_| {
+        let _ = fs::remove_file(&nuevo);
+    })
 }
 
-/// La foto, en `foto.nueva`, y releída: un disco que miente se descubre ahora y no dentro de meses.
+/// La foto, en `foto.nueva`, y releída: un disco que miente se descubre ahora y no dentro de meses. Si no sale, no queda
+/// nada: media foto solo ocuparía el sitio que hace falta para seguir escribiendo.
 fn revelar(dir: &Path, foto: &Foto) -> io::Result<()> {
-    let nueva = dir.join(NUEVA);
+    let tinta = dir.join(TINTA);
     let cuerpo = serde_json::to_string(&foto.mapa)?;
-    let mut f = File::create(&nueva)?;
-    write!(f, "{MARCA} {} {:08x}\n", foto.n, crc32(cuerpo.as_bytes()))?;
-    f.write_all(cuerpo.as_bytes())?;
-    f.sync_all()?;
-    drop(f);
-    if leer_foto(&nueva).as_ref() == Some(foto) {
-        return Ok(());
-    }
-    let _ = fs::remove_file(&nueva);
-    Err(io::Error::new(io::ErrorKind::InvalidData, "la foto no se lee como se escribió"))
+    let hecho = (|| {
+        let mut f = File::create(&tinta)?;
+        write!(f, "{MARCA} {} {:08x}\n", foto.n, crc32(cuerpo.as_bytes()))?;
+        f.write_all(cuerpo.as_bytes())?;
+        f.sync_all()?;
+        drop(f);
+        if leer_foto(&tinta).as_ref() == Some(foto) { Ok(()) } else { Err(io::Error::new(io::ErrorKind::InvalidData, "la foto no se lee como se escribió")) }
+    })();
+    hecho.and_then(|()| mover(&tinta, &dir.join(NUEVA))).inspect_err(|_| {
+        let _ = fs::remove_file(&tinta);
+    })
 }
 
-/// Otra foto, y el diario empieza de cero. La anterior y su diario se quedan de repuesto.
-pub fn fotografiar(dir: &Path, foto: &Foto) -> io::Result<()> {
-    revelar(dir, foto)?;
+/// La foto nueva ocupa su sitio. La anterior y su diario se quedan de repuesto.
+fn girar(dir: &Path) -> io::Result<()> {
     for (de, a) in [(DIARIO, DIARIO_ANTES), (FOTO, ANTES), (NUEVA, FOTO)] {
-        mover(&dir.join(de), &dir.join(a))?;
+        match mover(&dir.join(de), &dir.join(a)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            otro => otro?,
+        }
     }
+    al_directorio(dir)
+}
+
+/// En Android, un cambio de nombre no está en el plato hasta que lo está su carpeta.
+pub fn al_directorio(dir: &Path) -> io::Result<()> {
     #[cfg(unix)]
     File::open(dir)?.sync_all()?;
+    let _ = dir;
     Ok(())
 }
 
-/// Esta foto y nada más: ni la anterior, ni diarios, ni copias.
+/// Otra foto, y el diario empieza de cero.
+pub fn fotografiar(dir: &Path, foto: &Foto) -> io::Result<()> {
+    revelar(dir, foto)?;
+    girar(dir)
+}
+
+/// Esta foto y nada más: ni la anterior, ni diarios, ni copias. (Los archivos de la persona, que están en su carpeta, no se tocan.)
 pub fn reemplazar(dir: &Path, foto: &Foto) -> io::Result<()> {
     revelar(dir, foto)?;
     mover(&dir.join(NUEVA), &dir.join(FOTO))?;
-    for resto in fs::read_dir(dir)?.flatten().filter(|e| e.file_name() != FOTO) {
-        fs::remove_file(resto.path())?;
+    for resto in fs::read_dir(dir)?.flatten().filter(|e| e.file_name() != FOTO && !e.path().is_dir()) {
+        con_paciencia(|| fs::remove_file(resto.path()))?;
     }
-    Ok(())
+    al_directorio(dir)
 }
 
-/// Lo que hay, con estos cambios, y sin que quede nada de lo de antes.
-pub fn sin_rastro(dir: &Path, cambios: Option<&Value>) -> io::Result<()> {
-    let Foto { n, mapa } = abrir(dir).0;
-    let mut vivo = a_vivo(mapa);
-    cambios.map(|c| Cambio::aplicar_todos(c, &mut vivo));
-    reemplazar(dir, &Foto { n: n + 1, mapa: a_mapa(vivo) })
+/// Lo que hay, con estos cambios, y sin que quede nada de lo de antes. `false`: no eran para lo que hay.
+pub fn sin_rastro(dir: &Path, cambios: &[Value]) -> io::Result<bool> {
+    let Foto { n, mut mapa } = abrir(dir)?.0;
+    for c in cambios {
+        let mut texto = mapa.remove(Cambio::clave(c)).map(|t| t.encode_utf16().collect());
+        if !Cambio::aplicar(c, &mut texto, true) {
+            return Ok(false);
+        }
+        mapa.extend(texto.map(|t| (Cambio::clave(c).to_string(), String::from_utf16_lossy(&t))));
+    }
+    reemplazar(dir, &Foto { n: n + 1, mapa })?;
+    Ok(true)
 }
 
 // ------------------------------------------------------------
@@ -338,9 +441,10 @@ pub fn copia_del_dia(dir: &Path, dia: u64, cuantas: usize) -> io::Result<()> {
     }
     let n = leer_foto(&dir.join(FOTO)).ok_or(io::ErrorKind::InvalidData)?.n;
     // Con otro nombre hasta que esté entera: una copia cortada no puede pasar por buena.
-    let provisional = dir.join("copia.nueva");
-    fs::copy(dir.join(FOTO), &provisional)?;
-    mover(&provisional, &dir.join(Copia { n, dia }.nombre()))?;
+    let provisional = dir.join(COPIA_NUEVA);
+    fs::copy(dir.join(FOTO), &provisional).and_then(|_| mover(&provisional, &dir.join(Copia { n, dia }.nombre()))).inspect_err(|_| {
+        let _ = fs::remove_file(&provisional);
+    })?;
     let todas = copias(dir);
     for vieja in &todas[..todas.len().saturating_sub(cuantas)] {
         let _ = fs::remove_file(dir.join(vieja.nombre()));

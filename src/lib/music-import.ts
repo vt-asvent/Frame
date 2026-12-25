@@ -12,11 +12,12 @@ import {
   importLyrics,
   lyricsFromLines,
   lyricsFromText,
+  storedLyrics,
   type SongLyrics,
 } from '@/lib/lyrics';
 import { AUDIO_EXTENSIONS, baseName, companionFinder, dirName } from '@/lib/music-match';
 import { bringAudio, readPicked, type PickedFile, type PickedSource } from '@/lib/music-source';
-import { dropSongFiles, saveSongAudio, songAudio } from '@/lib/music-store';
+import { dropSongFiles, hasSongAudio, saveSongAudio, songAudio } from '@/lib/music-store';
 import { IS_ANDROID } from '@/lib/platform';
 import { foldName, resolveSongName } from '@/lib/song-names';
 import type { Song } from '@/types';
@@ -385,7 +386,13 @@ export async function storeImportedSongs(
     if (batch.length === 0) return;
     const ready = batch;
     batch = [];
-    await onBatch(ready);
+    try {
+      await onBatch(ready);
+    } catch (error) {
+      // Sin su ficha, sus archivos no los vería nadie.
+      for (const { id } of ready) await dropSongFiles(id, owner).catch(() => undefined);
+      throw error;
+    }
   };
 
   // Los artistas que ya se conocen, para leer nombres de archivo.
@@ -409,6 +416,12 @@ export async function storeImportedSongs(
     const skip = (reason: string) => void outcome.skipped.push({ name: label, reason });
     onProgress(i, plan.entries.length, song.title || label);
 
+    // Entró en un intento anterior de esta misma importación.
+    if (all.some((other) => other.id === song.id)) {
+      outcome.ids.set(song.id, song.id);
+      outcome.imported++;
+      continue;
+    }
     if (entry.audio.size === 0) {
       skip(tr('el archivo está vacío'));
       continue;
@@ -465,6 +478,8 @@ export async function storeImportedSongs(
     const twin = all.find((other) => sameSong(other, song));
     if (twin) {
       outcome.ids.set(entry.song.id, twin.id);
+      // La que estaba perdió su audio en este equipo: se queda con este.
+      if (!hasSongAudio(twin)) await saveSongAudio(twin, file).catch(() => undefined);
       await discard(tr(twin.fileName.toLowerCase() === song.fileName.toLowerCase() ? 'ya está en tu biblioteca' : 'ya está en tu biblioteca con otro nombre de archivo'));
       continue;
     }
@@ -491,7 +506,8 @@ export async function storeImportedSongs(
     if (batch.length >= 15) await flush();
   }
   await flush();
-  for (const { id, lyrics } of plan.existingLyrics) await importLyrics(id, lyrics, owner).catch(() => undefined);
+  // La letra del índice es de cuando se exportó: solo a quien no tiene ninguna.
+  for (const { id, lyrics } of plan.existingLyrics) if (!(await storedLyrics(id, owner).catch(() => null))) await importLyrics(id, lyrics, owner).catch(() => undefined);
   onProgress(plan.entries.length, plan.entries.length, '');
   return outcome;
 }

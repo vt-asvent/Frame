@@ -1,7 +1,7 @@
 //! Cortes en cualquier byte, archivos rotos, discos llenos y miles de lotes al azar contra un modelo en memoria.
 
 use super::*;
-use diario::Foto;
+use diario::{huella, Foto};
 use serde_json::json;
 
 /// Una carpeta nueva por prueba, que se va al terminar.
@@ -31,6 +31,11 @@ const LUIS: &str = "99999999-8888-4777-8666-555555555555";
 fn leido(a: &Almacen) -> (Mapa, Vec<Aviso>) {
     let todo = a.leer();
     (todo.mapa, todo.avisos)
+}
+
+/// Como la página: lo de cada caja, en su lote. Devuelve el número del último.
+fn guarda(a: &Almacen, cajas: Value) -> Result<u64, Falla> {
+    cajas.as_object().unwrap().iter().fold(Ok(0), |antes, (caja, cambios)| antes.and(a.guardar(&json!({ caja: cambios }).to_string())))
 }
 
 /// Cerrar del todo (suelta el candado) y abrir otra vez.
@@ -72,12 +77,21 @@ fn parche(clave: &str, a: &str, b: &str) -> serde_json::Value {
     if j > 0 && b[b.len() - j] & 0xFC00 == 0xDC00 {
         j -= 1;
     }
-    json!([clave, i, j, String::from_utf16(&b[i..b.len() - j]).expect("un corte partió un emoji"), b.len(), u64::MAX])
+    json!([clave, i, j, String::from_utf16(&b[i..b.len() - j]).expect("un corte partió un emoji"), huella(b), huella(a)])
+}
+
+/// Quita, pone o cambia unas letras en cualquier sitio.
+fn retocar(azar: &mut Azar, viejo: &str) -> String {
+    let mut letras: Vec<char> = viejo.chars().collect();
+    let i = azar.n(letras.len() + 1);
+    let quita = azar.n(letras.len() - i + 1).min(5);
+    letras.splice(i..i + quita, azar.texto(6).chars().collect::<Vec<_>>());
+    letras.into_iter().collect()
 }
 
 /// Un lote al azar sobre el modelo, y el modelo ya cambiado.
-fn lote(azar: &mut Azar, modelo: &mut Mapa) -> String {
-    let mut cajas: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
+fn lote(azar: &mut Azar, modelo: &mut Mapa) -> Value {
+    let mut cajas: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     for _ in 0..1 + azar.n(4) {
         let caja = [EQUIPO, ANA, LUIS][azar.n(3)];
         let clave = format!("c{}_{caja}", azar.n(6));
@@ -91,11 +105,7 @@ fn lote(azar: &mut Azar, modelo: &mut Mapa) -> String {
                 json!([clave, null])
             }
             (1..=2, Some(viejo)) => {
-                let mut letras: Vec<char> = viejo.chars().collect();
-                let i = azar.n(letras.len() + 1);
-                let quita = azar.n(letras.len() - i + 1).min(5);
-                letras.splice(i..i + quita, azar.texto(6).chars().collect::<Vec<_>>());
-                let nuevo: String = letras.into_iter().collect();
+                let nuevo = retocar(azar, &viejo);
                 let c = parche(&clave, &viejo, &nuevo);
                 modelo.insert(clave, nuevo);
                 c
@@ -108,7 +118,7 @@ fn lote(azar: &mut Azar, modelo: &mut Mapa) -> String {
         };
         cajas.entry(caja.into()).or_default().push(cambio);
     }
-    serde_json::to_string(&cajas).unwrap()
+    json!(cajas)
 }
 
 #[test]
@@ -117,7 +127,7 @@ fn lo_guardado_vuelve_igual() {
     let (mut azar, mut modelo) = (Azar(7), Mapa::new());
     let mut a = Almacen::abrir(&c.0);
     for i in 0..1500 {
-        a.guardar(&lote(&mut azar, &mut modelo)).unwrap();
+        guarda(&a, lote(&mut azar, &mut modelo)).unwrap();
         // Cerrar y abrir, a veces con una foto en medio.
         if i % 97 == 0 {
             a.copia_del_dia();
@@ -281,12 +291,12 @@ fn todo_el_disco(c: &Carpeta) -> String {
 fn eliminar_a_una_persona_borra_todo_lo_suyo_y_nada_de_las_demas() {
     let c = Carpeta::nueva();
     let a = Almacen::abrir(&c.0);
-    a.guardar(&json!({ ANA: [["tareas_ana", "lo de Ana"]], LUIS: [["tareas_luis", "lo de Luis"]], EQUIPO: [["userProfile", "ana@correo"], ["tema", "oscuro"]] }).to_string()).unwrap();
+    guarda(&a, json!({ ANA: [["tareas_ana", "lo de Ana"]], LUIS: [["tareas_luis", "lo de Luis"]], EQUIPO: [["userProfile", "ana@correo"], ["tema", "oscuro"]] })).unwrap();
     a.copia_del_dia();
-    a.guardar(&json!({ ANA: [["notas_ana", "más de Ana"]], EQUIPO: [["userProfile", "ana@correo, otra vez"]] }).to_string()).unwrap();
+    guarda(&a, json!({ ANA: [["notas_ana", "más de Ana"]], EQUIPO: [["userProfile", "ana@correo, otra vez"]] })).unwrap();
     assert_eq!(a.cajas(), [ANA, LUIS, EQUIPO]);
     // Como lo hace la app: quita sus nombres y pide olvidar su carpeta.
-    a.guardar(&json!({ ANA: [["tareas_ana", null], ["notas_ana", null]], EQUIPO: [["userProfile", null]] }).to_string()).unwrap();
+    guarda(&a, json!({ ANA: [["tareas_ana", null], ["notas_ana", null]], EQUIPO: [["userProfile", null]] })).unwrap();
     a.olvidar(ANA).unwrap();
     let disco = todo_el_disco(&c);
     assert!(!disco.contains("Ana") && !disco.contains("ana@correo"), "queda algo suyo");
@@ -305,7 +315,7 @@ fn la_sesion_cerrada_no_queda_en_ningun_archivo() {
     let c = Carpeta::nueva();
     let a = Almacen::abrir(&c.0);
     for vuelta in 0..5 {
-        a.guardar(&json!({ LLAVES: [["aether-auth", format!("llave-{vuelta}")]], EQUIPO: [["tema", vuelta.to_string()]] }).to_string()).unwrap();
+        guarda(&a, json!({ LLAVES: [["aether-auth", format!("llave-{vuelta}")]], EQUIPO: [["tema", vuelta.to_string()]] })).unwrap();
         a.copia_del_dia();
     }
     assert_eq!(a.leer().mapa["aether-auth"], "llave-4");
@@ -319,7 +329,7 @@ fn la_sesion_cerrada_no_queda_en_ningun_archivo() {
 fn vaciar_no_deja_nada_ni_vuelve_a_mudarse() {
     let c = Carpeta::nueva();
     let a = Almacen::abrir(&c.0);
-    a.guardar(&json!({ ANA: [["t", "de Ana"]], EQUIPO: [["p", "de Ana"]], LLAVES: [["aether-auth", "de Ana"]] }).to_string()).unwrap();
+    guarda(&a, json!({ ANA: [["t", "de Ana"]], EQUIPO: [["p", "de Ana"]], LLAVES: [["aether-auth", "de Ana"]] })).unwrap();
     a.copia_del_dia();
     a.vaciar().unwrap();
     assert!(!todo_el_disco(&c).contains("Ana"));
@@ -328,30 +338,242 @@ fn vaciar_no_deja_nada_ni_vuelve_a_mudarse() {
     assert_eq!(reabrir(a, &c).leer().mapa.len(), 1);
 }
 
-/// Dos ventanas: la que se quedó atrás no puede parchear un texto que ya es otro.
+/// Dos ventanas: la que se quedó atrás no puede parchear un texto que ya es otro, también recién abierto el almacén.
 #[test]
-fn un_parche_sobre_algo_que_otra_ventana_cambio_no_entra() {
+fn un_parche_solo_entra_sobre_el_texto_para_el_que_se_hizo() {
     let c = Carpeta::nueva();
-    let a = Almacen::abrir(&c.0);
-    let base = a.guardar(&json!({ ANA: [["lista", "0123456789"]] }).to_string()).unwrap();
-    let parche = |base: u64| json!({ ANA: [["lista", 5, 5, "-", 11, base]] }).to_string();
-    let otra = a.guardar(&json!({ ANA: [["lista", "de la otra ventana"]] }).to_string()).unwrap();
-    assert_eq!(a.guardar(&parche(base)), Err(Falla::Viejo));
-    assert_eq!(a.leer().mapa["lista"], "de la otra ventana");
-    a.guardar(&json!({ ANA: [["lista", 3, 8, "ESTA", 15, otra]] }).to_string()).unwrap();
-    assert_eq!(a.leer().mapa["lista"], "de ESTA ventana");
+    for (caja, vueltas) in [(ANA, 3), (LLAVES, 1)] {
+        for _ in 0..vueltas {
+            let a = Almacen::abrir(&c.0);
+            guarda(&a, json!({ caja: [["lista", "0123456789"]] })).unwrap();
+            let suyo = parche("lista", "0123456789", "01234-56789");
+            guarda(&a, json!({ caja: [["lista", "de la otra ventana"]] })).unwrap();
+            let a = reabrir(a, &c);
+            assert_eq!(guarda(&a, json!({ caja: [suyo, ["y", "nada a medias"]] })), Err(Falla::Viejo));
+            assert_eq!(guarda(&a, json!({ caja: [parche("no está", "a", "b")] })), Err(Falla::Viejo));
+            assert_eq!((a.leer().mapa["lista"].as_str(), a.leer().mapa.get("y")), ("de la otra ventana", None));
+            guarda(&a, json!({ caja: [parche("lista", "de la otra ventana", "de ESTA ventana")] })).unwrap();
+            assert_eq!(a.leer().mapa["lista"], "de ESTA ventana");
+        }
+    }
 }
 
-/// Dos Frame sobre la misma carpeta: la segunda no escribe (se pisarían los diarios) y lo dice.
+/// Una Frame que se quedó a medio morir no suelta el candado: pasado un rato manda la que llega, y la otra ya no escribe.
 #[test]
-fn una_segunda_frame_no_escribe_encima() {
+fn manda_la_ultima_que_llega() {
+    let c = Carpeta::nueva();
+    let muerta = Almacen::abrir(&c.0);
+    guarda(&muerta, json!({ EQUIPO: [["a", "1"]] })).unwrap();
+    let viva = Almacen::abrir(&c.0);
+    assert_eq!(viva.leer().mapa["a"], "1");
+    guarda(&viva, json!({ EQUIPO: [["a", "2"]], ANA: [["b", "3"]] })).unwrap();
+    assert_eq!(guarda(&muerta, json!({ EQUIPO: [["a", "de la muerta"]] })), Err(Falla::Relevada));
+    assert_eq!((muerta.olvidar(ANA), muerta.vaciar(), muerta.mudar("{\"equipo\":{}}")), (Err(Falla::Relevada), Err(Falla::Relevada), Err(Falla::Relevada)));
+    drop(muerta);
+    assert_eq!(leido(&reabrir(viva, &c)), ([("a", "2"), ("b", "3")].map(|(k, v)| (k.into(), v.into())).into(), vec![]));
+}
+
+/// Sin sitio, una escritura puede quedarse a medias: lo siguiente va encima, y no detrás de algo que no se lee.
+#[test]
+fn un_lote_a_medias_se_pisa_con_el_siguiente() {
     let c = Carpeta::nueva();
     let a = Almacen::abrir(&c.0);
-    a.guardar(&json!({ EQUIPO: [["a", "1"]] }).to_string()).unwrap();
-    let b = Almacen::abrir(&c.0);
-    assert_eq!(b.guardar(&json!({ EQUIPO: [["a", "2"]] }).to_string()), Err(Falla::Disco));
-    drop(b);
-    assert_eq!(reabrir(a, &c).leer().mapa["a"], "1");
+    guarda(&a, json!({ ANA: [["a", "1"]] })).unwrap();
+    let diario = c.caja(ANA).join("diario");
+    for resto in [vec![0u8; 5000], fs::read(&diario).unwrap()[..20].to_vec(), b"[1,2,[]]".to_vec()] {
+        std::io::Write::write_all(&mut OpenOptions::new().append(true).open(&diario).unwrap(), &resto).unwrap();
+        guarda(&a, json!({ ANA: [["b", resto.len().to_string()]] })).unwrap();
+        assert_eq!(leido(&a), ([("a".into(), "1".into()), ("b".into(), resto.len().to_string())].into(), vec![]));
+    }
+    assert_eq!(reabrir(a, &c).leer().mapa["b"], "8");
+}
+
+/// Si la foto no se puede hacer (no cabe), se sigue guardando igual, por mucho que crezca el diario.
+#[test]
+fn sin_sitio_para_la_foto_se_sigue_guardando() {
+    let c = Carpeta::nueva();
+    let a = Almacen::abrir(&c.0);
+    fs::create_dir_all(c.caja(ANA).join("foto.tinta")).unwrap(); // donde se escribe hay una carpeta: no se puede
+    let largo = "ñ".repeat(200_000);
+    for i in 0..9 {
+        guarda(&a, json!({ ANA: [[format!("k{i}"), largo], ["ultimo", i.to_string()]] })).unwrap();
+        a.copia_del_dia();
+        assert_eq!((a.leer().mapa.len(), a.leer().mapa["ultimo"].clone()), (i + 2, i.to_string()));
+    }
+    assert!(!c.caja(ANA).join("foto").exists());
+    // En cuanto cabe, se hace.
+    fs::remove_dir(c.caja(ANA).join("foto.tinta")).unwrap();
+    a.copia_del_dia();
+    assert!(c.caja(ANA).join("foto").exists() && diario::hay_copia(&c.caja(ANA), ahora_ms() / DIA_MS));
+    let (mapa, avisos) = leido(&reabrir(a, &c));
+    assert_eq!((mapa.len(), avisos), (10, vec![]));
+}
+
+/// Los lotes de un diario, cada uno con sus bytes.
+fn en_lotes(bytes: &[u8]) -> Vec<Vec<u8>> {
+    let (mut lotes, mut i) = (Vec::new(), 0);
+    while i < bytes.len() {
+        let fin = i + 8 + u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap()) as usize;
+        lotes.push(bytes[i..fin].to_vec());
+        i = fin;
+    }
+    lotes
+}
+
+/// Lo más importante de todo: pase lo que pase con los archivos, cada texto que se lee es uno que la persona tuvo. Se quitan
+/// lotes de en medio, se estropean y se borran fotos, al azar; una lista nunca sale mezclada, y si falta algo se dice.
+#[test]
+fn por_roto_que_este_nunca_sale_un_texto_que_nadie_escribio() {
+    let mut azar = Azar(2026);
+    let (mut danados, mut callados) = (0, 0);
+    for _ in 0..50 {
+        let c = Carpeta::nueva();
+        let dir = c.caja(ANA);
+        let a = Almacen::abrir(&c.0);
+        let (mut modelo, mut historia) = (Mapa::new(), BTreeMap::<String, Vec<Option<String>>>::new());
+        for vuelta in 0..60 {
+            let k = format!("k{}", azar.n(5));
+            let viejo = modelo.get(&k).cloned();
+            let nuevo = match &viejo {
+                Some(v) => retocar(&mut azar, v),
+                None => "x".repeat(20) + &azar.texto(20),
+            };
+            let cambio = viejo.map_or_else(|| json!([k, nuevo]), |v| parche(&k, &v, &nuevo));
+            guarda(&a, json!({ ANA: [cambio] })).unwrap();
+            historia.entry(k.clone()).or_insert_with(|| vec![None]).push(Some(nuevo.clone()));
+            modelo.insert(k, nuevo);
+            if vuelta == 15 || vuelta == 40 {
+                a.copia_del_dia();
+                let dia = c.caja(ANA).join(format!("copia-{vuelta}-{}", ahora_ms() / DIA_MS));
+                let _ = fs::rename(&dia, dir.join(format!("copia-{vuelta}-{}", 100 + vuelta))); // «de otro día», para que haya más
+            }
+        }
+        drop(a);
+        // El daño.
+        for f in ["diario", "diario.antes"] {
+            let mut lotes = en_lotes(&fs::read(dir.join(f)).unwrap());
+            match azar.n(4) {
+                0 => drop(lotes.remove(azar.n(lotes.len()))),
+                1 => {
+                    let i = azar.n(lotes.len());
+                    let j = azar.n(lotes[i].len());
+                    lotes[i][j] ^= 0x11;
+                }
+                _ => {}
+            }
+            fs::write(dir.join(f), lotes.concat()).unwrap();
+        }
+        for f in ["foto", "foto.antes"] {
+            if azar.n(3) == 0 {
+                fs::write(dir.join(f), b"basura").unwrap();
+            }
+        }
+        let (mapa, avisos) = leido(&Almacen::abrir(&c.0));
+        for (k, textos) in &historia {
+            assert!(textos.contains(&mapa.get(k).cloned()), "{k}: {:?}", mapa.get(k));
+        }
+        danados += usize::from(mapa != modelo);
+        // El último lote roto no se distingue de un corte, y un corte no se anuncia.
+        callados += usize::from(mapa != modelo && avisos.is_empty());
+        // Y se sigue escribiendo encima, sin perderlo al abrir otra vez.
+        let a = Almacen::abrir(&c.0);
+        guarda(&a, json!({ ANA: [["después", "sigue"]] })).unwrap();
+        let mut con = mapa;
+        con.insert("después".into(), "sigue".into());
+        assert_eq!(reabrir(a, &c).leer().mapa, con);
+    }
+    assert!(danados > 8 && callados * 5 < danados, "{danados} con algo de menos, {callados} sin decirlo");
+}
+
+/// La mudanza se corta en cualquier punto: hasta que acaba no vale nada, y la siguiente empieza de cero.
+#[test]
+fn una_mudanza_a_medias_no_cuenta() {
+    let c = Carpeta::nueva();
+    let primera = json!({ EQUIPO: { "perfil": "Ana" }, ANA: { "tareas": "[ensayo]" }, LUIS: { "tareas": "de Luis" } }).to_string();
+    let a = Almacen::abrir(&c.0);
+    // Falla en la del equipo, la última: donde se escribe hay una carpeta.
+    fs::create_dir_all(c.caja(EQUIPO).join("foto.tinta")).unwrap();
+    assert!(a.mudar(&primera).is_err() && !a.estrenado());
+    let a = reabrir(a, &c);
+    assert!(!a.estrenado());
+    fs::remove_dir(c.caja(EQUIPO).join("foto.tinta")).unwrap();
+    // Mientras tanto se siguió trabajando en lo de siempre, y Luis se fue.
+    a.mudar(&json!({ EQUIPO: { "perfil": "Ana" }, ANA: { "tareas": "[ensayo, lo de hoy]" } }).to_string()).unwrap();
+    let esperado: Mapa = [("perfil", "Ana"), ("tareas", "[ensayo, lo de hoy]")].map(|(k, v)| (k.into(), v.into())).into();
+    assert_eq!(leido(&a), (esperado.clone(), vec![]));
+    let a = reabrir(a, &c);
+    assert!(a.estrenado() && !todo_el_disco(&c).contains("Luis"));
+    assert_eq!(leido(&a), (esperado, vec![]));
+}
+
+/// Con un documento abierto en Word no se puede borrar su carpeta: se borra lo demás, no se vuelve a ver, y se termina luego.
+#[cfg(windows)]
+#[test]
+fn eliminar_con_un_documento_abierto_se_termina_al_volver() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let c = Carpeta::nueva();
+    let p = Puente::con_llave(Almacen::abrir(&c.0), "k".into());
+    let a = p.almacen();
+    guarda(a, json!({ ANA: [["tareas", "secreto de Ana"]], LUIS: [["t", "de Luis"]], EQUIPO: [["perfil", "secreto de Ana"]], LLAVES: [["aether-auth", "secreto de Ana"]] })).unwrap();
+    a.copia_del_dia();
+    for camino in ["documento/n1/Ensayo.docx", "cancion/c1.mp3", "adjunto/a1/x.pdf"] {
+        assert_eq!(p.pedir("k", "archivo", &format!("{ANA}/{camino}\n0 3 1\nYWJj")), "1");
+    }
+    let en_word = || OpenOptions::new().read(true).write(true).share_mode(1).open(c.caja(ANA).join("archivos/documento/n1/Ensayo.docx")).unwrap();
+    let suelto = en_word();
+    guarda(a, json!({ EQUIPO: [["perfil", null]] })).unwrap();
+    assert_eq!(p.pedir("k", "olvidar", ANA), "en-uso");
+    assert!(!a.cajas().contains(&ANA.to_string()) && !a.archivos().contains_key(ANA));
+    guarda(a, json!({ LLAVES: [["aether-auth", null]] })).unwrap();
+    assert!(!todo_el_disco(&c).contains("Ana"), "queda algo escrito");
+    assert!(!c.caja(ANA).join("archivos/cancion").exists());
+    drop(suelto);
+    // Cerrado Word, al abrir Frame no queda nada.
+    drop(p);
+    let a = Almacen::abrir(&c.0);
+    assert!(!c.caja(ANA).exists() && c.caja(LUIS).exists());
+    // Y la de la única persona, igual.
+    drop(a);
+    let p = Puente::con_llave(Almacen::abrir(&c.0), "k".into());
+    assert_eq!(p.pedir("k", "archivo", &format!("{ANA}/documento/n1/Ensayo.docx\n0 3 1\nYWJj")), "1");
+    let suelto = en_word();
+    guarda(p.almacen(), json!({ EQUIPO: [["perfil", "Ana"]], LLAVES: [["aether-auth", "Ana"]] })).unwrap();
+    assert_eq!(p.pedir("k", "vaciar", ""), "en-uso");
+    assert!(p.almacen().leer().mapa.is_empty() && !todo_el_disco(&c).contains("Ana") && !c.caja(LUIS).exists());
+    drop(suelto);
+    drop(p);
+    let a = Almacen::abrir(&c.0);
+    assert_eq!((a.cajas(), a.estrenado(), c.caja(ANA).exists()), (vec![EQUIPO.to_string()], true, false));
+}
+
+/// Una canción que la persona tenía de solo lectura y de hace años entra como una cualquiera: ni lo uno ni lo otro se le pega.
+#[test]
+fn una_cancion_de_solo_lectura_entra_igual() {
+    let c = Carpeta::nueva();
+    let suya = c.0.join("suya.mp3");
+    fs::write(&suya, b"audio").unwrap();
+    File::options().write(true).open(&suya).unwrap().set_modified(UNIX_EPOCH + Duration::from_secs(1_000_000_000)).unwrap();
+    let mut permisos = fs::metadata(&suya).unwrap().permissions();
+    permisos.set_readonly(true);
+    fs::set_permissions(&suya, permisos).unwrap();
+    let cancion = sitio(&c, &format!("{ANA}/cancion/c1.mp3"));
+    assert_eq!(cancion.traer(&suya, false), Ok(5));
+    let aqui = fs::metadata(cancion.ruta().unwrap()).unwrap();
+    assert!(!aqui.permissions().readonly() && aqui.modified().unwrap().elapsed().unwrap() < Duration::from_secs(60));
+    cancion.escribir(0, b"otra", Some(1)).unwrap();
+    cancion.quitar().unwrap();
+    assert!(suya.exists() && crate::disco::libre(&c.0).is_some_and(|n| n > 1_000_000));
+}
+
+/// Con el disco lleno se tiene que poder borrar: hay un sitio guardado para eso.
+#[test]
+fn hay_sitio_guardado_para_poder_borrar() {
+    let c = Carpeta::nueva();
+    let a = Almacen::abrir(&c.0);
+    a.copia_del_dia();
+    assert_eq!(fs::metadata(c.0.join("reserva")).unwrap().len(), RESERVA_MIDE as u64);
+    assert_eq!(a.aligerar(&json!({ ANA: [["a", null]] }).to_string()), Ok(1));
+    assert!(c.0.join("reserva").exists() && a.cajas() == [ANA]);
 }
 
 #[test]
@@ -406,6 +628,7 @@ fn la_mudanza_es_entera_y_una_sola_vez() {
     assert!(!p.almacen().estrenado());
     assert_eq!(p.pedir(&k, "mudar", &todo), "0");
     assert_eq!(p.pedir(&k, "mudar", &todo), "lote");
+    assert_eq!(p.almacen().leer().n, 0);
     let pagina = p.pagina(html, true);
     assert!(pagina.contains("\"mudar\":false") && pagina.contains("\"viejo\":true"));
     assert!(pagina.contains("[\\u003c/script>]") && !pagina.contains("[</script>]"));
@@ -594,7 +817,7 @@ fn lo_de_un_invitado_pasa_a_su_cuenta_y_eliminarla_se_lo_lleva() {
         let b64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, que);
         assert_eq!(p.pedir("k", "archivo", &format!("{quien}/{camino}\n0 {} 1\n{b64}", que.len())), "1");
     };
-    p.pedir("k", "guardar", &json!({ LUIS: [[format!("t_{LUIS}"), "1"]], ANA: [[format!("t_{ANA}"), "1"]] }).to_string());
+    guarda(p.almacen(), json!({ LUIS: [[format!("t_{LUIS}"), "1"]], ANA: [[format!("t_{ANA}"), "1"]] })).unwrap();
     pon("123456789012", "cancion/c1.mp3", "una");
     pon("123456789012", "imagen/courseImage_x.jpg", "del invitado");
     pon(ANA, "imagen/courseImage_x.png", "de la cuenta");
@@ -603,6 +826,8 @@ fn lo_de_un_invitado_pasa_a_su_cuenta_y_eliminarla_se_lo_lleva() {
     assert_eq!(p.pedir("k", "pasar-archivos", &format!("123456789012\n{ANA}\n")), "1"); // repetirlo no hace nada
     assert_eq!((dentro(&c, ANA, "cancion/c1.mp3"), dentro(&c, ANA, "imagen/courseImage_x.png")), (b"una".to_vec(), b"de la cuenta".to_vec()));
     assert_eq!(p.pedir("k", "pasar-archivos", &format!("{ANA}\nllaves")), "lote");
+    assert_eq!((p.pedir("k", "lista", "llaves").as_str(), p.pedir("k", "lista", "123456789012").contains("courseImage_x.jpg")), ("lote", true));
+    assert!(p.pedir("k", "lista", ANA).contains("\"c1.mp3\":[3,1]"));
     // La página los conoce desde el primer momento, y los pide con su llave.
     let pagina = p.pagina("<head></head>", true);
     assert!(pagina.contains("\"c1.mp3\":[3,1]"));
@@ -618,10 +843,13 @@ fn una_cancion_de_la_carpeta_de_antes_cambia_de_sitio() {
     let raiz = c.0.join("datos");
     fs::create_dir_all(c.0.join("musica")).unwrap();
     fs::write(c.0.join("musica/c1.mp3"), b"audio").unwrap();
+    fs::write(c.0.join("musica/c2.flac"), b"otro").unwrap();
     let p = Puente::con_llave(Almacen::abrir(&raiz), "k".into());
-    assert_eq!(p.pedir("k", "adoptar-cancion", &format!("{ANA}/cancion/c1.mp3\n0 5 1\n")), "1");
+    // Una que no está no impide las demás; se dice, y repetirlo no estropea nada.
+    assert_ne!(p.pedir("k", "adoptar-canciones", &format!("{ANA}\nno-esta.mp3\nc1.mp3\nc2.flac\n")), "1");
+    assert_eq!(p.pedir("k", "adoptar-canciones", &format!("{ANA}\nc1.mp3\nc2.flac")), "1");
     assert!(!c.0.join("musica/c1.mp3").exists());
     assert_eq!(fs::read(raiz.join(ANA).join("archivos/cancion/c1.mp3")).unwrap(), b"audio");
-    assert_ne!(p.pedir("k", "adoptar-cancion", &format!("{ANA}/cancion/c1.mp3\n0 5 1\n")), "1");
-    assert_eq!(fs::read(raiz.join(ANA).join("archivos/cancion/c1.mp3")).unwrap(), b"audio");
+    assert_eq!(fs::read(raiz.join(ANA).join("archivos/cancion/c2.flac")).unwrap(), b"otro");
+    assert_eq!(p.pedir("k", "adoptar-canciones", &format!("{ANA}\n../../c1.mp3")), "lote");
 }

@@ -58,15 +58,28 @@ pub fn enlazar<R: Runtime>(app: &AppHandle<R>, ventanas: &[&str], persona: &str,
     if hecho {
         let mide = destino.to_string_lossy().len();
         decir(app, ventanas, "archivo", &format!("{camino}\n0 {mide} {}", super::ahora_ms()));
+    } else {
+        decir(app, ventanas, "quitar-archivo", &camino); // que nadie se quede esperando
     }
     hecho
 }
 
 /// Las demás ventanas también se enteran de lo que cambió en los archivos.
 fn decir<R: Runtime>(app: &AppHandle<R>, ventanas: &[&str], orden: &str, cabeza: &str) {
-    let aviso = format!("window.__almacen&&window.__almacen.oye({},{})", serde_json::json!(orden), serde_json::json!(cabeza));
-    for ventana in ventanas.iter().filter_map(|v| app.get_webview_window(v)) {
-        let _ = ventana.eval(&aviso);
+    en_ventanas(app, ventanas, &format!("window.__almacen&&window.__almacen.oye({},{})", serde_json::json!(orden), serde_json::json!(cabeza)));
+}
+
+fn en_ventanas<R: Runtime>(app: &AppHandle<R>, ventanas: &[&str], que: &str) {
+    for ventana in ventanas {
+        // En Windows, por su página y no por su ventana: con Gmail, YouTube, Classroom o Drive abiertos, la principal lleva
+        // varias dentro y `get_webview_window` contesta que no existe.
+        #[cfg(windows)]
+        let pagina = app.get_webview(ventana);
+        #[cfg(not(windows))]
+        let pagina = app.get_webview_window(ventana);
+        if let Some(pagina) = pagina {
+            let _ = pagina.eval(que);
+        }
     }
 }
 
@@ -98,13 +111,10 @@ pub fn con_datos<'a, R: Runtime, M: Manager<R>>(
         if let Some(orden) = pedido.uri().path().strip_prefix(RUTA) {
             let cuerpo = std::str::from_utf8(pedido.body()).unwrap_or_default();
             let hecho = pedir(cabecera("x-frame-llave").unwrap_or_default(), orden, cuerpo);
-            if orden == "guardar" && hecho.parse::<u64>().is_ok() {
-                let aviso = format!("window.__almacen&&window.__almacen.llega({hecho},{cuerpo})");
-                for otra in todas.iter().filter(|v| **v != quien).filter_map(|v| app.get_webview_window(v)) {
-                    let _ = otra.eval(&aviso);
-                }
-            } else if hecho == "1" {
-                let otras: Vec<&str> = todas.iter().filter(|v| **v != quien).copied().collect();
+            let otras: Vec<&str> = todas.iter().filter(|v| **v != quien).copied().collect();
+            if matches!(orden, "guardar" | "aligerar") && hecho.parse::<u64>().is_ok() {
+                en_ventanas(&app, &otras, &format!("window.__almacen&&window.__almacen.llega({hecho},{cuerpo})"));
+            } else if hecho == "1" || matches!(orden, "pasar-archivos" | "adoptar-canciones") {
                 let cabeza: Vec<&str> = cuerpo.splitn(3, '\n').take(2).collect();
                 decir(&app, &otras, orden, &cabeza.join("\n"));
             }

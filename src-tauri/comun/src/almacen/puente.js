@@ -2,8 +2,8 @@
 //
 // Rust pone esto y los datos al principio de la página, antes que ningún otro código: desde la primera línea, todo lo que
 // la app lee o escribe en `localStorage` pasa por aquí. Leer es de memoria. Escribir se junta (lo que cambia en un mismo
-// instante es un solo lote: entra entero o no entra) y va al disco en el acto; lo que no se pudo guardar se dice y se
-// vuelve a intentar.
+// instante es un solo lote por persona: entra entero o no entra) y va al disco en el acto; lo que no se pudo guardar se
+// dice y se vuelve a intentar.
 (function () {
   'use strict';
   var nodo = document.getElementById('frame-almacen');
@@ -12,17 +12,20 @@
   nodo.remove();
   var real = window.localStorage;
   var vivo = new Map();
-  /** Lo que el disco ya tiene: de aquí salen los parches. */
+  /** Lo que el disco ya tiene, y su huella si ya se calculó: de aquí salen los parches. */
   var escrito = new Map();
+  var huellas = new Map();
   /** El último lote que esta página conoce de cada nombre (o `D.n`, el de cuando se abrió). */
   var visto = new Map();
   var sucias = new Set();
-  /** Lo que otra ventana cambió sin que aquí se supiera todavía: se manda entero. */
+  /** Lo que ya no se sabe cómo está en el disco (lo cambió otra ventana, o no se supo si llegó): se manda entero. */
   var enteras = new Set();
   var fallo = '';
   var pendiente = 0;
   var ultima = -Infinity;
   var orden = null;
+  var SEÑAL = 'deviceDataScoped';
+  var vuelta = false;
 
   /** De quién es cada nombre: los de una persona llevan su id (el de su cuenta, o las doce cifras de un invitado). */
   var PERSONA = /[_:]([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{12})(?=$|[_:])/i;
@@ -32,7 +35,26 @@
     return m ? m[1].toLowerCase() : LLAVE.test(clave) ? 'llaves' : 'equipo';
   }
 
-  /** Al guardar, el número del lote. Si no, por qué no se pudo. */
+  /** La huella de un texto (FNV-1a sobre sus unidades UTF-16): la misma que calcula Rust. */
+  function huella(texto) {
+    var h = 0x811c9dc5;
+    for (var i = 0; i < texto.length; i++) h = Math.imul(h ^ texto.charCodeAt(i), 0x01000193);
+    return h >>> 0;
+  }
+  function huellaDe(k) {
+    if (!huellas.has(k)) huellas.set(k, huella(escrito.get(k)));
+    return huellas.get(k);
+  }
+  /** Esto es lo que el disco tiene ahora. */
+  function quedo(k, texto, n, suHuella) {
+    visto.set(k, n);
+    if (texto === undefined) escrito.delete(k);
+    else escrito.set(k, texto);
+    if (suHuella === undefined) huellas.delete(k);
+    else huellas.set(k, suHuella);
+  }
+
+  /** Lo que contesta el programa: si salió bien, un número. Si no contestó, nada: no se sabe si se hizo. */
   function pedir(que, cuerpo) {
     try {
       if (window.FrameAlmacen) return window.FrameAlmacen.pedir(D.llave, que, cuerpo);
@@ -40,9 +62,9 @@
       x.open('POST', '/__almacen/' + que, false);
       x.setRequestHeader('x-frame-llave', D.llave);
       x.send(cuerpo);
-      return x.status === 200 ? x.responseText : 'disco';
+      return x.status === 200 ? x.responseText : '';
     } catch (e) {
-      return 'disco';
+      return '';
     }
   }
 
@@ -51,22 +73,20 @@
   /** { persona: { clase: { nombre: [bytes, cuándo] } } }, como está en el disco. */
   var archivos = D.archivos || {};
   function idDe(nombre) { return nombre.split(/[@./]/)[0]; }
+  /** Lo que hay de una persona, otra vez del disco. */
+  function releer(persona) {
+    try {
+      archivos[persona] = JSON.parse(pedir('lista', persona));
+    } catch (e) {
+      // sigue valiendo lo que se sabía
+    }
+  }
   /** Lo que cambió, venga de esta ventana, de otra o del programa. `cabeza`: la de la orden que lo hizo. */
   function oye(que, cabeza) {
     var l = cabeza.split('\n');
-    if (que === 'pasar-archivos') {
-      var de = archivos[l[0]] || {};
-      var a = (archivos[l[1]] = archivos[l[1]] || {});
-      Object.keys(de).forEach(function (clase) {
-        var hay = (a[clase] = a[clase] || {});
-        var ids = {};
-        Object.keys(hay).forEach(function (n) { ids[idDe(n)] = 1; });
-        Object.keys(de[clase]).forEach(function (n) {
-          if (ids[idDe(n)]) return;
-          hay[n] = de[clase][n];
-          delete de[clase][n];
-        });
-      });
+    if (que === 'pasar-archivos' || que === 'adoptar-canciones') {
+      releer(l[0]);
+      if (que === 'pasar-archivos') releer(l[1]);
       return window.dispatchEvent(new CustomEvent('frame:archivo', { detail: null }));
     }
     var p = l[0].split('/');
@@ -80,12 +100,12 @@
     window.dispatchEvent(new CustomEvent('frame:archivo', { detail: { persona: p[0], clase: p[1], id: idDe(nombre) } }));
   }
 
-  /** Un cambio, lo más corto posible: de una lista larga suele cambiar un trozo. */
-  function cambio(clave) {
+  /** Un cambio, lo más corto posible: de una lista larga suele cambiar un trozo. (La sesión, entera: su caja no lleva diario.) */
+  function cambio(clave, caja) {
     var b = vivo.get(clave);
     var a = escrito.get(clave);
     if (b === undefined) return [clave, null];
-    if (a === undefined || b.length < 512 || enteras.has(clave)) return [clave, b];
+    if (a === undefined || b.length < 512 || enteras.has(clave) || caja === 'llaves') return [clave, b];
     var n = Math.min(a.length, b.length);
     var PASO = 4096;
     var i = 0;
@@ -99,45 +119,53 @@
     if (i && (b.charCodeAt(i - 1) & 0xfc00) === 0xd800) i--;
     if (j && (b.charCodeAt(b.length - j) & 0xfc00) === 0xdc00) j--;
     if (b.length - i - j > b.length * 0.7) return [clave, b];
-    return [clave, i, j, b.slice(i, b.length - j), b.length, visto.get(clave) || D.n];
+    return [clave, i, j, b.slice(i, b.length - j), huella(b), huellaDe(clave)];
   }
 
-  /** Escribe lo que haya cambiado. Devuelve '' si está todo en el disco, o por qué no. */
+  /** Lo de una caja. Devuelve '' si está en el disco, o por qué no: entonces no entró nada. */
+  function guardarCaja(caja, claves) {
+    for (;;) {
+      var mas = 0;
+      var cambios = claves.map(function (k) {
+        mas += (vivo.get(k) || '').length - (escrito.get(k) || '').length;
+        return cambio(k, caja);
+      });
+      var lote = {};
+      lote[caja] = cambios;
+      // Lo que solo quita entra aunque el disco esté lleno: es la manera de hacer sitio.
+      var r = pedir(mas < 0 ? 'aligerar' : 'guardar', JSON.stringify(lote));
+      if (r !== 'viejo' || claves.every(function (k) { return enteras.has(k); })) break;
+      claves.forEach(function (k) { enteras.add(k); });
+    }
+    var n = Number(r);
+    if (!n) {
+      if (!r) claves.forEach(function (k) { enteras.add(k); });
+      return r || 'disco';
+    }
+    claves.forEach(function (k, i) {
+      sucias.delete(k);
+      enteras.delete(k);
+      quedo(k, vivo.get(k), n, cambios[i][4]);
+    });
+    return '';
+  }
+
+  /** Escribe lo que haya cambiado. Cada caja, por su cuenta: que no quepa la sesión no puede dejar sin guardar una tarea. */
   function guardar() {
     clearTimeout(pendiente);
     pendiente = 0;
     ultima = performance.now();
-    for (;;) {
-      var lote = {};
-      var claves = [];
-      sucias.forEach(function (k) {
-        if (vivo.get(k) === escrito.get(k)) return sucias.delete(k);
-        claves.push(k);
-        var caja = cajaDe(k);
-        (lote[caja] = lote[caja] || []).push(cambio(k));
-      });
-      if (!claves.length) return (fallo = '');
-      var r = pedir('guardar', JSON.stringify(lote));
-      if (r === 'viejo' && !claves.every(function (k) { return enteras.has(k); })) {
-        claves.forEach(function (k) { enteras.add(k); });
-        continue;
-      }
-      var n = Number(r);
-      if (!n) {
-        fallo = r || 'disco';
-        pendiente = setTimeout(guardar, 5000);
-        window.dispatchEvent(new CustomEvent('frame:sin-guardar', { detail: fallo }));
-        return fallo;
-      }
-      claves.forEach(function (k) {
-        sucias.delete(k);
-        enteras.delete(k);
-        visto.set(k, n);
-        if (vivo.has(k)) escrito.set(k, vivo.get(k));
-        else escrito.delete(k);
-      });
-      return (fallo = '');
-    }
+    var cajas = {};
+    sucias.forEach(function (k) {
+      if (vivo.get(k) === escrito.get(k) && !enteras.has(k)) return sucias.delete(k);
+      var caja = cajaDe(k);
+      (cajas[caja] = cajas[caja] || []).push(k);
+    });
+    fallo = '';
+    Object.keys(cajas).forEach(function (caja) { fallo = guardarCaja(caja, cajas[caja]) || fallo; });
+    if (!fallo) return;
+    pendiente = setTimeout(guardar, 5000);
+    window.dispatchEvent(new CustomEvent('frame:sin-guardar', { detail: fallo }));
   }
 
   // Lo de un mismo instante, junto y al acabar la vuelta: con un temporizador, una ventana minimizada tardaría hasta un
@@ -145,7 +173,7 @@
   function tocar(clave) {
     sucias.add(clave);
     orden = null;
-    if (api.alCambiar) api.alCambiar(clave);
+    window.dispatchEvent(new CustomEvent('frame:cambio', { detail: clave }));
     if (pendiente && !fallo) return;
     clearTimeout(pendiente);
     pendiente = 0;
@@ -175,16 +203,7 @@
       if (D.viejo) real.removeItem(k); // lo borrado, borrado: tampoco en lo que se guarda de antes de mudarse
       tocar(k);
     },
-    clear: function () {
-      vivo.clear();
-      escrito.clear();
-      sucias.clear();
-      orden = null;
-      real.clear();
-      fallo = pedir('vaciar', '');
-      archivos = api.archivos = {};
-      window.dispatchEvent(new CustomEvent('frame:archivo', { detail: null }));
-    },
+    clear: function () { api.vaciar(); },
     key: function (i) {
       orden = orden || Array.from(vivo.keys());
       return i < orden.length ? orden[i] : null;
@@ -228,13 +247,17 @@
     }
     if (pedir('mudar', JSON.stringify(cajas)) !== '0') return; // Sigue con el de siempre, y se intenta al abrir otra vez.
     D.viejo = true;
+    // Lo de antes se conserva un mes por si acaso, sin sus copias. Y sin una marca que las versiones de antes ponen siempre
+    // al abrirse: si vuelve a estar, alguien trabajó con una de ellas después de mudarse (lib/old-version.ts).
+    Object.keys(real).forEach(function (k) { if (/__bak$/.test(k)) real.removeItem(k); });
+    real.removeItem(SEÑAL);
   } else {
     Object.keys(D.mapa).forEach(function (k) { vivo.set(k, D.mapa[k]); });
-    // Lo de antes de mudarse se conserva un mes por si acaso.
-    if (!D.viejo && real.length) real.clear();
+    vuelta = real.getItem(SEÑAL) !== null;
+    if (!D.viejo && !vuelta && real.length) real.clear();
   }
   // La sesión, en un solo sitio.
-  if (D.viejo) Object.keys(real).forEach(function (k) { if (LLAVE.test(k)) real.removeItem(k); });
+  if (!vuelta) Object.keys(real).forEach(function (k) { if (LLAVE.test(k)) real.removeItem(k); });
   vivo.forEach(function (v, k) { escrito.set(k, v); });
   D.mapa = null;
 
@@ -251,13 +274,11 @@
       lote[caja].forEach(function (c) {
         var k = c[0];
         if (n <= (visto.get(k) || D.n)) return;
-        visto.set(k, n);
         var antes = escrito.get(k);
-        // Un parche sobre algo que aquí no se tiene no se puede leer: lo siguiente de esta página irá entero.
-        if (c.length > 2 && (antes === undefined || c[1] + c[2] > antes.length)) return enteras.add(k);
+        // Un parche para un texto que aquí no se tiene no se puede leer: lo siguiente de esta página irá entero.
+        if (c.length > 2 && (antes === undefined || huellaDe(k) !== c[5])) return enteras.add(k);
         var ahora = c.length === 2 ? c[1] : antes.slice(0, c[1]) + c[3] + antes.slice(antes.length - c[2]);
-        if (ahora === null) escrito.delete(k);
-        else escrito.set(k, ahora);
+        quedo(k, ahora === null ? undefined : ahora, n, c[4]);
         if (sucias.has(k)) return; // Lo de aquí es más nuevo: lo pisará al guardarse.
         if (ahora === null) vivo.delete(k);
         else vivo.set(k, ahora);
@@ -268,28 +289,53 @@
   }
 
   var api = (window.__almacen = {
-    /** La app lo pone: se llama con cada nombre que cambia, lo escriba quien lo escriba. */
-    alCambiar: null,
-    /** Guarda ya. `true` solo si todo está en el disco. */
-    confirmar: function () { return !guardar(); },
+    /** Guarda ya. `true` solo si estas claves (o todas) están en el disco. */
+    confirmar: function (claves) {
+      guardar();
+      return claves ? claves.every(function (k) { return !sucias.has(k); }) : !sucias.size;
+    },
     /** '' o por qué lo último no se guardó: 'espacio' o 'disco'. */
     fallo: function () { return fallo; },
     /** Lo que hubo que rehacer al abrir. */
     avisos: D.avisos || [],
-    /** La carpeta de una persona, entera, con sus copias. Después de quitar sus nombres. */
+    /** La carpeta de una persona, entera, con sus copias. Después de quitar sus nombres. '' si no queda nada, o por qué. */
     olvidar: function (persona) {
+      guardar();
+      Object.keys(real).forEach(function (k) { if (k.indexOf(persona) >= 0) real.removeItem(k); });
+      var r = pedir('olvidar', persona);
       delete archivos[persona];
       window.dispatchEvent(new CustomEvent('frame:archivo', { detail: null }));
-      return !guardar() && pedir('olvidar', persona) === '0';
+      return r === '0' ? '' : r || 'disco';
+    },
+    /** Todo, de todos. '' si no queda nada, o por qué. */
+    vaciar: function () {
+      [vivo, escrito, huellas, sucias, enteras].forEach(function (x) { x.clear(); });
+      orden = null;
+      real.clear();
+      var r = pedir('vaciar', '');
+      archivos = api.archivos = {};
+      window.dispatchEvent(new CustomEvent('frame:archivo', { detail: null }));
+      return r === '0' ? '' : r || 'disco';
+    },
+    /** Lo que guardaba el motor web, si después de mudarse se trabajó con una versión anterior. `yaEsta`, al recogerlo. */
+    deAntes: vuelta ? real : null,
+    yaEsta: function () {
+      api.deAntes = null;
+      real.removeItem(SEÑAL);
     },
     llega: llega,
     archivos: archivos,
     raiz: D.raiz || '',
+    /** Lo largo que puede ser el nombre de un documento. */
+    nombre: D.nombre || 150,
+    /** Los bytes que quedan libres en el disco. */
+    libre: function () { return Number(pedir('libre', '') || Infinity); },
     ver: function (camino) { return '/__almacen/ver/' + D.llave + '/' + camino; },
     /** Un cambio en los archivos. '' si se hizo, o por qué no. */
     archivo: function (que, cabeza, base64) {
       var r = pedir(que, cabeza + '\n' + base64);
-      if (r === '1') oye(que, cabeza);
+      // De varios a la vez, puede haber pasado una parte.
+      if (r === '1' || que === 'pasar-archivos' || que === 'adoptar-canciones') oye(que, cabeza);
       return r === '0' || r === '1' ? '' : r || 'disco';
     },
     oye: oye,

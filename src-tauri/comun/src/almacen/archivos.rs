@@ -10,7 +10,7 @@
 //! Un archivo llega a trozos a `<nombre>.parte`, y toma su nombre cuando está entero y en el plato del disco: nunca hay
 //! medio. El de una grabación en curso va llegando mientras se graba; si Frame muere, ahí está lo grabado hasta entonces.
 
-use super::diario::mover;
+use super::diario::{al_directorio, con_paciencia, mover};
 use super::{es_persona, Falla};
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -151,10 +151,7 @@ impl Sitio {
             f.seek(SeekFrom::End(0))?;
             f.write_all(bytes)?;
             match fin {
-                Some(cuando) => {
-                    let _ = f.set_modified(UNIX_EPOCH + Duration::from_millis(cuando));
-                    f.sync_all()
-                }
+                Some(_) => f.sync_all(),
                 None if self.clase == EN_VIVO => f.sync_data(),
                 None => Ok(()),
             }
@@ -168,20 +165,23 @@ impl Sitio {
             }
             return Err(e.into());
         }
-        drop(f);
-        if fin.is_some() {
-            self.dar_nombre(&parte)?;
-        }
+        let Some(cuando) = fin else { return Ok(()) };
+        self.ocupar(&parte)?;
+        // La fecha, ya con su nombre: a medias, una de hace años lo haría pasar por un resto que barrer.
+        let _ = f.set_modified(UNIX_EPOCH + Duration::from_millis(cuando));
         Ok(())
     }
 
-    /// Ya está entero: ocupa su sitio, y se va el que hubiera con el mismo id.
-    fn dar_nombre(&self, parte: &Path) -> Result<(), Falla> {
+    /// Lo que ya está entero en `de` ocupa su sitio, y se va el que hubiera con el mismo id.
+    fn ocupar(&self, de: &Path) -> io::Result<()> {
         let destino = self.dir.join(&self.nombre);
-        mover(parte, &destino)?;
-
-        #[cfg(unix)]
-        File::open(&self.dir)?.sync_all()?;
+        if let Err(e) = mover(de, &destino) {
+            if self.clase != EN_VIVO {
+                let _ = fs::remove_file(self.parte());
+            }
+            return Err(e);
+        }
+        al_directorio(&self.dir)?;
         for otro in self.hermanos().filter(|r| *r != destino) {
             let _ = borrar(&otro);
         }
@@ -213,29 +213,50 @@ impl Sitio {
         self.escribir(0, destino.to_string_lossy().as_bytes(), Some(super::ahora_ms()))
     }
 
-    /// Un archivo que ya está en el equipo entra de un golpe: `mover` si era de Frame; si no, se copia.
-    pub fn traer(&self, origen: &Path, mover_: bool) -> Result<u64, Falla> {
+    /// Un archivo que ya está en el equipo entra de un golpe. `mio`: era de Frame, y cambia de sitio sin copiarse.
+    pub fn traer(&self, origen: &Path, mio: bool) -> Result<u64, Falla> {
         fs::create_dir_all(&self.dir)?;
-        let parte = self.parte();
-        if !mover_ || fs::rename(origen, &parte).is_err() {
-            let copiado = fs::copy(origen, &parte).and_then(|n| OpenOptions::new().write(true).open(&parte)?.sync_all().map(|()| n));
-            if let Err(e) = copiado {
-                let _ = fs::remove_file(&parte);
-                return Err(e.into());
-            }
-            if mover_ {
-                let _ = fs::remove_file(origen);
-            }
+        let mide = fs::metadata(origen)?.len();
+        if mio && self.ocupar(origen).is_ok() {
+            return Ok(mide);
         }
-        let mide = fs::metadata(&parte)?.len();
-        self.dar_nombre(&parte)?;
+        // Los bytes, y no el archivo: con él vendrían su «solo lectura» y su fecha.
+        let parte = self.parte();
+        let copiado = File::open(origen).and_then(|de| {
+            let mut a = File::create(&parte)?;
+            io::copy(&mut io::BufReader::with_capacity(1 << 20, de), &mut a)?;
+            a.sync_all()
+        });
+        if let Err(e) = copiado {
+            let _ = fs::remove_file(&parte);
+            return Err(e.into());
+        }
+        self.ocupar(&parte)?;
+        if mio {
+            let _ = fs::remove_file(origen);
+        }
         Ok(mide)
     }
 }
 
+/// Las canciones de la carpeta de música que Android tenía junto a esta: cambian de sitio todas a la vez, sin copiarse. Las
+/// que ya estén aquí se quedan como están. Se puede repetir.
+pub fn adoptar(caja: &Path, origen: &Path, nombres: &[&str]) -> Result<(), Falla> {
+    let destino = caja.join(CARPETA).join("cancion");
+    fs::create_dir_all(&destino)?;
+    let hay: Vec<String> = fs::read_dir(&destino)?.flatten().map(|e| id_de(&e.file_name().to_string_lossy()).to_string()).collect();
+    let mut hecho = Ok(());
+    for nombre in nombres.iter().filter(|n| !hay.iter().any(|id| id == id_de(n))) {
+        if let Err(e) = mover(&origen.join(nombre), &destino.join(nombre)) {
+            hecho = Err(e.into());
+        }
+    }
+    al_directorio(&destino)?;
+    hecho
+}
+
 fn borrar(ruta: &Path) -> io::Result<()> {
-    let hecho = if ruta.is_dir() { fs::remove_dir_all(ruta) } else { fs::remove_file(ruta) };
-    match hecho {
+    match con_paciencia(|| if ruta.is_dir() { fs::remove_dir_all(ruta) } else { fs::remove_file(ruta) }) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     }
@@ -288,20 +309,22 @@ pub fn barrer(caja: &Path) {
     }
 }
 
-/// Lo de un invitado pasa a su cuenta. Lo que la cuenta ya tiene, se queda como está. Se puede repetir.
+/// Lo de un invitado pasa a su cuenta. Lo que la cuenta ya tiene se queda como está. Lo que no se deje mover (un documento
+/// abierto en Word) no detiene lo demás: se dice, y se repite otro día.
 pub fn pasar(de: &Path, a: &Path) -> Result<(), Falla> {
+    let mut hecho = Ok(());
     for clase in fs::read_dir(de.join(CARPETA)).into_iter().flatten().flatten() {
         let destino = a.join(CARPETA).join(clase.file_name());
         fs::create_dir_all(&destino)?;
         let hay: Vec<String> = fs::read_dir(&destino)?.flatten().map(|e| id_de(&e.file_name().to_string_lossy()).to_string()).collect();
         for e in fs::read_dir(clase.path())?.flatten() {
             let nombre = e.file_name();
-            if !hay.iter().any(|id| id == id_de(&nombre.to_string_lossy())) {
-                fs::rename(e.path(), destino.join(&nombre))?;
+            if !hay.iter().any(|id| id == id_de(&nombre.to_string_lossy())) && mover(&e.path(), &destino.join(&nombre)).is_err() {
+                hecho = Err(Falla::EnUso);
             }
         }
     }
-    Ok(())
+    hecho
 }
 
 // ------------------------------------------------------------

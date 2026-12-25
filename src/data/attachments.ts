@@ -31,14 +31,15 @@ interface Bridge {
 const LINK_WAIT_MS = 4000;
 
 /**
- * Le pregunta al programa dónde está cada archivo elegido, y él deja el enlace.
- * Los que devuelve, enlazados; de los demás (no salieron de un disco), nada.
+ * Le pregunta al programa dónde está cada archivo elegido, y él deja el enlace y
+ * lo dice. Devuelve los que quedaron enlazados; los demás no salieron de un disco.
  */
 function link(files: { id: string; file: File | FileSystemFileHandle }[], who: string): Promise<Set<string>> {
   const bridge = (window as { chrome?: { webview?: Bridge } }).chrome?.webview;
   if (!bridge?.postMessageWithAdditionalObjects || files.length === 0) return Promise.resolve(new Set());
   return new Promise((resolve) => {
     const linked = new Set<string>();
+    const answered = new Set<string>();
     const done = () => {
       clearTimeout(timer);
       off();
@@ -47,8 +48,9 @@ function link(files: { id: string; file: File | FileSystemFileHandle }[], who: s
     const timer = setTimeout(done, LINK_WAIT_MS);
     const off = onFiles((change) => {
       if (change?.kind !== 'adjunto' || change.who !== who || !files.some((f) => f.id === change.id)) return;
+      answered.add(change.id);
       if (fileOf('adjunto', change.id, who)?.linked) linked.add(change.id);
-      if (linked.size === files.length) done();
+      if (answered.size === files.length) done();
     });
     try {
       // Un texto, y con la forma de las órdenes de Tauri: su oyente va primero y, si falla, el motor no avisa a los demás.
@@ -102,21 +104,35 @@ export async function pickAndStoreFiles(): Promise<StoredPick[]> {
 export const storeDroppedFiles = (transfer: DataTransfer): Promise<StoredPick[]> =>
   keep([...transfer.items].filter((item) => item.kind === 'file').flatMap((item) => item.getAsFile() ?? []));
 
-/** El que llegó de otro equipo (Wire). */
-export const storeAttachmentCopy = (id: string, file: File, who?: string): Promise<void> => saveFile('adjunto', id, file, { who, name: file.name });
+/** El que llegó de otro equipo (Wire). Si aquí está el de la persona, manda el suyo. */
+export async function storeAttachmentCopy(id: string, file: File, who?: string): Promise<void> {
+  if (!(await hasAttachment(id, who))) await saveFile('adjunto', id, file, { who, name: file.name });
+}
 
-/** Uno de antes de la 2.0.4, enlazado por el motor web: se le pide el permiso y, de paso, se deja enlazado por el programa. */
-async function readOldLink(id: string, ask: boolean, who: string | null): Promise<File | null> {
+// --- Los de antes de la 2.0.4, que enlazaba el motor web ---
+
+const oldHandle = async (id: string): Promise<FileSystemFileHandle | null> => {
   const old = await oldRead('adjunto', id).catch(() => null);
-  if (!old || !('handle' in old)) return null;
-  const handle = old.handle as FileSystemFileHandle & {
+  return old && 'handle' in old ? old.handle : null;
+};
+
+/** Al mudarse: el programa averigua dónde está y deja su propio enlace. No hace falta el permiso de nadie. */
+export async function linkOld(id: string, handle: FileSystemFileHandle, who: string): Promise<void> {
+  if (!fileOf('adjunto', id, who)) await link([{ id, file: handle }], who);
+}
+
+/** Si el programa no pudo (el archivo ya no está ahí, o el motor web es viejo), como siempre: con el permiso de la persona. */
+async function readOldLink(id: string, ask: boolean, who: string | null): Promise<File | null> {
+  const found = await oldHandle(id);
+  if (!found) return null;
+  const handle = found as FileSystemFileHandle & {
     queryPermission?: (o: { mode: 'read' }) => Promise<PermissionState>;
     requestPermission?: (o: { mode: 'read' }) => Promise<PermissionState>;
   };
   try {
     if (handle.queryPermission && (await handle.queryPermission({ mode: 'read' })) !== 'granted' && (!ask || (await handle.requestPermission?.({ mode: 'read' })) !== 'granted')) return null;
     const file = await handle.getFile();
-    if (who) void link([{ id, file }], who);
+    if (who) void linkOld(id, handle, who);
     return file;
   } catch {
     return null; // se movió, o ya no existe
@@ -131,4 +147,4 @@ export async function readAttachment(id: string, ask = true, who = activeProfile
 }
 
 /** ¿Está en este equipo? */
-export const hasAttachment = (id: string, who?: string): Promise<boolean> => hasFile('adjunto', id, who);
+export const hasAttachment = async (id: string, who?: string): Promise<boolean> => (await hasFile('adjunto', id, who)) || (await oldHandle(id)) !== null;

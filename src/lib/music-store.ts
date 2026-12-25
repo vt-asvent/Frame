@@ -1,6 +1,9 @@
 import { dropFile, fileOf, fileUrl, readFile, saveFile } from '@/data/files';
-import { stored } from '@/data/stored';
+import { edit, stored } from '@/data/stored';
 import { dataUrlToBlob } from '@/lib/data-url';
+import { freeName, sameSong, songOrder } from '@/lib/library-rules';
+import { together } from '@/lib/safe-storage';
+import { setSongFavorite } from '@/lib/song-favorites';
 import type { Song, StoredSong } from '@/types';
 
 // ============================================================
@@ -45,6 +48,38 @@ export function songOf(card: StoredSong): Song {
   const song = { ...card, picture };
   drawn.set(card, song);
   return song;
+}
+
+/**
+ * Suma canciones a la biblioteca de su dueño (`uid`, si no lo dicen), con su audio ya guardado: si entretanto entró otra
+ * persona, siguen siendo de quien las trajo. Devuelve cuántas ya estaban. Falla si no caben.
+ */
+export async function addToLibrary(uid: string, arrived: Song[]): Promise<number> {
+  let known = 0;
+  for (const owner of new Set(arrived.map((song) => song.owner ?? uid))) {
+    const now = stored(owner, 'songs');
+    const have = new Set(now.map((s) => s.id));
+    const fresh: Song[] = [];
+    let next = now.reduce((max, s) => Math.max(max, s.seq ?? -1), -1) + 1;
+    for (const song of arrived.filter((s) => (s.owner ?? uid) === owner)) {
+      const all = [...now, ...fresh];
+      if (have.has(song.id) || all.some((s) => s.fileName === song.fileName && sameSong(s, song))) {
+        known++;
+        continue;
+      }
+      // El mismo nombre en otra canción: entra, con el suyo.
+      fresh.push({ ...song, fileName: freeName(song.fileName, new Set(all.map((s) => s.fileName))), seq: song.seq ?? next++, owner });
+    }
+    // La portada antes que la ficha; sin sitio para ella, la canción entra igual (el aviso ya salió).
+    for (const song of fresh) if (song.picture) await saveCover(song, song.picture).catch(() => undefined);
+    const saved = together(() => {
+      edit(owner, 'songs', (list) => [...list, ...fresh.filter((s) => !list.some((o) => o.id === s.id)).map(cardOf)].sort(songOrder));
+      // El corazón lo dice la lista que viaja: sin apuntarlo ahí, al momento lo perdería.
+      for (const song of fresh) if (song.isFavorite) setSongFavorite(owner, song, true);
+    });
+    if (!saved) throw new Error('sin espacio');
+  }
+  return known;
 }
 
 export const songsOf = (uid: string): Song[] => stored(uid, 'songs').map(songOf);

@@ -186,3 +186,6 @@ class FakeCanvas {
     return `data:${type};base64,${btoa(JSON.stringify({ box: this.drawn, size: [this.width, this.height] }))}`;
   }
 }
+
+// El programa pone su almacén antes de la primera línea de la app (pruebas/disco.mjs). Las versiones viejas no lo tenían.
+(g.__alEntrar as (() => void) | undefined)?.();

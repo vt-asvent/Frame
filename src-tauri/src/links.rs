@@ -67,9 +67,9 @@ unsafe fn link(app: &tauri::AppHandle, own: &[&str], args: &webview2_com::Micros
             Ok(file) => file.Path(&mut path).is_ok(),
             Err(_) => object.cast::<ICoreWebView2FileSystemHandle>().is_ok_and(|handle| handle.Path(&mut path).is_ok()),
         });
-        if found {
-            comun::almacen::app::enlazar(app, own, &who, id, std::path::Path::new(&take_pwstr(path)));
-        }
+        // De lo que no salió de un disco no hay ruta: se contesta igual.
+        let path = if found { take_pwstr(path) } else { String::new() };
+        comun::almacen::app::enlazar(app, own, &who, id, std::path::Path::new(&path));
     }
     Some(())
 }

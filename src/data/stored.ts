@@ -1,6 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import { byOrder } from '@/data/order';
-import { nativeStore, onStored, safeRead, safeReadArray, safeWrite } from '@/lib/safe-storage';
+import { onKeyChanged, onStored, safeRead, safeReadArray, safeWrite } from '@/lib/safe-storage';
 import { CLOUD_APPLIED_EVENT } from '@/lib/sync-merge';
 import type {
   ArchivedNote, ArchivedTask, CalendarDayColor, Course, DailyPerformance, Habit, LocalCalendarEvent, Note, Playlist, Recording,
@@ -127,8 +127,7 @@ const tellSoon = (key: string): void => {
 };
 onStored(tell);
 if (typeof window !== 'undefined') {
-  const native = nativeStore();
-  if (native) native.alCambiar = tellSoon;
+  onKeyChanged(tellSoon);
   window.addEventListener('storage', (event) => (event.key === null ? tell(listeners.keys()) : tellSoon(event.key)));
   window.addEventListener(CLOUD_APPLIED_EVENT, () => tell(listeners.keys()));
 }

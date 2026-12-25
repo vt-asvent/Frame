@@ -1,7 +1,7 @@
 // ============================================================
 // Guardar de verdad, y decirlo cuando no se pudo.
 //
-// En el programa, `localStorage` es el almacén de Frame (src-tauri/almacen):
+// En el programa, `localStorage` es el almacén de Frame (src-tauri/comun, almacen):
 // cada persona en su carpeta, sin tope, con diario, fotos comprobadas y copias
 // de siete días. Lo que se guarda junto (`together`) entra entero o no entra:
 // culminar una tarea son cuatro cosas, y nunca se queda en dos.
@@ -11,20 +11,28 @@
 // ============================================================
 
 interface NativeStore {
-  /** Guarda ya. `true` solo si todo está en el disco. */
-  confirmar(): boolean;
+  /** Guarda ya. `true` solo si estas claves (o todas) están en el disco. */
+  confirmar(claves?: string[]): boolean;
   /** '' o por qué lo último no se guardó: 'espacio' o 'disco'. */
   fallo(): string;
   /** Lo que estaba roto al abrir y de dónde se rehízo. */
   avisos: { caja: string; de: string }[];
-  /** La carpeta de una persona, entera, con sus copias. */
-  olvidar(uid: string): boolean;
-  /** Se llama con cada clave que cambia, la escriba quien la escriba. */
-  alCambiar: ((key: string) => void) | null;
+  /** La carpeta de una persona, entera, con sus copias. '' si no queda nada, o por qué ('en-uso': algo sigue abierto en otro
+   *  programa; ya no se ve en Frame, que termina de borrarlo sola). */
+  olvidar(uid: string): string;
+  /** Todo, de todos. Contesta igual. */
+  vaciar(): string;
+  /** Lo que guardaba el motor web, si después de mudarse se trabajó con una versión anterior (old-version.ts). */
+  deAntes: Storage | null;
+  yaEsta(): void;
   /** Lo que pesa (data/files.ts): de cada persona, por clase y nombre, cuántos bytes mide y cuándo cambió. */
   archivos: Record<string, Record<string, Record<string, [size: number, at: number]>>>;
   /** Su carpeta en el disco. Solo en Android: su motor de música lee los archivos él mismo. */
   raiz: string;
+  /** Lo largo que puede ser el nombre de un documento. */
+  nombre: number;
+  /** Los bytes libres en el disco; `Infinity`, si no se sabe. */
+  libre(): number;
   /** La dirección de un archivo, para la página. */
   ver(camino: string): string;
   /** Un cambio en los archivos: '' si quedó hecho, o por qué no. */
@@ -37,32 +45,69 @@ export const nativeStore = (): NativeStore | undefined =>
 
 /** Lo que no se pudo guardar, para decirlo: sin sitio en el almacén del navegador, en el disco, o un disco que no deja escribir. */
 export type SaveFailure = 'storage' | 'disk' | 'blocked';
-type FailureListener = (why: SaveFailure) => void;
+/** `undone`: el cambio que lo pidió volvió atrás. Si no, Frame lo tiene en memoria y sigue intentando guardarlo. */
+type FailureListener = (why: SaveFailure, undone: boolean) => void;
 let failureListener: FailureListener | null = null;
 /** Se dice una vez y no más hasta pasados diez minutos: Wire y el almacén reintentan sin parar. */
 let saidAt = -Infinity;
-const announce = (why: SaveFailure): void => {
+const announce = (why: SaveFailure, undone: boolean): void => {
   if (performance.now() - saidAt < 600_000) return;
   saidAt = performance.now();
-  failureListener?.(why);
+  failureListener?.(why, undone);
 };
 const nativeFailure = (): SaveFailure => (nativeStore()?.fallo() === 'espacio' ? 'disk' : 'blocked');
-const announceNative = () => announce(nativeFailure());
+const announceNative = () => announce(nativeFailure(), false);
 export const onSaveFailure = (listener: FailureListener | null): void => {
   failureListener = listener;
   window.removeEventListener('frame:sin-guardar', announceNative);
   if (listener) window.addEventListener('frame:sin-guardar', announceNative);
 };
 /** Un archivo que no cupo (una canción, una foto, una grabación). */
-export const announceNoSpace = (): void => announce('disk');
+export const announceNoSpace = (): void => announce('disk', true);
 
 export const isQuotaError = (error: unknown): boolean =>
   error instanceof DOMException &&
   (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED');
 
-/** Quien quiere saber que algo se guardó (o volvió atrás): lib/stored.ts. */
+/** Quien quiere saber que algo se guardó (o volvió atrás): data/stored.ts. */
 const watchers = new Set<(keys: string[]) => void>();
 export const onStored = (watcher: (keys: string[]) => void): void => void watchers.add(watcher);
+
+const KEY_CHANGED = 'frame:cambio';
+let engineWatched = false;
+/** El almacén del motor web solo avisa a las demás ventanas: aquí se le pone quien avise también a esta. */
+function watchEngineStorage(): void {
+  if (engineWatched) return;
+  engineWatched = true;
+  const proto = Storage.prototype;
+  const { setItem, removeItem } = proto;
+  const tell = (store: Storage, key: string) => {
+    if (store === window.localStorage) window.dispatchEvent(new CustomEvent(KEY_CHANGED, { detail: key }));
+  };
+  proto.setItem = function (key, value) {
+    setItem.call(this, key, value);
+    tell(this, key);
+  };
+  proto.removeItem = function (key) {
+    removeItem.call(this, key);
+    tell(this, key);
+  };
+}
+
+/** Cada clave que cambia en esta ventana, la escriba quien la escriba y en el mismo instante. Devuelve cómo dejar de oírlo. */
+export function onKeyChanged(listener: (key: string) => void): () => void {
+  if (!nativeStore()) watchEngineStorage();
+  const hear = (event: Event) => listener((event as CustomEvent<string>).detail);
+  window.addEventListener(KEY_CHANGED, hear);
+  return () => window.removeEventListener(KEY_CHANGED, hear);
+}
+
+/** Vuelve a cargar Frame. Mientras la página se va, en Windows ya no se puede escribir: antes, que cada uno guarde lo suyo. */
+export function reloadFrame(): void {
+  window.dispatchEvent(new Event('pagehide'));
+  nativeStore()?.confirmar();
+  window.location.reload();
+}
 
 /** Lo que decía cada clave antes de la tanda en curso: si no cabe, vuelve todo. */
 let batch: Map<string, string | null> | null = null;
@@ -93,14 +138,14 @@ export function together(change: () => void, asked = true): boolean {
     batch = null;
   }
   const native = nativeStore();
-  if (!why && !broken && native && !native.confirmar()) why = nativeFailure();
+  if (!why && !broken && native && !native.confirmar([...before.keys()])) why = nativeFailure();
   if (why || broken) {
     for (const [key, raw] of before) put(key, raw);
     native?.confirmar();
   }
   if (before.size > 0) for (const watcher of watchers) watcher([...before.keys()]);
   if (broken) throw broken;
-  if (why) (asked ? failureListener : announce)?.(why);
+  if (why) (asked ? failureListener : announce)?.(why, true);
   return !why;
 }
 

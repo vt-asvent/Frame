@@ -2,6 +2,7 @@ import React from 'react';
 import { AlertTriangle, RotateCcw, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePathname } from '@/lib/navigation';
+import { reloadFrame } from '@/lib/safe-storage';
 import { tr } from '@/lib/i18n';
 
 // ============================================================
@@ -92,7 +93,7 @@ class Boundary extends React.Component<Props, State> {
             <Button
               onClick={() =>
                 isRoot
-                  ? window.location.reload()
+                  ? reloadFrame()
                   : this.setState({ error: null, showDetail: false })
               }
             >

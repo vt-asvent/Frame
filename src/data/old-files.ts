@@ -32,6 +32,17 @@ const SCHEMA: Record<string, { version: number; stores: [name: string, key: stri
   [HANDLES_DB]: { version: 1, stores: [[HANDLES, 'key']] },
 };
 
+/** ¿Existe todavía? Preguntar por una base que no está la crearía. */
+const existing = new Map<string, Promise<boolean>>();
+const exists = (name: string): Promise<boolean> => {
+  const known = existing.get(name);
+  if (known) return known;
+  const asking = indexedDB.databases().then((all) => all.some((db) => db.name === name), () => true);
+  existing.set(name, asking);
+  return asking;
+};
+export const oldStoresExist = async (): Promise<boolean> => (await exists(MUSIC_DB)) || (await exists(HANDLES_DB));
+
 const open = new Map<string, Promise<IDBDatabase>>();
 function database(name: string): Promise<IDBDatabase> {
   const ready = open.get(name);
@@ -59,8 +70,13 @@ function database(name: string): Promise<IDBDatabase> {
   return opening;
 }
 
-/** Una operación. Escribir termina cuando el motor lo dio por COMPROMETIDO: con el disco lleno, el éxito llega antes y luego lo anula. */
-async function run<T>(name: string, store: string, mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+/**
+ * Una operación; nada, si la base ya no existe (solo guardar la crea). Escribir termina cuando el motor lo dio por
+ * COMPROMETIDO: con el disco lleno, el éxito llega antes y luego lo anula.
+ */
+async function run<T>(name: string, store: string, mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDBRequest<T>, creating = false): Promise<T | undefined> {
+  if (creating) existing.set(name, Promise.resolve(true));
+  else if (!(await exists(name))) return undefined;
   const db = await database(name);
   return new Promise<T>((resolve, reject) => {
     const tx = db.transaction(store, mode);
@@ -79,7 +95,7 @@ export interface OldFile {
   name?: string;
 }
 
-/** Un archivo enlazado al de la persona, que solo el motor web sabe dónde está. */
+/** Un archivo enlazado al de la persona, que solo el motor web sabía dónde está. */
 export interface OldLink {
   handle: FileSystemFileHandle;
 }
@@ -117,7 +133,7 @@ export async function oldWrite(kind: FileKind, id: string, file: OldFile): Promi
     : store === 'recording_files' ? { id: key, blob: file.blob }
     : store === HANDLES ? { key, kind: 'copy', blob: file.blob, fileName: file.name ?? '', lastModified: file.at }
     : { key, dataUrl: file.blob.type === 'application/json' ? await file.blob.text() : await blobToDataUrl(file.blob), at: file.at, ...(file.recipe ? { recipe: file.recipe } : {}) };
-  await run(db, store, 'readwrite', (s) => s.put(row));
+  await run(db, store, 'readwrite', (s) => s.put(row), true);
 }
 
 export async function oldDrop(kind: FileKind, id: string): Promise<void> {
@@ -129,19 +145,48 @@ export async function oldDrop(kind: FileKind, id: string): Promise<void> {
 export async function oldIds(kind: FileKind): Promise<string[]> {
   if (!PLACE[kind]) return [];
   const { db, store, prefix } = PLACE[kind];
-  const keys = (await run(db, store, 'readonly', (s) => s.getAllKeys())).map(String);
+  const keys = ((await run(db, store, 'readonly', (s) => s.getAllKeys())) ?? []).map(String);
   if (prefix) return keys.filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));
   return kind === 'imagen' ? keys.filter((key) => !/^(songCover|lyrics|noteFile)_/.test(key)) : keys;
 }
 
 // --- Las fichas de las canciones, que iban con su audio ---
 
-export const oldSongs = (): Promise<Song[]> => run(MUSIC_DB, SONGS, 'readonly', (s) => s.getAll() as IDBRequest<Song[]>);
-export const oldSaveSong = (song: Song): Promise<unknown> => run(MUSIC_DB, SONGS, 'readwrite', (s) => s.put(song));
+export const oldSongs = async (): Promise<Song[]> => (await run(MUSIC_DB, SONGS, 'readonly', (s) => s.getAll() as IDBRequest<Song[]>)) ?? [];
+export const oldSaveSong = (song: Song): Promise<unknown> => run(MUSIC_DB, SONGS, 'readwrite', (s) => s.put(song), true);
 export const oldDropSong = (id: string): Promise<unknown> => run(MUSIC_DB, SONGS, 'readwrite', (s) => s.delete(id));
 
-/** ¿Existen todavía? Preguntar por una base que no está la crearía. */
-export async function oldStoresExist(): Promise<boolean> {
-  const names = await indexedDB.databases().then((all) => all.map((db) => db.name), () => [MUSIC_DB]);
-  return names.includes(MUSIC_DB) || names.includes(HANDLES_DB);
+/** Una operación en una base que tenía lo suyo aparte. Nada, si no existe. */
+async function runLoose<T>(name: string, store: string, mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDBRequest<T> | void): Promise<T | undefined> {
+  if (!(await exists(name))) return undefined;
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(name);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  try {
+    return await new Promise<T | undefined>((resolve, reject) => {
+      const tx = db.transaction(store, mode);
+      const request = work(tx.objectStore(store));
+      tx.oncomplete = () => resolve(request?.result);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+export const oldRows = async <T,>(name: string, store: string): Promise<T[]> => (await runLoose(name, store, 'readonly', (s) => s.getAll() as IDBRequest<T[]>)) ?? [];
+export const oldDropRows = (name: string, store: string, keys: IDBValidKey[]): Promise<unknown> => runLoose(name, store, 'readwrite', (s) => keys.forEach((key) => s.delete(key)));
+
+/** Nadie de este equipo las necesita ya. */
+export async function dropOldStores(names = [MUSIC_DB, HANDLES_DB, 'frame-escucha', 'FrameRecordingDraft']): Promise<void> {
+  for (const name of names) {
+    (await open.get(name)?.catch(() => null))?.close();
+    open.delete(name);
+    await new Promise<void>((resolve) => {
+      const request = indexedDB.deleteDatabase(name);
+      request.onsuccess = request.onerror = request.onblocked = () => resolve();
+    });
+    existing.set(name, Promise.resolve(false));
+  }
 }

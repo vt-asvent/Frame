@@ -4,5 +4,6 @@
 //! sola vez, y se prueba sin ninguna de las dos.
 
 pub mod almacen;
+pub mod disco;
 pub mod reloj;
 pub mod visible;

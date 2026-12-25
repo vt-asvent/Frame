@@ -1,10 +1,16 @@
 import { useSyncExternalStore } from 'react';
-import { buildTransferFile, importTransferFile, type ImportResult } from '@/lib/data-transfer';
-import { passFiles } from '@/data/files';
+import { filesHere, hasFile } from '@/data/files';
+import { imageData, saveImage } from '@/data/images';
+import { addLibrary, gatherGuestFiles, haltMoving, moveLibrary } from '@/data/move-files';
+import { oldIds } from '@/data/old-files';
+import { leaveRecording } from '@/data/recorder';
 import { adoptGooglePicture } from '@/lib/google/picture';
+import { tr } from '@/lib/i18n';
 import { moveListening } from '@/lib/listening';
-import { SCOPED_KEYS } from '@/lib/storage-snapshot';
-import { edit } from '@/data/stored';
+import { dropSongFiles } from '@/lib/music-store';
+import { runPurge } from '@/lib/pending-purge';
+import { IS_ANDROID } from '@/lib/platform';
+import { safeRead, safeRemove, safeWrite, together } from '@/lib/safe-storage';
 import type { UserProfile } from '@/types';
 
 // ============================================================
@@ -19,10 +25,11 @@ import type { UserProfile } from '@/types';
 //      («este invitado se está vinculando»). Si Frame se cierra a mitad, la
 //      marca sigue ahí y el siguiente arranque termina el trabajo.
 //   2. Al entrar la cuenta, primero se trae su nube y DESPUÉS se suman los
-//      datos del invitado con la fusión de data-transfer.ts: añade lo
-//      que falta por id y nunca pisa lo que la cuenta ya tenía. Repetirla no
-//      duplica nada, así que reintentar siempre es seguro.
-//   3. Los datos del invitado NO se borran: quedan en el equipo como copia.
+//      datos del invitado: añade lo que falta por id y nunca pisa lo que la
+//      cuenta ya tenía. Repetirla no duplica nada, así que reintentar siempre
+//      es seguro.
+//   3. Las listas del invitado NO se borran: quedan en el equipo como copia.
+//      Lo que pesa (música, grabaciones, documentos) cambia de carpeta.
 //   4. La marca solo se quita cuando la fusión terminó bien.
 // ============================================================
 
@@ -43,6 +50,13 @@ export interface PendingGuestLink {
 }
 
 // --- Progreso (lo pinta GuestLinkOverlay) ---
+
+/** Lo que se sumó a la cuenta. */
+interface ImportResult {
+  records: number;
+  images: number;
+  recordings: number;
+}
 
 type GuestLinkPhase = 'idle' | 'ask' | 'merging' | 'uploading' | 'done' | 'error';
 
@@ -140,80 +154,83 @@ export function guestLinkedTo(guestId: string): string | null {
 // --- La fusión ---
 
 const isRecordList = (value: unknown): value is { id: string }[] =>
-  Array.isArray(value) && value.every((row) => row && typeof row === 'object' && typeof (row as { id?: unknown }).id === 'string');
+  Array.isArray(value) && value.every((row) => typeof (row as { id?: unknown } | null)?.id === 'string');
 
-/**
- * Claves del invitado que el traslado no cubre (p. ej. los vídeos de estudio
- * guardados). Las listas con id se suman sin duplicar; el resto solo se copia
- * si la cuenta no tiene nada en esa clave. Nunca se toca la telemetría, el
- * cursor de sincronización ni las copias de seguridad internas.
- */
-function mergeRemainingKeys(guestId: string, accountUid: string): number {
-  const suffix = `_${guestId}`;
-  const covered = new Set<string>([...SCOPED_KEYS, 'recordings']);
-  const skip = /^(telemetry|sync|guestAdoption|profileAvatar)/i;
-  let merged = 0;
-  const keys: string[] = [];
+/** De este equipo y no de la persona, o que se pasa aparte. */
+const NOT_LISTS = /^(telemetry|sync|guestAdoption|filesMoved|listeningMoved|songsAgain|listening|pendingPurge|songs)$|^(telemetry|sync)/i;
+
+/** Lo que tiene guardado un perfil: nombre → su clave. */
+function keysOf(uid: string): Map<string, string> {
+  const suffix = `_${uid}`;
+  const out = new Map<string, string>();
   for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key && key.endsWith(suffix)) keys.push(key);
+    const key = localStorage.key(i) ?? '';
+    if (key.endsWith(suffix)) out.set(key.slice(0, -suffix.length), key);
   }
-  for (const key of keys) {
-    const base = key.slice(0, -suffix.length);
-    if (!base || covered.has(base) || skip.test(base)) continue;
-    const target = `${base}_${accountUid}`;
-    try {
-      const incomingRaw = localStorage.getItem(key);
-      if (incomingRaw === null) continue;
-      const existingRaw = localStorage.getItem(target);
-      if (existingRaw === null) {
-        localStorage.setItem(target, incomingRaw);
-        merged += 1;
-        continue;
-      }
-      const incoming = JSON.parse(incomingRaw) as unknown;
-      const existing = JSON.parse(existingRaw) as unknown;
-      if (isRecordList(incoming) && isRecordList(existing)) {
-        const known = new Set(existing.map((row) => row.id));
-        const fresh = incoming.filter((row) => !known.has(row.id));
-        if (fresh.length > 0) {
-          localStorage.setItem(target, JSON.stringify([...existing, ...fresh]));
-          merged += 1;
-        }
-      }
-    } catch {
-      /* una clave ilegible no frena el resto */
-    }
-  }
-  return merged;
+  return out;
 }
 
 /**
- * Suma los datos del invitado a la cuenta. Idempotente: si ya se hizo, o si se
- * repite tras un corte, no duplica nada. Lanza si no se pudo (sin espacio):
- * quien llama conserva la marca para reintentar.
+ * Las listas del invitado, sumadas a las de la cuenta: lo que le falte, por id. Lo que la cuenta ya tenía no se pisa (sus
+ * metas, sus ajustes). O entra todo o no cambia nada. Repetirlo no duplica.
  */
-export async function mergeGuestIntoAccount(
-  guest: { id: string; username: string; createdAt?: string },
-  accountUid: string,
-  picture?: string
-): Promise<ImportResult> {
-  if (guest.id === accountUid) return { records: 0, images: 0, recordings: 0 };
-  const profile: UserProfile = {
-    id: guest.id,
-    username: guest.username,
-    isGuest: true,
-    createdAt: guest.createdAt ?? '',
-  };
-  const file = await buildTransferFile(profile);
-  // Lo que escuchó (1.8.0) se suma; sus archivos —música, grabaciones, imágenes, documentos— cambian de carpeta.
-  await moveListening(guest.id, accountUid);
-  passFiles(guest.id, accountUid);
-  const result = await importTransferFile(file, accountUid, 'merge');
-  mergeRemainingKeys(guest.id, accountUid);
-  edit(accountUid, 'songs', (list) => list.map((song) => (song.owner === guest.id ? { ...song, owner: accountUid } : song)));
-  await adoptGooglePicture(accountUid, picture);
+function mergeLists(guestId: string, uid: string, oldAudios: ReadonlySet<string>): Pick<ImportResult, 'records' | 'recordings'> & { twins: string[] } {
+  let records = 0;
+  let recordings = 0;
+  let twins: string[] = [];
+  const saved = together(() => {
+    for (const [name, key] of keysOf(guestId)) {
+      if (NOT_LISTS.test(name)) continue;
+      const theirs = safeRead<unknown>(key, null);
+      if (theirs === null) continue;
+      const mine = safeRead<unknown>(`${name}_${uid}`, null);
+      // Los registros llevan el id del perfil que los creó.
+      const signed = isRecordList(theirs) ? theirs.map((row) => ('uid' in row ? { ...row, uid } : row)) : theirs;
+      if (!isRecordList(signed)) {
+        if (mine === null) safeWrite(`${name}_${uid}`, signed);
+        continue;
+      }
+      if (mine !== null && !isRecordList(mine)) continue;
+      const known = new Set((mine ?? []).map((row) => row.id));
+      const fresh = signed.filter((row) => !known.has(row.id));
+      if (fresh.length === 0) continue;
+      safeWrite(`${name}_${uid}`, [...(mine ?? []), ...fresh]);
+      if (name === 'recordings') recordings = fresh.length;
+      else records += fresh.length;
+    }
+    // Su música: las dos bibliotecas ya están con sus dueños (moveLibrary).
+    twins = addLibrary(uid, guestId, oldAudios);
+    // Lo suyo que siga en las bases de antes lo muda ahora la cuenta: que lo vuelva a mirar.
+    safeRemove(`filesMoved_${uid}`);
+  });
+  if (!saved) throw new Error(tr(IS_ANDROID ? 'No hay espacio suficiente en el almacenamiento del dispositivo para traer todos los datos.' : 'No hay espacio suficiente en el almacenamiento del equipo para traer todos los datos.'));
+  return { records, recordings, twins };
+}
 
+/** Su foto y la de su horario llevan su id en el nombre: con el de la cuenta, si ella no tiene. */
+async function passOwnImages(guestId: string, uid: string): Promise<number> {
+  let passed = 0;
+  for (const name of ['profileAvatar', 'scheduleImage']) {
+    const theirs = await imageData(`${name}_${guestId}`, guestId).catch(() => null);
+    if (!theirs || (await hasFile('imagen', `${name}_${uid}`, uid).catch(() => true))) continue;
+    await saveImage(`${name}_${uid}`, theirs, { who: uid }).then(() => passed++, (error) => console.error('Una imagen del invitado no pasó', name, error));
+  }
+  return passed;
+}
+
+/**
+ * Suma los datos del invitado a la cuenta. Primero sus listas, de una vez; después lo que pesa, que se puede quedar a medias
+ * (un documento abierto en Word) y se sigue pasando al abrir (move-files.ts). Se puede repetir. Lanza si las listas no
+ * entraron: entonces no cambió nada, y quien llama conserva la marca para volver a intentarlo.
+ */
+export async function mergeGuestIntoAccount(guest: { id: string }, accountUid: string, picture?: string): Promise<ImportResult> {
+  if (guest.id === accountUid) return { records: 0, images: 0, recordings: 0 };
+  await leaveRecording(); // lo que estuviera grabando pasa con lo demás
+  await haltMoving();
+  await runPurge(guest.id);
+  await moveLibrary(guest.id);
+  await moveLibrary(accountUid);
+  const { twins, ...merged } = mergeLists(guest.id, accountUid, new Set(await oldIds('cancion')));
   try {
     localStorage.setItem(linkedKey(guest.id), accountUid);
     localStorage.setItem(`guestAdoptionAnswered_${accountUid}`, '1');
@@ -223,8 +240,14 @@ export async function mergeGuestIntoAccount(
   } catch {
     /* marcas de cortesía */
   }
-  window.dispatchEvent(new StorageEvent('storage', { key: `profileAvatar_${accountUid}` }));
-  return result;
+  await moveListening(guest.id, accountUid).catch((error) => console.error('Lo que escuchó el invitado no pasó', error));
+  const images = filesHere('imagen', guest.id).length + (await passOwnImages(guest.id, accountUid));
+  // La canción que tenían los dos se queda una vez; de la otra no hace falta su audio.
+  for (const id of twins) for (const who of [guest.id, accountUid]) await dropSongFiles(id, who).catch(() => undefined);
+  gatherGuestFiles(accountUid);
+  await adoptGooglePicture(accountUid, picture);
+  window.dispatchEvent(new StorageEvent('storage', { key: null }));
+  return { ...merged, images };
 }
 
 /** Nombre de usuario (máx. 12) a partir del nombre de pila de Google. */

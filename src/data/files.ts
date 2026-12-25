@@ -45,6 +45,8 @@ export interface StoredFile {
 const TYPES: Record<string, string> = {
   jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', bmp: 'image/bmp', svg: 'image/svg+xml',
   pdf: 'application/pdf', json: 'application/json', txt: 'text/plain',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', doc: 'application/msword', xls: 'application/vnd.ms-excel', ppt: 'application/vnd.ms-powerpoint',
   mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac', wav: 'audio/wav', weba: 'audio/webm', webm: 'audio/webm',
 };
 const ENDS = new Map(Object.entries(TYPES).reverse().map(([end, type]) => [type, end]));
@@ -65,7 +67,8 @@ function plainName(name: string): string {
   if (/^(con|prn|aux|nul|com\d|lpt\d)\s*(\.|$)/i.test(clean)) clean = `_${clean}`;
   const [, base, end] = /^(.*?)(\.[^.]{1,12})?$/.exec(clean)!;
   let short = base;
-  const fits = (text: string) => new TextEncoder().encode(text + (end ?? '')).length <= 150;
+  const room = nativeStore()?.nombre ?? 150; // en Windows, lo que deja libre la ruta: Excel no abre una muy larga
+  const fits = (text: string) => new TextEncoder().encode(text + (end ?? '')).length <= 150 && (text + (end ?? '')).length <= room;
   while (!fits(short)) short = [...short].slice(0, -1).join('');
   return (short.trim() || 'archivo') + (end ?? '');
 }
@@ -137,14 +140,29 @@ const movedKey = (who: string) => `filesMoved_${who}`;
 export const allMoved = (who: string): boolean => !!store() && localStorage.getItem(movedKey(who)) !== null;
 export const markMoved = (who: string): void => localStorage.setItem(movedKey(who), String(Date.now()));
 
-/** Sin el almacén del programa no hay direcciones: lo leído de la base vieja se enseña desde la memoria. */
+/** Lo que no tiene archivo aquí se enseña desde la memoria: sin el almacén del programa, o si no cupo al traerlo. */
 const urls = new Map<string, string>();
-/** Lo que se buscó en la base vieja y no estaba. */
+function showFromMemory(path: string, blob: Blob | null): void {
+  const old = urls.get(path);
+  if (old) URL.revokeObjectURL(old);
+  if (blob) urls.set(path, URL.createObjectURL(blob));
+  else urls.delete(path);
+}
+/** Lo que se buscó en la base vieja y no estaba. Solo eso: lo que no se dejó leer se vuelve a mirar. */
 const absent = new Set<string>();
+const RETRY_MS = 30_000;
+const resting = new Set<string>();
 const looking = new Map<string, Promise<OldFile | null>>();
 
-/** Lo busca en la base vieja y, si está, lo trae a su sitio. Un archivo enlazado por el motor web no se puede traer (attachments.ts). */
-export function bringOld(kind: FileKind, id: string, who: string, label?: string): Promise<OldFile | null> {
+/** Traer algo de antes no puede dejar el disco sin sitio para seguir trabajando. */
+const SPARE = 200 * 1024 * 1024;
+export const roomFor = (bytes: number): boolean => (nativeStore()?.libre() ?? 0) > bytes + SPARE;
+
+/**
+ * Lo busca en la base vieja y, si está, lo trae a su sitio. Si no cabe, se queda allí y se enseña igual: es suyo y está en
+ * este equipo. Un archivo enlazado por el motor web no se puede traer (attachments.ts).
+ */
+function bringOld(kind: FileKind, id: string, who: string, label?: string): Promise<OldFile | null> {
   const path = `${who}/${kind}/${id}`;
   if (absent.has(path)) return Promise.resolve(null);
   const already = looking.get(path);
@@ -155,19 +173,14 @@ export function bringOld(kind: FileKind, id: string, who: string, label?: string
       if (!found) absent.add(path);
       return null;
     }
-    if (store()) await saveFile(kind, id, found.blob, { who, at: found.at || Date.now(), recipe: found.recipe, name: found.name || label });
-    else {
-      const old = urls.get(path);
-      if (old) URL.revokeObjectURL(old);
-      urls.set(path, URL.createObjectURL(found.blob));
-    }
+    const here = store() && roomFor(found.blob.size) && (await adoptFile(kind, id, who, found, label).then(() => true, (error) => void console.error('Sigue en la base anterior', path, error)));
+    if (!here) showFromMemory(path, found.blob);
     return found;
   })().finally(() => {
     looking.delete(path);
     tell(kind, id, who);
   });
   looking.set(path, task);
-  task.catch((error) => console.error('No se pudo traer de la base anterior', path, error));
   return task;
 }
 
@@ -181,12 +194,20 @@ export function fileUrl(kind: FileKind, id: string, who?: string | null, label?:
   if (!person) return null;
   const file = fileOf(kind, id, person, label);
   const native = store();
-  if (file && native) return `${native.ver(`${person}/${file.path}`)}?v=${file.at}`;
-  if (allMoved(person)) return null;
+  // Entera: el reproductor compara la suya con la que se le dio, y él siempre la dice entera.
+  if (file && native) return new URL(`${native.ver(`${person}/${file.path}`)}?v=${file.at}`, window.location.href).href;
   const path = `${person}/${kind}/${id}`;
   if (urls.has(path)) return urls.get(path)!;
-  if (absent.has(path)) return null;
-  void bringOld(kind, id, person, label).catch(() => absent.add(path));
+  if (allMoved(person) || absent.has(path)) return null;
+  if (resting.has(path)) return undefined;
+  bringOld(kind, id, person, label).catch((error) => {
+    console.error('La base anterior no se dejó leer', path, error);
+    resting.add(path);
+    setTimeout(() => {
+      resting.delete(path);
+      tell(kind, id, person);
+    }, RETRY_MS);
+  });
   return undefined;
 }
 
@@ -310,31 +331,61 @@ const nameFor = (kind: FileKind, id: string, type: string, options: SaveOptions)
     ? `${escaped(id)}/${encodeURIComponent(plainName(options.name || `archivo.${endOf(type)}`)).replace(/[!'()*~]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`
     : `${escaped(id)}${options.recipe ? `@${tagOf(options.recipe)}` : ''}.${options.end ?? endOf(type)}`;
 
+async function write(kind: FileKind, id: string, person: string, data: Blob, options: SaveOptions): Promise<void> {
+  const name = `${person}/${kind}/${nameFor(kind, id, data.type, options)}`;
+  let from = 0;
+  do {
+    const piece = data.slice(from, from + WRITE_CHUNK);
+    order('archivo', `${name}\n${from} ${data.size} ${Math.round(options.at ?? Date.now())}`, await blobToBase64(piece));
+    from += piece.size;
+  } while (from < data.size);
+}
+
 /** Guarda un archivo entero. Al terminar está en el disco; si no, falla. */
 export function saveFile(kind: FileKind, id: string, data: Blob, options: SaveOptions = {}): Promise<void> {
   const person = personOf(id, options.who);
   if (!person) return Promise.reject(new FileNotSaved('sin perfil'));
   const path = `${person}/${kind}/${id}`;
   return inTurn(path, async () => {
-    const at = options.at ?? Date.now();
-    absent.delete(path);
-    if (!store()) {
-      await oldWrite(kind, id, { blob: data, at, recipe: options.recipe, name: options.name }).catch((error) => {
-        if (error instanceof DOMException && error.name === 'QuotaExceededError') announceNoSpace();
-        throw error;
-      });
-      const old = urls.get(path);
-      if (old) URL.revokeObjectURL(old);
-      urls.set(path, URL.createObjectURL(data));
-      return tell(kind, id, person);
+    if (store()) {
+      await write(kind, id, person, data, options);
+      return showFromMemory(path, null);
     }
-    const name = `${person}/${kind}/${nameFor(kind, id, data.type, options)}`;
-    let from = 0;
-    do {
-      const piece = data.slice(from, from + WRITE_CHUNK);
-      order('archivo', `${name}\n${from} ${data.size} ${Math.round(at)}`, await blobToBase64(piece));
-      from += piece.size;
-    } while (from < data.size);
+    await oldWrite(kind, id, { blob: data, at: options.at ?? Date.now(), recipe: options.recipe, name: options.name }).catch((error) => {
+      if (error instanceof DOMException && error.name === 'QuotaExceededError') announceNoSpace();
+      throw error;
+    });
+    absent.delete(path);
+    showFromMemory(path, data);
+    tell(kind, id, person);
+  });
+}
+
+const sameBytes = async (a: Blob, b: Blob): Promise<boolean> => {
+  if (a.size !== b.size) return false;
+  for (let from = 0; from < a.size; from += READ_CHUNK) {
+    const [x, y] = await Promise.all([a, b].map(async (blob) => new Uint8Array(await blob.slice(from, from + READ_CHUNK).arrayBuffer())));
+    if (!x.every((byte, i) => byte === y[i])) return false;
+  }
+  return true;
+};
+/** Un audio con un id es siempre el mismo. */
+const NEVER_CHANGES: ReadonlySet<FileKind> = new Set(['cancion', 'grabacion']);
+
+/**
+ * Trae uno de la base vieja a su sitio. Lo escrito se lee y se compara antes de darlo por bueno. Si aquí ya había otro, manda
+ * el de aquí: es la copia ya comprobada de otra vez, o algo más nuevo que guardó la persona.
+ */
+export function adoptFile(kind: FileKind, id: string, who: string, old: OldFile, label?: string): Promise<void> {
+  const path = `${who}/${kind}/${id}`;
+  return inTurn(path, async () => {
+    const here = fileOf(kind, id, who);
+    if (here && (!NEVER_CHANGES.has(kind) || here.size === old.blob.size)) return;
+    await write(kind, id, who, old.blob, { at: old.at || undefined, recipe: old.recipe, name: old.name || label });
+    const now = await readFile(kind, id, who, old.name || label);
+    if (now && (await sameBytes(old.blob, now))) return showFromMemory(path, null);
+    order('quitar-archivo', `${who}/${kind}/${escaped(id)}`);
+    throw new FileNotSaved('la copia no es igual');
   });
 }
 
@@ -375,16 +426,14 @@ export function finishPartial(who: string, id: string, file: StoredFile): Promis
   return inTurn(`${who}/grabacion/${id}`, async () => order('archivo', `${who}/${file.path.slice(0, -6)}\n${file.size} ${file.size} ${file.at}`));
 }
 
-/** Lo quita del equipo, también de la base de antes. */
+/** Lo quita del equipo, también de la base de antes: aunque ya esté todo mudado, allí queda una copia un mes. */
 export function dropFile(kind: FileKind, id: string, who?: string | null): Promise<void> {
   const person = personOf(id, who);
   if (!person) return Promise.resolve();
   const path = `${person}/${kind}/${id}`;
   return inTurn(path, async () => {
-    if (!allMoved(person)) await oldDrop(kind, id);
-    const old = urls.get(path);
-    if (old) URL.revokeObjectURL(old);
-    urls.delete(path);
+    await oldDrop(kind, id);
+    showFromMemory(path, null);
     absent.add(path);
     if (index(kind, person).has(id)) order('quitar-archivo', `${person}/${kind}/${escaped(id)}`);
     else tell(kind, id, person);
@@ -404,9 +453,8 @@ export async function hasFile(kind: FileKind, id: string, who?: string | null): 
 
 /** Cómo se llamará un archivo que va a escribir el propio programa (una canción que copia del disco de la persona). */
 export const storedName = (kind: FileKind, id: string, end: string, who: string): string => `${who}/${kind}/${escaped(id)}.${end}`;
-/** Una canción de la carpeta que tenía Android: cambia de sitio sin copiarse. */
-export const adoptSong = (who: string, id: string, end: string, size: number): void =>
-  order('adoptar-cancion', `${storedName('cancion', id, end, who)}\n0 ${size} ${Date.now()}`);
+/** Canciones de la carpeta que tenía Android (`<id>.<tipo>`): cambian de sitio todas a la vez, sin copiarse. */
+export const adoptSongs = (who: string, files: string[]): void => order('adoptar-canciones', [who, ...files].join('\n'));
 /** La ruta de una canción en el disco, para el motor de música de Android, que la lee él mismo; null si no está. */
 export function songPath(id: string, who?: string | null): string | null {
   const person = personOf(id, who);

@@ -7,6 +7,7 @@ import { initTheme } from '@/lib/theme';
 import { prepareLang, useLang } from '@/lib/i18n';
 import { mark } from '@/lib/boot-trace';
 import { IS_ANDROID } from '@/lib/platform';
+import { nativeStore } from '@/lib/safe-storage';
 import { startPlatform } from '@/lib/start';
 import TextFieldMenu, { openTextFieldMenu, textFieldAt } from '@/components/layout/TextFieldMenu';
 import '@/app/globals.css';
@@ -75,6 +76,9 @@ const windowLabel = (() => {
 
 const isMiniTimerWindow = windowLabel === 'minitimer';
 const isSchedulePeekWindow = windowLabel === 'schedulepeek';
+
+// Se trabajó con una versión anterior después de estrenar esta: lo que se hizo con ella, a su sitio.
+if (!isMiniTimerWindow && !isSchedulePeekWindow && nativeStore()?.deAntes) void import('@/lib/old-version').then(({ recoverOldVersionWork }) => recoverOldVersionWork());
 
 // Fallos que React no ve (promesas sin atender, errores en manejadores): se
 // reportan con su mensaje para poder enterarse de que algo se rompe en el

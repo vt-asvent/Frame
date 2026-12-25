@@ -7,12 +7,15 @@
 //! - `diario`: los cambios desde esa foto, uno detrás de otro.
 //!
 //! Un cambio entra en el diario antes de que la pantalla diga que está guardado (un cierre brusco no se lleva nada) y llega
-//! al plato del disco a los 100 ms (un apagón se lleva, como mucho, eso). Cada lote entra entero o no entra: culminar una
-//! tarea son cuatro cosas, y nunca se queda en dos.
+//! al plato del disco a los 100 ms (un apagón se lleva, como mucho, eso). Cada lote es de una caja y entra entero o no entra:
+//! culminar una tarea son cuatro cosas, y nunca se queda en dos. Lo que le pase a una caja no estorba a las demás.
 //!
-//! Cuando el diario crece se hace otra foto. En ningún momento hay una sola copia buena: la anterior y su diario se quedan
-//! hasta la siguiente vuelta, así que cualquier archivo que aparezca roto se rehace con los demás. Y una copia por día,
-//! siete días, por si lo que estaba mal era lo guardado.
+//! De una lista larga viaja solo el trozo que cambió, con la huella del texto al que se aplica y la del que resulta. Así un
+//! trozo nunca cae sobre un texto que no es el suyo, y al abrir se sabe si lo rehecho es lo que la persona tenía delante.
+//!
+//! Cuando el diario crece se hace otra foto; si no cabe, el diario sigue. En ningún momento hay una sola copia buena: la
+//! anterior y su diario se quedan hasta la siguiente vuelta, así que cualquier archivo que aparezca roto se rehace con los
+//! demás. Y una copia por día, siete días, por si lo que estaba mal era lo guardado.
 //!
 //! Dos cajas no son de nadie: `equipo` (el tema, quién entró por última vez) y `llaves` (la sesión), que no guarda ni
 //! historia ni copias: una sesión cerrada no puede seguir en un archivo de hace tres días.
@@ -30,7 +33,8 @@ mod puente;
 
 pub use puente::{inyectar, Puente, RUTA, VER};
 
-use diario::{Abierto, Cambio, Foto};
+use diario::{con_paciencia, Abierto, Cambio, Foto};
+use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File, OpenOptions};
 use std::io;
@@ -44,16 +48,22 @@ pub type Mapa = BTreeMap<String, String>;
 pub const EQUIPO: &str = "equipo";
 pub const LLAVES: &str = "llaves";
 
-/// Con un diario así se hace otra foto.
-const DIARIO_MAX: u64 = 1024 * 1024;
+/// En la carpeta de datos, quién escribe ([`Mando`]), cuándo acabó la mudanza y el sitio guardado para poder borrar.
+const MANDO: &str = "mando";
+const MUDADO: &str = "mudado";
+const RESERVA: &str = "reserva";
+const RESERVA_MIDE: usize = 256 * 1024;
+/// En una caja: su dueño la eliminó. Ya no se ve, y lo que no se dejó borrar se borra al abrir Frame.
+const BORRAR: &str = "borrar";
+
 /// Lo que puede tardar un cambio en llegar al plato del disco.
 const AL_PLATO: Duration = Duration::from_millis(100);
 const COPIAS: usize = 7;
 const DIA_MS: u64 = 86_400_000;
 /// Lo que se conserva el almacén del motor web después de mudarse.
 const VIEJO_MS: u64 = 30 * DIA_MS;
-/// Otra Frame que se está cerrando suelta el candado enseguida.
-const CANDADO: Duration = Duration::from_secs(10);
+/// Lo que se espera a otra Frame que se está cerrando.
+const CANDADO: Duration = if cfg!(test) { Duration::from_millis(200) } else { Duration::from_secs(10) };
 
 /// Por qué no se guardó. La página lo enseña: nunca se calla.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -64,8 +74,12 @@ pub enum Falla {
     Disco,
     /// El lote no tiene la forma acordada.
     Lote,
-    /// Un parche sobre un texto que otra ventana ya cambió: hay que mandarlo entero.
+    /// Un parche sobre un texto que ya es otro: hay que mandarlo entero.
     Viejo,
+    /// Lo que había que borrar lo tiene abierto otro programa. Ya no se ve en Frame, y se termina de borrar al abrirla.
+    EnUso,
+    /// Aquí ya escribe otra Frame que llegó después.
+    Relevada,
 }
 
 impl From<io::Error> for Falla {
@@ -99,9 +113,43 @@ struct Turno {
     diarios: HashMap<PathBuf, Abierto>,
     /// Las que tienen algo que aún no está en el plato.
     sucias: Vec<PathBuf>,
-    /// Los lotes de esta vez, y cuál tocó por última vez cada nombre: así se sabe si un parche es de lo que hay.
+    /// Los lotes de esta vez: así cada ventana sabe qué es más nuevo.
     n: u64,
-    tocado: HashMap<String, u64>,
+}
+
+impl Turno {
+    /// Suelta el diario de una caja: quien va a tocar sus archivos lo necesita cerrado.
+    fn soltar(&mut self, dir: &Path) {
+        self.sucias.retain(|d| d != dir);
+        self.diarios.remove(dir);
+    }
+}
+
+/// Quién escribe aquí. El candado del sistema basta casi siempre: quien termina lo suelta. Pero un proceso que se quedó a
+/// medio morir no lo suelta nunca, y nadie puede pasarse el día sin guardar por él: pasado un rato, manda el último que
+/// llegó. Lo deja escrito, y quien ya no se lea ahí deja de escribir (dos a la vez se pisarían los diarios).
+struct Mando {
+    _candado: Option<File>,
+    seña: Option<String>,
+}
+
+impl Mando {
+    fn tomar(raiz: &Path) -> Self {
+        let _ = fs::create_dir_all(raiz);
+        let candado = OpenOptions::new().create(true).truncate(false).write(true).open(raiz.join("candado")).ok();
+        let desde = Instant::now();
+        while candado.as_ref().is_some_and(|f| matches!(f.try_lock(), Err(fs::TryLockError::WouldBlock))) && desde.elapsed() < CANDADO {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let seña = format!("{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
+        // Con el disco lleno puede no caber ni esto. Entonces no se mira: vale el candado.
+        let escrita = diario::escribir(&raiz.join(MANDO), seña.as_bytes()).is_ok();
+        Self { _candado: candado, seña: escrita.then_some(seña) }
+    }
+
+    fn es_mio(&self, raiz: &Path) -> bool {
+        self.seña.as_ref().is_none_or(|yo| fs::read_to_string(raiz.join(MANDO)).map_or(true, |quien| quien == *yo))
+    }
 }
 
 pub struct Almacen {
@@ -109,8 +157,7 @@ pub struct Almacen {
     /// Una escritura cada vez.
     turno: Mutex<Turno>,
     aviso: Arc<(Mutex<bool>, Condvar)>,
-    /// Mientras viva, ninguna otra Frame escribe aquí. Sin él no se escribe: dos a la vez se pisarían los diarios.
-    _candado: Option<File>,
+    mando: Mando,
 }
 
 fn nombre_valido(caja: &str) -> bool {
@@ -130,26 +177,12 @@ pub(crate) fn ahora_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-fn candado(raiz: &Path) -> Option<File> {
-    fs::create_dir_all(raiz).ok()?;
-    let f = OpenOptions::new().create(true).truncate(false).write(true).open(raiz.join("candado")).ok()?;
-    let desde = Instant::now();
-    loop {
-        match f.try_lock() {
-            Ok(()) => return Some(f),
-            Err(fs::TryLockError::WouldBlock) if desde.elapsed() < CANDADO => std::thread::sleep(Duration::from_millis(50)),
-            Err(fs::TryLockError::WouldBlock) => return None,
-            // Un disco que no sabe de candados no puede dejar a nadie sin guardar.
-            Err(fs::TryLockError::Error(_)) => return Some(f),
-        }
-    }
-}
-
 impl Almacen {
     /// `raiz`: la carpeta `datos` de Frame.
     pub fn abrir(raiz: impl Into<PathBuf>) -> Arc<Self> {
         let raiz = raiz.into();
-        let yo = Arc::new(Self { _candado: candado(&raiz), raiz, turno: Mutex::default(), aviso: Arc::default() });
+        let yo = Arc::new(Self { mando: Mando::tomar(&raiz), raiz, turno: Mutex::default(), aviso: Arc::default() });
+        yo.terminar_de_borrar();
         // Quien lleva al plato lo que ya está escrito. Se va solo cuando nadie usa el almacén.
         let (debil, aviso) = (Arc::downgrade(&yo), yo.aviso.clone());
         std::thread::spawn(move || loop {
@@ -176,17 +209,29 @@ impl Almacen {
 
     /// ¿Se usó ya? Si no, lo de la persona sigue en el motor web y hay que mudarlo.
     pub fn estrenado(&self) -> bool {
-        ["foto", "foto.antes", "foto.nueva"].iter().any(|f| self.raiz.join(EQUIPO).join(f).exists())
+        self.raiz.join(MUDADO).exists()
     }
 
     /// ¿Se conserva todavía lo que había en el motor web?
     pub fn queda_lo_viejo(&self) -> bool {
-        let desde = fs::read_to_string(self.raiz.join("mudado")).ok().and_then(|t| t.trim().parse::<u64>().ok());
+        let desde = fs::read_to_string(self.raiz.join(MUDADO)).ok().and_then(|t| t.trim().parse::<u64>().ok());
         // Sin fecha no se sabe: se conserva. Con el reloj atrasado, también.
         desde.is_none_or(|d| ahora_ms() < d.saturating_add(VIEJO_MS))
     }
 
+    /// Las que se ven: las que su dueño eliminó ya no son de nadie.
     pub fn cajas(&self) -> Vec<String> {
+        self.todas().into_iter().filter(|c| !self.raiz.join(c).join(BORRAR).exists()).collect()
+    }
+
+    /// Lo que su dueño eliminó cuando algo suyo estaba abierto en otro programa.
+    fn terminar_de_borrar(&self) {
+        for dir in self.todas().iter().map(|c| self.raiz.join(c)).filter(|d| d.join(BORRAR).exists()) {
+            borrar_caja(&dir);
+        }
+    }
+
+    fn todas(&self) -> Vec<String> {
         let Ok(lista) = fs::read_dir(&self.raiz) else { return Vec::new() };
         let mut nombres: Vec<String> = lista.flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| nombre_valido(n)).collect();
         nombres.sort();
@@ -198,58 +243,53 @@ impl Almacen {
         let turno = self.turno.lock().unwrap();
         let mut todo = Todo { n: turno.n, ..Todo::default() };
         for caja in self.cajas() {
-            let (foto, de) = diario::abrir(&self.raiz.join(&caja));
-            if let Some(de) = de {
-                todo.avisos.push(Aviso { caja: caja.clone(), de });
-            }
-            todo.mapa.extend(foto.mapa);
+            let de = match diario::abrir(&self.raiz.join(&caja)) {
+                Ok((foto, de)) => {
+                    todo.mapa.extend(foto.mapa);
+                    de
+                }
+                Err(e) => Some(format!("nada: no se deja leer ({e})")),
+            };
+            todo.avisos.extend(de.map(|de| Aviso { caja, de }));
         }
         todo
     }
 
-    /// Un lote: por cada caja, sus cambios. Al volver sin error, está escrito. Devuelve su número.
+    /// Un lote: los cambios de UNA caja. Al volver sin error está escrito, entero; con error, no entró nada. Su número.
     pub fn guardar(&self, lote: &str) -> Result<u64, Falla> {
-        let lote: serde_json::Value = serde_json::from_str(lote).map_err(|_| Falla::Lote)?;
-        let cajas = lote.as_object().ok_or(Falla::Lote)?;
-        if self._candado.is_none() {
-            return Err(Falla::Disco);
+        let lote: BTreeMap<String, Vec<Value>> = serde_json::from_str(lote).map_err(|_| Falla::Lote)?;
+        let mut cajas = lote.iter();
+        let (Some((caja, cambios)), None) = (cajas.next(), cajas.next()) else { return Err(Falla::Lote) };
+        if !nombre_valido(caja) || !cambios.iter().all(Cambio::valido) {
+            return Err(Falla::Lote);
         }
+        self.puedo()?;
+        let dir = self.raiz.join(caja);
         let mut turno = self.turno.lock().unwrap();
-        // Primero se mira entero: un lote a medias no debe dejar una caja escrita y otra no.
-        for (caja, cambios) in cajas {
-            let lista = cambios.as_array().ok_or(Falla::Lote)?;
-            if !nombre_valido(caja) || !lista.iter().all(Cambio::valido) {
-                return Err(Falla::Lote);
-            }
-            if !lista.iter().all(|c| Cambio::al_dia(c, &turno.tocado)) {
+        if caja == LLAVES {
+            fs::create_dir_all(&dir)?;
+            if !diario::sin_rastro(&dir, cambios)? {
                 return Err(Falla::Viejo);
             }
-        }
-        for (caja, cambios) in cajas {
-            let dir = self.raiz.join(caja);
-            if caja == LLAVES {
-                fs::create_dir_all(&dir)?;
-                diario::sin_rastro(&dir, Some(cambios))?;
-                continue;
-            }
+        } else {
             if !turno.diarios.contains_key(&dir) {
+                let _ = fs::remove_file(dir.join(BORRAR)); // Vuelve a ser de alguien.
                 turno.diarios.insert(dir.clone(), diario::para_escribir(&dir)?);
             }
             let abierto = turno.diarios.get_mut(&dir).expect("recién puesto");
+            if !abierto.al_dia(cambios) {
+                return Err(Falla::Viejo);
+            }
             abierto.anotar(cambios, ahora_ms())?;
-            if abierto.largo > DIARIO_MAX {
+            if abierto.largo > abierto.otra_foto {
                 // Si no se puede (sin sitio para la foto nueva), el diario sigue creciendo: nada se pierde.
-                turno.diarios.remove(&dir);
-                let _ = fotografiar(&dir);
+                fotografiar(&mut turno, &dir);
             } else if !turno.sucias.contains(&dir) {
                 turno.sucias.push(dir);
             }
         }
         turno.n += 1;
         let n = turno.n;
-        for clave in cajas.values().flat_map(Cambio::claves) {
-            turno.tocado.insert(clave.into(), n);
-        }
         drop(turno);
         let (hay, señal) = &*self.aviso;
         *hay.lock().unwrap() = true;
@@ -257,25 +297,41 @@ impl Almacen {
         Ok(n)
     }
 
-    /// La primera vez: todo lo que había en el motor web, de golpe y comprobado.
+    /// Un lote que solo quita. Tiene que entrar aunque el disco esté lleno: es la manera de hacer sitio desde Frame.
+    pub fn aligerar(&self, lote: &str) -> Result<u64, Falla> {
+        match self.guardar(lote) {
+            Err(Falla::SinEspacio) if fs::remove_file(self.raiz.join(RESERVA)).is_ok() => self.guardar(lote),
+            otro => otro,
+        }
+    }
+
+    fn puedo(&self) -> Result<(), Falla> {
+        if self.mando.es_mio(&self.raiz) { Ok(()) } else { Err(Falla::Relevada) }
+    }
+
+    /// La primera vez: todo lo que había en el motor web, de golpe y comprobado. Hasta que no está todo no vale nada: si se
+    /// corta, lo bueno sigue siendo lo del motor web, y la próxima vez se empieza de cero.
     pub fn mudar(&self, todo: &str) -> Result<(), Falla> {
         let mut cajas: BTreeMap<String, Mapa> = serde_json::from_str(todo).map_err(|_| Falla::Lote)?;
-        let equipo = cajas.remove(EQUIPO).ok_or(Falla::Lote)?;
-        if !cajas.keys().all(|c| nombre_valido(c)) {
+        if !cajas.contains_key(EQUIPO) || !cajas.keys().all(|c| nombre_valido(c)) {
             return Err(Falla::Lote);
         }
-        if self._candado.is_none() {
-            return Err(Falla::Disco);
+        self.puedo()?;
+        let mut turno = self.turno.lock().unwrap();
+        for resto in self.cajas() {
+            cajas.entry(resto).or_default();
         }
-        let _turno = self.turno.lock().unwrap();
-        diario::escribir(&self.raiz.join("mudado"), ahora_ms().to_string().as_bytes())?;
-        // La del equipo, la última: es la que dice que la mudanza acabó.
-        for (caja, mapa) in cajas.into_iter().chain([(EQUIPO.to_string(), equipo)]) {
+        for (caja, mapa) in cajas {
             let dir = self.raiz.join(caja);
+            turno.soltar(&dir);
             fs::create_dir_all(&dir)?;
-            diario::fotografiar(&dir, &Foto { n: 1, mapa })?;
+            diario::reemplazar(&dir, &Foto { n: 1, mapa })?;
         }
-        Ok(())
+        self.mudada()
+    }
+
+    fn mudada(&self) -> Result<(), Falla> {
+        Ok(diario::escribir(&self.raiz.join(MUDADO), ahora_ms().to_string().as_bytes())?)
     }
 
     /// La persona eliminó su cuenta: su carpeta entera, con sus copias. Y del equipo queda lo de ahora, sin historia: ahí
@@ -284,33 +340,32 @@ impl Almacen {
         if !es_persona(caja) {
             return Err(Falla::Lote);
         }
+        self.puedo()?;
         let mut turno = self.turno.lock().unwrap();
-        for nombre in [caja, EQUIPO] {
-            let dir = self.raiz.join(nombre);
-            turno.sucias.retain(|d| *d != dir);
-            turno.diarios.remove(&dir);
-        }
-        borrar_carpeta(&self.raiz.join(caja))?;
-        let equipo = self.raiz.join(EQUIPO);
+        let (suya, equipo) = (self.raiz.join(caja), self.raiz.join(EQUIPO));
+        turno.soltar(&suya);
+        turno.soltar(&equipo);
+        let borrada = borrar_caja(&suya);
         if equipo.exists() {
-            diario::sin_rastro(&equipo, None)?;
+            diario::sin_rastro(&equipo, &[])?;
         }
-        Ok(())
+        if borrada { Ok(()) } else { Err(Falla::EnUso) }
     }
 
     /// Todo, de todos (la única persona del equipo eliminó su cuenta). Queda una caja vacía: Frame sabe que ya se mudó.
     pub fn vaciar(&self) -> Result<(), Falla> {
+        self.puedo()?;
         let mut turno = self.turno.lock().unwrap();
-        turno.diarios.clear();
-        turno.sucias.clear();
-        for caja in self.cajas().iter().filter(|c| *c != EQUIPO) {
-            borrar_carpeta(&self.raiz.join(caja))?;
-        }
+        *turno = Turno { n: turno.n, ..Turno::default() };
+        let borradas = self.cajas().iter().filter(|c| *c != EQUIPO).fold(true, |todas, c| borrar_caja(&self.raiz.join(c)) && todas);
         let equipo = self.raiz.join(EQUIPO);
         fs::create_dir_all(&equipo)?;
-        // Primero la vacía y después lo demás: un corte aquí no puede dejar a Frame como recién instalada.
-        diario::reemplazar(&equipo, &Foto { n: diario::abrir(&equipo).0.n + 1, mapa: Mapa::new() })?;
-        Ok(())
+        let n = diario::abrir(&equipo).map_or(0, |(foto, _)| foto.n);
+        diario::reemplazar(&equipo, &Foto { n: n + 1, mapa: Mapa::new() })?;
+        if !self.estrenado() {
+            self.mudada()?;
+        }
+        if borradas { Ok(()) } else { Err(Falla::EnUso) }
     }
 
     /// La carpeta de una caja. (En la de cada persona están también sus archivos.)
@@ -329,43 +384,65 @@ impl Almacen {
 
     /// Lo escrito, al plato del disco. También al salir de Frame.
     pub fn al_plato(&self) {
-        let archivos: Vec<File> = {
+        let archivos: Vec<(PathBuf, File)> = {
             let mut turno = self.turno.lock().unwrap();
             let sucias = std::mem::take(&mut turno.sucias);
-            sucias.iter().filter_map(|dir| turno.diarios.get(dir)?.otro()).collect()
+            sucias.into_iter().filter_map(|dir| turno.diarios.get(&dir)?.otro().map(|f| (dir, f))).collect()
         };
         // Fuera del turno: un disco lento no hace esperar a quien escribe.
-        for archivo in archivos {
-            let _ = archivo.sync_data();
+        for (dir, archivo) in archivos {
+            if archivo.sync_data().is_err() {
+                // No llegó. Con lo que se lee, una foto en otro sitio del disco.
+                fotografiar(&mut self.turno.lock().unwrap(), &dir);
+            }
         }
     }
 
-    /// Una copia al día aunque el diario sea pequeño: así la hay de cada día en que se usó Frame.
+    /// Una copia al día aunque el diario sea pequeño: así la hay de cada día en que se usó Frame. Y lo que toca limpiar.
     pub fn copia_del_dia(&self) {
+        if self.puedo().is_err() {
+            return;
+        }
         for caja in self.cajas().iter().filter(|c| es_persona(c)) {
             archivos::barrer(&self.raiz.join(caja));
         }
         let mut turno = self.turno.lock().unwrap();
+        self.terminar_de_borrar();
         for caja in self.cajas().iter().filter(|c| *c != LLAVES) {
             let dir = self.raiz.join(caja);
             if !diario::hay_copia(&dir, ahora_ms() / DIA_MS) {
-                turno.diarios.remove(&dir);
-                let _ = fotografiar(&dir);
+                fotografiar(&mut turno, &dir);
             }
+        }
+        let reserva = self.raiz.join(RESERVA);
+        if !reserva.exists() {
+            let _ = diario::escribir(&reserva, &[0; RESERVA_MIDE]);
         }
     }
 }
 
-fn fotografiar(dir: &Path) -> io::Result<()> {
-    diario::fotografiar(dir, &diario::abrir(dir).0)?;
-    diario::copia_del_dia(dir, ahora_ms() / DIA_MS, COPIAS)
+/// Otra foto de una caja y, si toca, la copia del día. Si no se puede, no pasa nada: sigue el diario.
+fn fotografiar(turno: &mut Turno, dir: &Path) {
+    if let Some(ultimo) = turno.diarios.get(dir).and_then(Abierto::otro) {
+        let _ = ultimo.sync_data();
+    }
+    turno.soltar(dir);
+    let _ = diario::abrir(dir).and_then(|(foto, _)| diario::fotografiar(dir, &foto)).and_then(|()| diario::copia_del_dia(dir, ahora_ms() / DIA_MS, COPIAS));
 }
 
-fn borrar_carpeta(dir: &Path) -> io::Result<()> {
-    match fs::remove_dir_all(dir) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
+/// Borra una caja con todo lo que se deje: primero lo escrito y después los archivos, uno a uno. `false`: algo lo tiene
+/// abierto otro programa. Desde ya no se ve, y se termina al abrir Frame.
+fn borrar_caja(dir: &Path) -> bool {
+    fn vaciar(dir: &Path) -> bool {
+        let (carpetas, sueltos): (Vec<PathBuf>, Vec<PathBuf>) = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).partition(|r| r.is_dir());
+        let sueltos = sueltos.iter().filter(|r| !r.ends_with(BORRAR)).fold(true, |todo, r| con_paciencia(|| fs::remove_file(r)).is_ok() && todo);
+        carpetas.iter().fold(sueltos, |todo, r| vaciar(r) && con_paciencia(|| fs::remove_dir(r)).is_ok() && todo)
     }
+    if !dir.exists() {
+        return true;
+    }
+    let _ = File::create(dir.join(BORRAR));
+    vaciar(dir) && fs::remove_dir_all(dir).is_ok()
 }
 
 #[cfg(test)]

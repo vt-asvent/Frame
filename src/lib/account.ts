@@ -1,10 +1,13 @@
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import { wipeOldFiles } from '@/data/move-files';
-import { oldSongs, oldStoresExist } from '@/data/old-files';
+import { oldSongs } from '@/data/old-files';
 import { disconnectGoogle } from '@/lib/google/auth';
 import { guestsOf, profilesOnDevice } from '@/lib/profile-scope';
 import { forgetWireOf } from '@/lib/extensions/wire/relay';
 import { forgetAllExtensions } from '@/lib/extensions/store';
 import { silenceReminders } from '@/lib/reminder-voice';
+import { wipePlatformMusic } from '@/lib/old-music';
+import { IS_ANDROID } from '@/lib/platform';
 import { nativeStore } from '@/lib/safe-storage';
 
 /** Rescate para `onblocked`: una conexión viva en otra ventana dejaría la
@@ -64,7 +67,6 @@ async function wipeStores(): Promise<void> {
  *  la vía completa arrasa con todo y lo de los demás no tiene copia. */
 async function othersOnDevice(mine: Set<string>): Promise<boolean> {
   for (const uid of profilesOnDevice()) if (!mine.has(uid)) return true;
-  if (!(await oldStoresExist())) return false;
   const songs = await oldSongs().catch(() => null);
   return !songs || songs.some((song) => !!song.owner && !mine.has(song.owner));
 }
@@ -75,15 +77,20 @@ async function othersOnDevice(mine: Set<string>): Promise<boolean> {
  * Si es el ÚNICO perfil del equipo se arrasa con todo (almacenamiento y bases
  * de datos). Si hay otro, solo se borran las claves de este usuario: antes un
  * `localStorage.clear()` y el borrado de las bases enteras destruían también
- * las asignaturas, la música y los adjuntos del otro perfil, sin avisar.
+ * asignaturas, la música y los adjuntos del otro perfil, sin avisar.
+ *
+ * `false`: algo suyo sigue abierto en otro programa (un documento en Word). Ya no
+ * se ve en Frame, que lo termina de borrar sola en cuanto se pueda.
  */
-export async function wipeLocalAccountData(uid?: string): Promise<void> {
+export async function wipeLocalAccountData(uid?: string): Promise<boolean> {
   // Los invitados que esta cuenta absorbió son ella misma.
   const mine = new Set(uid ? [uid, ...guestsOf(uid)] : []);
   // Los avisos que Android tuviera encargados de esta persona.
   await silenceReminders().catch(() => undefined);
   // La llave de Drive de Wire, si la conectó esta persona: se retira el permiso y se borra.
   if (uid) await forgetWireOf(mine).catch(() => undefined);
+  // Las páginas de Google que abrió dentro de Frame, con su sesión.
+  const embeds = IS_ANDROID || !isTauri() ? true : await invoke<boolean>('google_embed_forget', { profiles: [...mine] }).catch(() => false);
   if (uid && (await othersOnDevice(mine))) {
     try {
       disconnectGoogle();
@@ -92,6 +99,8 @@ export async function wipeLocalAccountData(uid?: string): Promise<void> {
     }
     // Lo suyo que quede en las bases de antes de la 2.0.4. Antes que sus claves: de ellas salen los ids.
     await wipeOldFiles(mine).catch((error) => console.error('Quedó algo en las bases de antes', error));
+    await wipePlatformMusic(mine).catch((error) => console.error('Quedó algo en la carpeta de música de antes', error));
+    let whole = embeds;
     try {
       const doomed: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
@@ -103,12 +112,12 @@ export async function wipeLocalAccountData(uid?: string): Promise<void> {
       doomed.push('userProfile', 'userProfile__corrupt', 'aether-auth');
       doomed.forEach((key) => localStorage.removeItem(key));
       // Y su carpeta: sus archivos y las copias de estos días.
-      for (const id of mine) nativeStore()?.olvidar(id);
+      for (const id of mine) if (nativeStore()?.olvidar(id)) whole = false;
       window.sessionStorage.clear();
     } catch {
-      /* no bloquear el flujo */
+      whole = false;
     }
-    return;
+    return whole;
   }
 
   try {
@@ -121,15 +130,16 @@ export async function wipeLocalAccountData(uid?: string): Promise<void> {
   await forgetAllExtensions().catch(() => undefined);
 
   await wipeStores();
+  await wipePlatformMusic(null).catch((error) => console.error('Quedó algo en la carpeta de música de antes', error));
 
+  let whole = embeds;
   try {
-    window.localStorage.clear();
-  } catch {
-    /* no bloquear el flujo */
-  }
-  try {
+    const native = nativeStore();
+    if (native) whole = !native.vaciar() && whole;
+    else window.localStorage.clear();
     window.sessionStorage.clear();
   } catch {
-    /* no bloquear el flujo */
+    whole = false;
   }
+  return whole;
 }

@@ -16,8 +16,12 @@ export const pickSourceFolder = (ext: string, hint?: FolderHint): Promise<string
 export const sourceFolder = (ext: string): Promise<string | null> =>
   isTauri() ? invoke<string | null>('ext_music_folder', { ext }).catch(() => null) : Promise.resolve(null);
 
+/** Los archivos elegidos, como los dice el programa de Windows. */
+export type NativePicked = (Omit<PickedSource, 'files'> & { files: (Omit<PickedSource['files'][number], 'at'> & { path: string })[] }) | null;
+export const fromNative = (picked: NativePicked): PickedSource | null => picked && { ...picked, files: picked.files.map(({ path, ...file }) => ({ ...file, at: path })) };
+
 /** Lo que hay ahora en esa carpeta, listo para importarlo. */
-export const scanSourceFolder = (ext: string): Promise<PickedSource | null> => invoke<PickedSource | null>('ext_music_folder_scan', { ext });
+export const scanSourceFolder = async (ext: string): Promise<PickedSource | null> => fromNative(await invoke<NativePicked>('ext_music_folder_scan', { ext }));
 
 export const setSecret = (ext: string, name: string, value: string): Promise<void> => invoke('ext_secret_set', { ext, name, value });
 

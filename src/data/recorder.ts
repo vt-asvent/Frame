@@ -53,6 +53,7 @@ let media: MediaRecorder | null = null;
 let stream: MediaStream | null = null;
 let limitMs = Infinity;
 let ticker = 0;
+let closing = 0;
 let why: StopReason = 'user';
 
 const listeners = new Set<() => void>();
@@ -113,6 +114,9 @@ function release(): void {
 }
 
 function finished(t: Take): void {
+  clearTimeout(closing);
+  if (take !== t || !['recording', 'paused', 'stopping'].includes(now.phase)) return; // ya se dio por terminada
+  if (now.phase !== 'stopping') why = 'error'; // se paró sola
   t.since = null;
   release();
   if (t.chunks.length === 0 || t.ms < MIN_MS) {
@@ -153,13 +157,13 @@ export async function startRecording(uid: string | null, maxMinutes: number): Pr
       count(t);
       if (!data?.size) return;
       t.chunks.push(data);
-      if (recorder.state !== 'inactive') t.writer?.add(data, t.ms);
+      t.writer?.add(data, t.ms); // también la última, que llega con la grabadora ya parada
     };
     recorder.onerror = (event) => {
       console.error('Error de la grabadora', event);
       stopRecording('error');
     };
-    // También si se para sola: lo grabado se conserva.
+    // Después de la última entrega. También si se para sola: lo grabado se conserva.
     recorder.onstop = () => finished(t);
     // Micrófono desenchufado a media clase.
     got.getAudioTracks().forEach((track) => (track.onended = () => stopRecording('error')));
@@ -209,13 +213,31 @@ export function stopRecording(reason: StopReason): void {
   count(take);
   const t = take;
   set('stopping');
+  // Con el micrófono desenchufado el motor ya la paró solo, y falta su última entrega: se la espera, pero no para siempre.
+  closing = window.setTimeout(() => finished(t), 3000);
+  if (media.state === 'inactive') return;
   try {
-    if (media.state === 'inactive') finished(t);
-    else media.stop();
+    media.stop();
   } catch (error) {
     console.error('No se pudo detener la grabación', error);
     finished(t);
   }
+}
+
+/**
+ * Su dueño se va: cerró la sesión, o es un invitado que pasa a una cuenta. Deja de grabar y suelta el micrófono; lo grabado
+ * queda como lo que se corta al cerrar Frame, y se le ofrece cuando vuelva.
+ */
+export async function leaveRecording(): Promise<void> {
+  cancelAsking();
+  const t = take;
+  if (!t) return;
+  stopRecording('user');
+  while (take === t && now.phase === 'stopping') await new Promise((resolve) => setTimeout(resolve, 50));
+  if (take !== t || now.phase !== 'ready') return; // no llegó a grabar nada, o se está guardando
+  await t.stored;
+  take = null;
+  set('idle');
 }
 
 export type RecordingCard = Pick<Recording, 'name' | 'description' | 'importance' | 'kind' | 'courseId'>;
@@ -227,8 +249,10 @@ export async function saveRecording(card: RecordingCard): Promise<'saved' | 'ins
   set('saving');
   const { uid, id, mime } = t;
   let where: 'saved' | 'inside' | 'failed' = 'saved';
+  // Lo escrito tiene que medir lo que se grabó. Si no, se guarda entero desde la memoria.
+  const size = t.chunks.reduce((sum, chunk) => sum + chunk.size, 0);
   const whole =
-    (await t.stored) ||
+    ((await t.stored) && (t.chunks.length === 0 || fileOf('grabacion', id, uid)?.size === size)) ||
     (await saveFile('grabacion', id, new Blob(t.chunks, { type: mime }), { who: uid }).then(
       () => true,
       () => false

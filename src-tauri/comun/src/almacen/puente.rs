@@ -23,6 +23,15 @@ pub struct Puente {
     llave: String,
 }
 
+/// Lo largo que puede ser el nombre de un documento: Word lo abre donde está, y Excel no admite una ruta de más de 218 letras.
+fn nombre_max(raiz: &std::path::Path) -> usize {
+    if !cfg!(windows) {
+        return 150;
+    }
+    let delante = raiz.to_string_lossy().encode_utf16().count() + "/00000000-0000-0000-0000-000000000000/archivos/documento/00000000-0000-0000-0000-000000000000/".len();
+    215usize.saturating_sub(delante).clamp(24, 150)
+}
+
 /// Comparar sin que el tiempo diga cuántas letras acertó.
 fn iguales(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |d, (x, y)| d | (x ^ y)) == 0
@@ -69,7 +78,7 @@ impl Puente {
         let avisos: Vec<_> = todo.avisos.iter().map(|a| serde_json::json!({ "caja": a.caja, "de": a.de })).collect();
         let datos = serde_json::json!({
             "llave": self.llave, "mudar": mudar, "viejo": self.almacen.queda_lo_viejo(), "n": todo.n, "mapa": todo.mapa, "avisos": avisos,
-            "archivos": self.almacen.archivos(), "raiz": if cfg!(target_os = "android") { self.almacen.raiz().to_string_lossy() } else { "".into() },
+            "archivos": self.almacen.archivos(), "nombre": nombre_max(self.almacen.raiz()), "raiz": if cfg!(target_os = "android") { self.almacen.raiz().to_string_lossy() } else { "".into() },
         });
         inyectar(html, &datos.to_string())
     }
@@ -81,13 +90,18 @@ impl Puente {
         }
         let hecho = match orden {
             "guardar" => self.almacen.guardar(cuerpo),
+            "aligerar" => self.almacen.aligerar(cuerpo),
             "mudar" if !self.almacen.estrenado() => self.almacen.mudar(cuerpo).map(|()| 0),
             "olvidar" => self.almacen.olvidar(cuerpo).map(|()| 0),
             "vaciar" => self.almacen.vaciar().map(|()| 0),
             "archivo" => self.archivo(cuerpo),
             "quitar-archivo" => self.sitio(cuerpo.trim_end()).and_then(|s| s.quitar()).map(|()| 1),
-            "adoptar-cancion" => self.adoptar(cuerpo),
+            "adoptar-canciones" => self.adoptar(cuerpo).map(|()| 1),
             "pasar-archivos" => self.pasar(cuerpo).map(|()| 1),
+            // Lo que hay de una persona, tal como está ahora en el disco.
+            "lista" if es_persona(cuerpo) => return serde_json::to_string(&archivos::lista(&self.almacen.carpeta(cuerpo))).unwrap_or_default(),
+            // Cuántos bytes quedan libres en este disco. Nada, si no se sabe.
+            "libre" => return crate::disco::libre(self.almacen.raiz()).map(|n| n.to_string()).unwrap_or_default(),
             _ => Err(Falla::Lote),
         };
         match hecho {
@@ -96,6 +110,8 @@ impl Puente {
             Err(Falla::Disco) => "disco".into(),
             Err(Falla::Lote) => "lote".into(),
             Err(Falla::Viejo) => "viejo".into(),
+            Err(Falla::EnUso) => "en-uso".into(),
+            Err(Falla::Relevada) => "relevada".into(),
         }
     }
 }
@@ -132,13 +148,16 @@ impl Puente {
         Ok(entero.into())
     }
 
-    /// Una canción de la carpeta de música que Android tenía junto a esta (`musica/<id>.<tipo>`): cambia de sitio.
-    fn adoptar(&self, cuerpo: &str) -> Result<u64, Falla> {
-        let camino = cuerpo.lines().next().unwrap_or_default();
-        let sitio = self.sitio_nuevo(camino)?;
-        let nombre = camino.rsplit('/').next().unwrap_or_default();
-        let origen = self.almacen.raiz().parent().ok_or(Falla::Disco)?.join("musica").join(nombre);
-        sitio.traer(&origen, true).map(|_| 1)
+    /// `persona\n<id>.<tipo>\n<id>.<tipo>…`
+    fn adoptar(&self, cuerpo: &str) -> Result<(), Falla> {
+        let mut lineas = cuerpo.lines().filter(|l| !l.is_empty());
+        let persona = lineas.next().unwrap_or_default();
+        let nombres: Vec<&str> = lineas.collect();
+        for nombre in &nombres {
+            self.sitio_nuevo(&format!("{persona}/cancion/{nombre}"))?;
+        }
+        let musica = self.almacen.raiz().parent().ok_or(Falla::Disco)?.join("musica");
+        archivos::adoptar(&self.almacen.carpeta(persona), &musica, &nombres)
     }
 
     fn pasar(&self, cuerpo: &str) -> Result<(), Falla> {

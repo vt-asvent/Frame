@@ -132,6 +132,16 @@ async function readRange(owner: string, from: string, to: string): Promise<DayRe
   return all.flatMap((days) => Object.values(days)).filter((day) => day.day >= from && day.day <= to); // (`JOINED` no es un día)
 }
 
+/** Suma a un mes cerrado lo que había en otro sitio. De cada perfil, una sola vez: el propio archivo dice de quién lleva ya lo suyo. */
+async function joinMonth(owner: string, month: string, from: string, more: Days): Promise<void> {
+  const days = await readMonth(owner, month);
+  const joined = (days[JOINED] as unknown as string[] | undefined) ?? [];
+  if (joined.includes(from)) return;
+  for (const [key, day] of Object.entries(more)) if (key !== JOINED) addInto((days[key] ??= emptyRecord(key)), day);
+  days[JOINED] = [...joined, from] as unknown as DayRecord;
+  await saveMonth(owner, month, days);
+}
+
 /** Un invitado pasa a su cuenta: su escucha se suma a la de la cuenta. */
 export async function moveListening(fromOwner: string, toOwner: string): Promise<void> {
   if (!fromOwner || !toOwner || fromOwner === toOwner) return;
@@ -143,28 +153,20 @@ export async function moveListening(fromOwner: string, toOwner: string): Promise
     safeRemove(keyOf(fromOwner));
   });
   for (const month of filesHere('escucha', fromOwner)) {
-    const days = await readMonth(toOwner, month);
-    const joined = ((days[JOINED] as unknown as string[] | undefined) ?? []).slice();
-    if (!joined.includes(fromOwner)) {
-      for (const [key, day] of Object.entries(await readMonth(fromOwner, month))) if (key !== JOINED) addInto((days[key] ??= emptyRecord(key)), day);
-      days[JOINED] = [...joined, fromOwner] as unknown as DayRecord;
-      await saveMonth(toOwner, month, days);
-    }
+    await joinMonth(toOwner, month, fromOwner, await readMonth(fromOwner, month));
     await dropFile('escucha', month, fromOwner);
   }
   window.dispatchEvent(new Event(LISTENING_EVENT));
 }
 
-/** Lo de antes de la 2.0.4, que iba en una base del motor web. `done` se anota a la vez que entra el mes en curso: no se suma dos veces. */
-export async function adoptOldListening(owner: string, records: DayRecord[], done: () => void): Promise<void> {
+/** Lo que `from` (él mismo, o un invitado suyo) tenía antes de la 2.0.4 en una base del motor web. `done` se anota a la vez que
+ *  entra el mes en curso: no se suma dos veces. */
+export async function adoptOldListening(owner: string, from: string, records: DayRecord[], done: () => void): Promise<void> {
   const old: Days = {};
   for (const record of records) if (record.day !== '*') addInto((old[record.day] ??= emptyRecord(record.day)), record);
   const current = monthOf(dayKeyOf(new Date()));
   for (const month of new Set(Object.keys(old).map(monthOf))) {
-    if (month >= current) continue;
-    const days = await readMonth(owner, month);
-    for (const [key, day] of Object.entries(old)) if (monthOf(key) === month) days[key] ??= day;
-    await saveMonth(owner, month, days);
+    if (month < current) await joinMonth(owner, month, from, Object.fromEntries(Object.entries(old).filter(([key]) => monthOf(key) === month)));
   }
   const now = recent(owner);
   for (const [key, day] of Object.entries(old)) if (monthOf(key) >= current) addInto((now[key] ??= emptyRecord(key)), day);

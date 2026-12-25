@@ -711,6 +711,41 @@ fn google_embed_close_all(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Alguien eliminó su cuenta: fuera también la sesión de Google con la que entró en Gmail, Classroom, Drive o YouTube desde
+/// aquí. `false`: el motor web aún la retiene; se termina al abrir Frame.
+#[tauri::command(async)]
+fn google_embed_forget(app: tauri::AppHandle, profiles: Vec<String>) -> Result<bool, String> {
+    close_embeds(&app);
+    let mut whole = true;
+    for dir in profiles.iter().filter_map(|p| embed_data_dir(&app, p).ok()).filter(|d| d.exists()) {
+        // Con otro nombre ya no es de nadie; y si no se deja, se apunta para la próxima vez.
+        let doomed = dir.with_extension("borrar");
+        let _ = std::fs::write(&doomed, "");
+        let mut gone = false;
+        for _ in 0..12 {
+            gone = std::fs::remove_dir_all(&dir).is_ok() || !dir.exists();
+            if gone {
+                let _ = std::fs::remove_file(&doomed);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        whole &= gone;
+    }
+    Ok(whole)
+}
+
+/// Lo que `google_embed_forget` no pudo borrar porque el motor web lo tenía abierto.
+fn finish_forgetting_embeds(app: &tauri::AppHandle) {
+    let Ok(base) = app.path().app_local_data_dir() else { return };
+    for mark in std::fs::read_dir(base.join("embeds")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "borrar")) {
+        let dir = mark.with_extension("");
+        if std::fs::remove_dir_all(&dir).is_ok() || !dir.exists() {
+            let _ = std::fs::remove_file(mark);
+        }
+    }
+}
+
 /// google.com, google.com.pe, accounts.google.com… y los dominios de YouTube y Google.
 fn is_google_domain(domain: &str) -> bool {
     let domain = domain.trim_start_matches('.').to_ascii_lowercase();
@@ -1409,7 +1444,20 @@ fn open_stored_file(path: String) -> Result<(), String> {
     if is_executable(&file) {
         return Err("Por seguridad, Frame no abre programas ni scripts adjuntos.".into());
     }
-    tauri_plugin_opener::open_path(file.to_string_lossy().to_string(), None::<&str>).map_err(|e| e.to_string())
+    tauri_plugin_opener::open_path(for_others(file).to_string_lossy().to_string(), None::<&str>).map_err(|e| e.to_string())
+}
+
+/// La ruta con la que otro programa encuentra un archivo de los datos de Frame. En la versión de la Microsoft Store, Windows
+/// los guarda en la copia privada del paquete: Frame los ve en su sitio de siempre, y los demás programas no.
+fn for_others(file: std::path::PathBuf) -> std::path::PathBuf {
+    let private = || {
+        let local = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+        let exe = std::env::current_exe().ok()?;
+        let package = exe.components().skip_while(|c| !c.as_os_str().eq_ignore_ascii_case("WindowsApps")).nth(1)?.as_os_str().to_string_lossy().into_owned();
+        let family = format!("{}_{}", package.split('_').next()?, package.rsplit('_').next()?);
+        Some(local.join("Packages").join(family).join("LocalCache").join("Local").join(file.strip_prefix(&local).ok()?)).filter(|p| p.is_file())
+    };
+    private().unwrap_or(file)
 }
 
 /// Hasta la 2.0.3 un recurso se abría como una copia en la carpeta temporal, y lo que la persona corregía ahí se perdía al
@@ -1996,6 +2044,7 @@ pub fn run() {
             playlist_page,
             google_embed_update,
             google_embed_close_all,
+            google_embed_forget,
             clear_shared_google_session,
             youtube_embed_current_url,
             open_local_file,
@@ -2053,6 +2102,7 @@ pub fn run() {
             // La identidad va antes que cualquier ventana. La principal se crea
             // aquí, y no desde tauri.conf.json, por los ajustes de su motor web.
             media_controls::declare_identity(&app.config().identifier);
+            finish_forgetting_embeds(app.handle());
             comun::almacen::app::abrir(app.path().app_local_data_dir()?.join("datos"));
             let window = main_window::create(app)?;
 
