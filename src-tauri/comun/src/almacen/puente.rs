@@ -4,12 +4,17 @@
 //! marco, y lo que está en otra dirección lo puede pedir cualquiera que esté en la página. Escribir pide una llave al azar,
 //! nueva en cada arranque, que solo se puede leer desde la propia página.
 
-use super::{Almacen, Falla};
+use super::archivos::{self, Sitio, Vista};
+use super::{es_persona, Almacen, Falla};
+use base64::Engine;
 use std::sync::Arc;
 
 /// Donde la página de Windows manda lo que guarda. (La de Android usa un objeto de Kotlin: su motor no enseña el cuerpo de
 /// las peticiones.)
 pub const RUTA: &str = "/__almacen/";
+
+/// Donde la página ve los archivos: `ver/<llave>/<persona>/<clase>/<nombre>`.
+pub const VER: &str = "ver/";
 
 const PUENTE_JS: &str = include_str!("puente.js");
 
@@ -64,11 +69,12 @@ impl Puente {
         let avisos: Vec<_> = todo.avisos.iter().map(|a| serde_json::json!({ "caja": a.caja, "de": a.de })).collect();
         let datos = serde_json::json!({
             "llave": self.llave, "mudar": mudar, "viejo": self.almacen.queda_lo_viejo(), "n": todo.n, "mapa": todo.mapa, "avisos": avisos,
+            "archivos": self.almacen.archivos(), "raiz": if cfg!(target_os = "android") { self.almacen.raiz().to_string_lossy() } else { "".into() },
         });
         inyectar(html, &datos.to_string())
     }
 
-    /// Una orden de la página. Contesta un número (el del lote, o 0 si no lo tiene) o por qué no se pudo.
+    /// Una orden de la página. Contesta un número (el del lote; de un archivo, 1 si ya está entero) o por qué no se pudo.
     pub fn pedir(&self, llave: &str, orden: &str, cuerpo: &str) -> String {
         if !iguales(llave, &self.llave) {
             return "llave".into();
@@ -78,6 +84,10 @@ impl Puente {
             "mudar" if !self.almacen.estrenado() => self.almacen.mudar(cuerpo).map(|()| 0),
             "olvidar" => self.almacen.olvidar(cuerpo).map(|()| 0),
             "vaciar" => self.almacen.vaciar().map(|()| 0),
+            "archivo" => self.archivo(cuerpo),
+            "quitar-archivo" => self.sitio(cuerpo.trim_end()).and_then(|s| s.quitar()).map(|()| 1),
+            "adoptar-cancion" => self.adoptar(cuerpo),
+            "pasar-archivos" => self.pasar(cuerpo).map(|()| 1),
             _ => Err(Falla::Lote),
         };
         match hecho {
@@ -87,6 +97,68 @@ impl Puente {
             Err(Falla::Lote) => "lote".into(),
             Err(Falla::Viejo) => "viejo".into(),
         }
+    }
+}
+
+// ------------------------------------------------------------
+// Los archivos
+// ------------------------------------------------------------
+
+impl Puente {
+    /// Dónde está algo de una persona, si el camino es de los que se admiten.
+    pub fn sitio(&self, camino: &str) -> Result<Sitio, Falla> {
+        Sitio::de(self.almacen.raiz(), camino).ok_or(Falla::Lote)
+    }
+
+    /// `camino\ndesde total cuando\nbase64`. Con `-` de total, aún no se sabe cuánto medirá: sigue llegando.
+    fn archivo(&self, cuerpo: &str) -> Result<u64, Falla> {
+        let mut lineas = cuerpo.splitn(3, '\n');
+        let (camino, medidas, base64) = (lineas.next().ok_or(Falla::Lote)?, lineas.next().ok_or(Falla::Lote)?, lineas.next().unwrap_or_default());
+        let mut n = medidas.split(' ');
+        let (desde, total, cuando) = (n.next().and_then(|t| t.parse::<u64>().ok()).ok_or(Falla::Lote)?, n.next().ok_or(Falla::Lote)?, n.next().and_then(|t| t.parse().ok()).unwrap_or(0));
+        let bytes = base64::engine::general_purpose::STANDARD.decode(base64).map_err(|_| Falla::Lote)?;
+        let hasta = desde + bytes.len() as u64;
+        let entero = match total.parse::<u64>() {
+            Ok(total) if hasta > total => return Err(Falla::Lote),
+            Ok(total) => hasta == total,
+            Err(_) => false,
+        };
+        self.sitio(camino)?.escribir(desde, &bytes, entero.then_some(cuando))?;
+        Ok(entero.into())
+    }
+
+    /// Una canción de la carpeta de música que Android tenía junto a esta (`musica/<id>.<tipo>`): cambia de sitio.
+    fn adoptar(&self, cuerpo: &str) -> Result<u64, Falla> {
+        let camino = cuerpo.lines().next().unwrap_or_default();
+        let sitio = self.sitio(camino)?;
+        let nombre = camino.rsplit('/').next().unwrap_or_default();
+        let origen = self.almacen.raiz().parent().ok_or(Falla::Disco)?.join("musica").join(nombre);
+        sitio.traer(&origen, true).map(|_| 1)
+    }
+
+    fn pasar(&self, cuerpo: &str) -> Result<(), Falla> {
+        let mut lineas = cuerpo.lines();
+        let (de, a) = (lineas.next().unwrap_or_default(), lineas.next().unwrap_or_default());
+        if !es_persona(de) || !es_persona(a) || de == a {
+            return Err(Falla::Lote);
+        }
+        archivos::pasar(&self.almacen.carpeta(de), &self.almacen.carpeta(a))
+    }
+
+    /// Un archivo para la página. `camino`: lo que sigue a [`VER`], con la llave delante. `trozo`: de qué byte a cuál.
+    pub fn ver(&self, camino: &str, trozo: Option<&str>) -> Vista {
+        let nada = Vista { estado: 404, tipo: "text/plain", ..Vista::default() };
+        let Some((llave, camino)) = camino.split_once('/') else { return nada };
+        if !iguales(llave, &self.llave) {
+            return nada;
+        }
+        self.sitio(camino).map_or(nada, |sitio| sitio.ver(trozo))
+    }
+
+    /// `v=…&de=0&hasta=99` → `bytes=0-99`.
+    pub fn trozo_de(pregunta: Option<&str>) -> Option<String> {
+        let uno = |nombre: &str| pregunta?.split('&').find_map(|p| p.strip_prefix(nombre)?.strip_prefix('=')).map(str::to_string);
+        Some(format!("bytes={}-{}", uno("de")?, uno("hasta").unwrap_or_default()))
     }
 }
 

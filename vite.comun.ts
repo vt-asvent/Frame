@@ -2,6 +2,7 @@ import react from '@vitejs/plugin-react';
 import path from 'node:path';
 import type { UserConfig } from 'vite';
 import { capas } from './scripts/capa';
+import { mapasAparte } from './scripts/mapas';
 import { pdfjsAssets } from './scripts/pdfjs-assets';
 
 /** Lo que cambia de una app a otra. El código, las librerías, las imágenes y las fuentes son los mismos. */
@@ -18,7 +19,7 @@ export interface App {
 const BASE = path.resolve(__dirname, 'src');
 
 export const configuracion = ({ version, android, capa, motor }: App): UserConfig => ({
-  plugins: [capas(capa ? [capa, BASE] : [BASE]), react(), pdfjsAssets()],
+  plugins: [capas(capa ? [capa, BASE] : [BASE]), react(), pdfjsAssets(), mapasAparte(version)],
   publicDir: path.resolve(__dirname, 'public'),
   define: {
     __APP_VERSION__: JSON.stringify(version),
@@ -35,9 +36,7 @@ export const configuracion = ({ version, android, capa, motor }: App): UserConfi
   build: {
     target: motor,
     minify: 'esbuild',
-    // Mapas ocultos: se generan pero el código no los cita. scripts/guardar-mapas.mjs los saca de dist/ antes de empaquetar
-    // y los guarda para leer la pila de los errores reportados.
-    sourcemap: 'hidden',
+    sourcemap: 'hidden', // scripts/mapas.ts los aparta
     chunkSizeWarningLimit: 1500,
   },
 });

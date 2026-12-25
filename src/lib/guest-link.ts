@@ -1,10 +1,10 @@
 import { useSyncExternalStore } from 'react';
 import { buildTransferFile, importTransferFile, type ImportResult } from '@/lib/data-transfer';
-import { getImage, saveImage } from '@/lib/music-db';
-import { reassignSongs } from '@/lib/profile-scope';
-import { reassignDrafts } from '@/lib/recording-draft';
+import { passFiles } from '@/data/files';
+import { adoptGooglePicture } from '@/lib/google/picture';
 import { moveListening } from '@/lib/listening';
 import { SCOPED_KEYS } from '@/lib/storage-snapshot';
+import { edit } from '@/data/stored';
 import type { UserProfile } from '@/types';
 
 // ============================================================
@@ -188,25 +188,6 @@ function mergeRemainingKeys(guestId: string, accountUid: string): number {
   return merged;
 }
 
-async function applyGooglePicture(uid: string, pictureUrl?: string): Promise<void> {
-  if (!pictureUrl) return;
-  try {
-    if (await getImage(`profileAvatar_${uid}`).catch(() => null)) return;
-    const response = await fetch(pictureUrl.replace(/=s\d+(-c)?/, '=s256$1'));
-    if (!response.ok) return;
-    const blob = await response.blob();
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    });
-    await saveImage(`profileAvatar_${uid}`, dataUrl);
-  } catch {
-    /* la foto es un extra */
-  }
-}
-
 /**
  * Suma los datos del invitado a la cuenta. Idempotente: si ya se hizo, o si se
  * repite tras un corte, no duplica nada. Lanza si no se pudo (sin espacio):
@@ -225,14 +206,13 @@ export async function mergeGuestIntoAccount(
     createdAt: guest.createdAt ?? '',
   };
   const file = await buildTransferFile(profile);
+  // Lo que escuchó (1.8.0) se suma; sus archivos —música, grabaciones, imágenes, documentos— cambian de carpeta.
+  await moveListening(guest.id, accountUid);
+  passFiles(guest.id, accountUid);
   const result = await importTransferFile(file, accountUid, 'merge');
   mergeRemainingKeys(guest.id, accountUid);
-  // La música no va en el archivo: es del perfil (1.6.7) y pasa a la cuenta.
-  await reassignSongs(guest.id, accountUid);
-  await reassignDrafts(guest.id, accountUid).catch(() => undefined);
-  // Y lo que escuchó (1.8.0).
-  await moveListening(guest.id, accountUid).catch(() => undefined);
-  await applyGooglePicture(accountUid, picture);
+  edit(accountUid, 'songs', (list) => list.map((song) => (song.owner === guest.id ? { ...song, owner: accountUid } : song)));
+  await adoptGooglePicture(accountUid, picture);
 
   try {
     localStorage.setItem(linkedKey(guest.id), accountUid);

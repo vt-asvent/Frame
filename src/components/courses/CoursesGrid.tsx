@@ -9,7 +9,7 @@ import ImagePickerDialog from '@/components/shared/ImagePickerDialog';
 import { aspectOf } from '@/components/shared/ImageCropper';
 import WaveBackdrop from '@/components/courses/WaveBackdrop';
 import { setEntityImage, type ImageSource } from '@/lib/image-refs';
-import { useStoredImage } from '@/hooks/use-stored-image';
+import { useStoredImage } from '@/data/images';
 import type { Course, Task, TaskPriority } from '@/types';
 import {
   GraduationCap,
@@ -51,7 +51,7 @@ function CourseCard({
   onOpen: () => void;
 }) {
   // Se relee sola: también cuando la imagen llega de otro dispositivo.
-  const [image, setImage] = useStoredImage(`courseImage_${course.id}`);
+  const [image] = useStoredImage(`courseImage_${course.id}`);
   const { userProfile } = useCourse();
   const [isPickerOpen, setPickerOpen] = useState(false);
   // El encuadre usa la proporción real del hueco de la imagen en esta tarjeta.
@@ -66,8 +66,6 @@ function CourseCard({
   // código a los demás dispositivos; la propia se queda aquí (image-refs.ts).
   const handleSelectImage = async (dataUrl: string, source?: ImageSource) => {
     await setEntityImage(userProfile?.id, `courseImage_${course.id}`, dataUrl, source);
-    setImage(dataUrl);
-    window.dispatchEvent(new StorageEvent('storage', { key: `courseImage_${course.id}` }));
   };
 
   const nextTask = useMemo(() => {
@@ -184,7 +182,7 @@ function SpaceCard({
   pendingCount: number;
   onOpen: () => void;
 }) {
-  const [image, setImage] = useStoredImage(`spaceImage_${space.id}`);
+  const [image] = useStoredImage(`spaceImage_${space.id}`);
   const { userProfile } = useCourse();
   const [isPickerOpen, setPickerOpen] = useState(false);
   // El encuadre usa la proporción real del hueco de la imagen en esta tarjeta.
@@ -196,7 +194,6 @@ function SpaceCard({
 
   const handleSelectImage = async (dataUrl: string, source?: ImageSource) => {
     await setEntityImage(userProfile?.id, `spaceImage_${space.id}`, dataUrl, source);
-    setImage(dataUrl);
   };
 
   return (

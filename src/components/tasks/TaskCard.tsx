@@ -26,7 +26,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import TaskAttachments, { AttachmentChips } from '@/components/tasks/TaskAttachments';
-import { deleteAttachment } from '@/lib/file-handles';
+import { dropFile } from '@/data/files';
 import ReminderEditor, {
   describeReminder,
   reminderFromTask,
@@ -683,7 +683,7 @@ export const TaskCard = ({
             onRemove={
               isEditing
                 ? (attachment) => {
-                    if (attachment.kind === 'file') void deleteAttachment(attachment.id);
+                    if (attachment.kind === 'file') void dropFile('adjunto', attachment.id).catch(() => undefined);
                     updateTask(task.id, { attachments: (task.attachments ?? []).filter((a) => a.id !== attachment.id) });
                   }
                 : undefined

@@ -1,8 +1,5 @@
-import { forgetLyrics } from '@/lib/lyrics';
-import { deleteImage, getAllSongMetadata, getImage, getImageRecord, saveImage } from '@/lib/music-db';
-import { persistSong, removeSongEverywhere } from '@/lib/music-store';
-import { deleteAttachment } from '@/lib/file-handles';
-import { deleteRecordingAudio } from '@/lib/music-db';
+import { oldDrop, oldRead, oldStoresExist, oldWrite } from '@/data/old-files';
+import { blobToDataUrl } from '@/lib/data-url';
 import { SCOPED_KEYS } from '@/lib/storage-snapshot';
 import type { Song } from '@/types';
 
@@ -85,15 +82,7 @@ export const weatherPlaceKey = (uid: string) => `weatherPlace_${uid}`;
 export const weatherCacheKey = (uid: string) => `weatherCache_${uid}`;
 export const weatherImagesKey = (uid: string) => `weatherPlaceImages_${uid}`;
 
-/** Id del perfil activo (lo comparten todas las ventanas de Frame). */
-export function activeProfileId(): string | null {
-  try {
-    const id = (JSON.parse(read('userProfile') ?? 'null') as { id?: unknown } | null)?.id;
-    return typeof id === 'string' && id ? id : null;
-  } catch {
-    return null;
-  }
-}
+export { activeProfileId } from '@/lib/active-profile';
 
 /** Ids de una colección del perfil (`courses`, `playlists`, `spaces`…). */
 function idsOf(collection: string, uid: string): Set<string> {
@@ -111,7 +100,7 @@ let profileKeys: RegExp | null = null;
 /** El perfil de una clave que solo escribe un perfil que existe: todo lo que viaja, y el índice de su
  *  música. */
 const profileOf = (key: string): string | undefined =>
-  (profileKeys ??= new RegExp(`^(?:${[...SCOPED_KEYS, 'songKeys'].join('|')})_(${PROFILE_ID})$`, 'i')).exec(key)?.[1];
+  (profileKeys ??= new RegExp(`^(?:${[...SCOPED_KEYS, 'songKeys', 'songs'].join('|')})_(${PROFILE_ID})$`, 'i')).exec(key)?.[1];
 
 /** Perfiles que existen en este equipo, aunque solo usen música o calendario. Sin contar invitados ya
  *  vinculados: lo suyo es de su cuenta (`guestsOf`). */
@@ -142,7 +131,7 @@ export function guestsOf(uid: string): string[] {
 }
 
 /** Los archivos adjuntos (tareas y eventos) de un perfil. */
-function attachmentsOf(uid: string): Set<string> {
+export function attachmentsOf(uid: string): Set<string> {
   const ids = new Set<string>();
   for (const collection of ['tasks', 'archivedTasks', 'incompleteTasks', 'localEvents']) {
     try {
@@ -208,7 +197,7 @@ export function isLeakedScheduleImage(uid: string, cloudHash: string | null | un
 // ------------------------------------------------------------
 
 /** Canciones sin dueño (hasta la 1.6.6): el perfil que las tiene en sus playlists o el dueño del equipo. */
-export function ownerForUnownedSongs(fallback: string): (song: Song) => string {
+export function ownerForUnownedSongs(fallback: string): (song: Pick<Song, 'id'>) => string {
   const byPlaylist = new Map<string, string>();
   try {
     for (let i = 0; i < localStorage.length; i++) {
@@ -228,48 +217,6 @@ export function ownerForUnownedSongs(fallback: string): (song: Song) => string {
   }
   const owner = legacyOwner(fallback);
   return (song) => byPlaylist.get(song.id) ?? owner;
-}
-
-/** Al vincular un invitado, su música pasa a la cuenta (que hereda todo lo suyo). */
-export async function reassignSongs(fromUid: string, toUid: string): Promise<number> {
-  let moved = 0;
-  for (const song of await getAllSongMetadata().catch(() => [] as Song[])) {
-    if (song.owner !== fromUid) continue;
-    await persistSong({ ...song, owner: toUid });
-    moved++;
-  }
-  return moved;
-}
-
-/**
- * Al eliminar una cuenta en un equipo con más perfiles: fuera su música (con
- * sus letras), sus imágenes, sus grabaciones y sus adjuntos. `uids`: la cuenta
- * y los invitados que absorbió. Lo que otra persona también usa se queda.
- * Llamar ANTES de borrar sus claves: de ellas salen los ids.
- */
-export async function wipeProfileMedia(uids: Set<string>): Promise<void> {
-  const others = [...profilesOnDevice()].filter((other) => !uids.has(other));
-  const usedElsewhere = (collection: string, id: string) => others.some((other) => idsOf(collection, other).has(id));
-  const othersFiles = new Set(others.flatMap((other) => [...attachmentsOf(other)]));
-  const keys: string[] = [];
-  for (const uid of uids) {
-    keys.push(scheduleImageKey(uid), `profileAvatar_${uid}`);
-    for (const [prefix, collection] of ENTITY_IMAGES) {
-      for (const id of idsOf(collection, uid)) if (!usedElsewhere(collection, id)) keys.push(prefix + id);
-    }
-    for (const collection of ['notes', 'archivedNotes']) {
-      for (const id of idsOf(collection, uid)) if (!usedElsewhere(collection, id)) keys.push(`noteFile_${id}`);
-    }
-    for (const id of idsOf('recordings', uid)) if (!usedElsewhere('recordings', id)) await deleteRecordingAudio(id).catch(() => undefined);
-    for (const id of attachmentsOf(uid)) if (!othersFiles.has(id)) await deleteAttachment(id);
-  }
-  for (const key of keys) await deleteImage(key, { fromSync: true }).catch(() => undefined);
-  for (const song of await getAllSongMetadata().catch(() => [] as Song[])) {
-    if (!song.owner || !uids.has(song.owner)) continue;
-    // De los dos almacenes: el del motor web y la carpeta propia de Android.
-    await removeSongEverywhere(song.id).catch(() => undefined);
-    await forgetLyrics(song.id);
-  }
 }
 
 /**
@@ -309,17 +256,16 @@ function migrateDeviceImages(currentUid: string): Promise<void> {
   if (read(IMAGES_MIGRATED_KEY) === '1') return Promise.resolve();
   imagesMigration ??= (async () => {
     const owner = legacyOwner(currentUid);
-    const legacy = await getImageRecord('scheduleImage').catch(() => null);
-    if (legacy?.dataUrl) {
+    // Sigue en la base de antes: aquí solo se le pone el nombre de su dueño, y se muda con lo demás suyo (data/move-files.ts).
+    const legacy = (await oldStoresExist()) ? await oldRead('imagen', 'scheduleImage') : null;
+    if (legacy && 'blob' in legacy) {
       try {
-        localStorage.setItem(LEGACY_SCHEDULE_HASH_KEY, await fingerprint(legacy.dataUrl));
+        localStorage.setItem(LEGACY_SCHEDULE_HASH_KEY, await fingerprint(await blobToDataUrl(legacy.blob)));
       } catch {
         /* sin la huella solo no se reconocería una copia filtrada */
       }
-      if (!(await getImage(scheduleImageKey(owner)).catch(() => null))) {
-        await saveImage(scheduleImageKey(owner), legacy.dataUrl, { fromSync: true, at: legacy.at });
-      }
-      await deleteImage('scheduleImage', { fromSync: true });
+      if (!(await oldRead('imagen', scheduleImageKey(owner)))) await oldWrite('imagen', scheduleImageKey(owner), legacy);
+      await oldDrop('imagen', 'scheduleImage');
     }
     try {
       localStorage.setItem(IMAGES_MIGRATED_KEY, '1');

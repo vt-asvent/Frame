@@ -70,8 +70,8 @@ import { TaskCard } from '@/components/tasks/TaskCard';
 import { CompletedTaskCard, minutesByTask } from '@/components/tasks/CompletedTasksView';
 import TaskComposer, { type TaskDraft } from '@/components/tasks/TaskComposer';
 import { useCourse } from '@/context/CourseContext';
-import { getImage } from '@/lib/music-db';
-import { useStoredImage } from '@/hooks/use-stored-image';
+import { readFile, storedPath, useFileUrl } from '@/data/files';
+import { useStoredImage } from '@/data/images';
 import WaveBackdrop from '@/components/courses/WaveBackdrop';
 import NameDriftBackdrop from '@/components/courses/NameDriftBackdrop';
 import RecordingsSection from '@/components/recordings/RecordingsSection';
@@ -107,19 +107,10 @@ function fileIconFor(mime?: string, fileName?: string) {
 function NoteFileAttachment({ note }: { note: Note }) {
   const { toast } = useToast();
   const saveCopy = useSaveCopy();
-  const [dataUrl, setDataUrl] = useState<string | null>(null);
+  const url = useFileUrl('documento', note.id, null, note.fileName);
+  const read = () => readFile('documento', note.id, null, note.fileName);
   const [isViewerOpen, setViewerOpen] = useState(false);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    getImage(`noteFile_${note.id}`).then((url) => {
-      if (!cancelled) setDataUrl(url);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [note.id]);
 
   const isImage = note.fileMime?.startsWith('image/');
   const isPdf =
@@ -127,21 +118,16 @@ function NoteFileAttachment({ note }: { note: Note }) {
   const canPreviewInApp = isImage || isPdf;
   const Icon = fileIconFor(note.fileMime, note.fileName);
 
-  // Los data: URL no siempre se pueden navegar en el webview; un blob: URL sí.
-  const openViewer = () => {
-    if (!dataUrl) return;
+  // El visor de PDF del motor web solo se fía de una dirección en memoria.
+  const openViewer = async () => {
     if (isPdf) {
-      try {
-        const base64 = dataUrl.split(',')[1] ?? '';
-        const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-        const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-        setBlobUrl((prev) => {
-          if (prev) URL.revokeObjectURL(prev);
-          return url;
-        });
-      } catch {
-        /* si falla, el iframe intentará con el dataUrl directo */
-      }
+      const file = await read();
+      if (!file) return;
+      const next = URL.createObjectURL(new Blob([file], { type: 'application/pdf' }));
+      setBlobUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return next;
+      });
     }
     setViewerOpen(true);
   };
@@ -152,31 +138,19 @@ function NoteFileAttachment({ note }: { note: Note }) {
     };
   }, [blobUrl]);
 
-  // Word/Excel (y cualquier tipo) abren con la app del sistema desde Frame,
-  // sin volver a descargar: el backend guarda una copia temporal y la abre.
+  // Word o Excel abren el archivo que guarda Frame, no una copia: lo que la persona corrija y guarde ahí, se queda.
   const handleOpenWithSystem = async () => {
-    if (!dataUrl) return;
-    if (isTauri()) {
-      try {
-        await invoke('open_note_file', {
-          fileName: note.fileName || tr('archivo'),
-          dataBase64: dataUrl.split(',')[1] ?? '',
-        });
-      } catch (e: any) {
-        toast({ variant: 'destructive', title: tr('Abrir archivo'), description: errorText(e) });
-      }
-    } else {
-      window.open(dataUrl, '_blank');
-    }
+    const path = storedPath('documento', note.id, null, note.fileName);
+    if (path && isTauri()) {
+      await invoke('open_stored_file', { path }).catch((e) => toast({ variant: 'destructive', title: tr('Abrir archivo'), description: errorText(e) }));
+    } else if (url) window.open(url, '_blank');
   };
 
-  const handleOpen = () => {
-    if (canPreviewInApp) openViewer();
-    else void handleOpenWithSystem();
-  };
+  const handleOpen = () => void (canPreviewInApp ? openViewer() : handleOpenWithSystem());
 
-  const handleDownload = () => {
-    if (dataUrl) void saveCopy(dataUrl, note.fileName || tr('archivo'));
+  const handleDownload = async () => {
+    const file = storedPath('documento', note.id, null, note.fileName) ?? (await read());
+    if (file) void saveCopy(typeof file === 'string' ? { stored: file } : file, note.fileName || tr('archivo'));
   };
 
   return (
@@ -185,12 +159,12 @@ function NoteFileAttachment({ note }: { note: Note }) {
         <button
           type="button"
           onClick={handleOpen}
-          disabled={!dataUrl}
+          disabled={!url}
           className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:cursor-default"
           title={canPreviewInApp ? tr('Ver dentro de la app') : tr('Abrir con la aplicación del sistema')}
         >
-          {isImage && dataUrl ? (
-            <img src={dataUrl} alt={note.fileName} className="h-10 w-10 shrink-0 rounded object-cover" />
+          {isImage && url ? (
+            <img src={url} alt={note.fileName} className="h-10 w-10 shrink-0 rounded object-cover" />
           ) : (
             <Icon className="h-6 w-6 shrink-0 text-primary" />
           )}
@@ -207,7 +181,7 @@ function NoteFileAttachment({ note }: { note: Note }) {
             variant="ghost"
             className="h-7 w-7 shrink-0"
             onClick={() => void handleOpenWithSystem()}
-            disabled={!dataUrl}
+            disabled={!url}
             title={tr('Abrir con la aplicación del sistema')}
           >
             <ExternalLink className="h-3.5 w-3.5" />
@@ -218,7 +192,7 @@ function NoteFileAttachment({ note }: { note: Note }) {
           variant="ghost"
           className="h-7 w-7 shrink-0"
           onClick={handleDownload}
-          disabled={!dataUrl}
+          disabled={!url}
           title={tr('Guardar una copia')}
         >
           <Download className="h-3.5 w-3.5" />
@@ -235,16 +209,16 @@ function NoteFileAttachment({ note }: { note: Note }) {
               </DialogTitle>
             </DialogHeader>
           </EchoHeader>
-          {isImage && dataUrl && (
+          {isImage && url && (
             <img
-              src={dataUrl}
+              src={url}
               alt={note.fileName}
               className="max-h-[75vh] w-full rounded-md object-contain"
             />
           )}
           {isPdf && (
             <iframe
-              src={blobUrl ?? dataUrl ?? undefined}
+              src={blobUrl ?? undefined}
               title={note.fileName || 'PDF'}
               className="h-[75vh] w-full rounded-md border border-border bg-white"
             />

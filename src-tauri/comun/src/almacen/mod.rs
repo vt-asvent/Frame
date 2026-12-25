@@ -17,15 +17,18 @@
 //! Dos cajas no son de nadie: `equipo` (el tema, quién entró por última vez) y `llaves` (la sesión), que no guarda ni
 //! historia ni copias: una sesión cerrada no puede seguir en un archivo de hace tres días.
 //!
+//! Lo que pesa (canciones, grabaciones, fotos) va aparte, cada cosa en su archivo: archivos.rs.
+//!
 //! El almacén no sabe qué guarda: son nombres y textos. De quién es cada uno lo dice su nombre (`tareas_<id>`), y lo
 //! reparte el puente de la página (puente.js).
 
 #[cfg(feature = "app")]
 pub mod app;
+pub mod archivos;
 mod diario;
 mod puente;
 
-pub use puente::{inyectar, Puente, RUTA};
+pub use puente::{inyectar, Puente, RUTA, VER};
 
 use diario::{Abierto, Cambio, Foto};
 use std::collections::{BTreeMap, HashMap};
@@ -115,7 +118,7 @@ fn nombre_valido(caja: &str) -> bool {
 }
 
 /// El id de una cuenta (un UUID) o el de un invitado (doce cifras).
-fn es_persona(caja: &str) -> bool {
+pub(crate) fn es_persona(caja: &str) -> bool {
     match caja.len() {
         12 => caja.bytes().all(|b| b.is_ascii_digit()),
         36 => caja.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'),
@@ -123,7 +126,7 @@ fn es_persona(caja: &str) -> bool {
     }
 }
 
-fn ahora_ms() -> u64 {
+pub(crate) fn ahora_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
@@ -310,6 +313,20 @@ impl Almacen {
         Ok(())
     }
 
+    /// La carpeta de una caja. (En la de cada persona están también sus archivos.)
+    pub fn carpeta(&self, caja: &str) -> PathBuf {
+        self.raiz.join(caja)
+    }
+
+    pub fn raiz(&self) -> &Path {
+        &self.raiz
+    }
+
+    /// Los archivos de cada persona que tiene algo aquí.
+    pub fn archivos(&self) -> BTreeMap<String, archivos::Lista> {
+        self.cajas().into_iter().filter(|c| es_persona(c)).map(|c| (archivos::lista(&self.raiz.join(&c)), c)).filter(|(l, _)| !l.is_empty()).map(|(l, c)| (c, l)).collect()
+    }
+
     /// Lo escrito, al plato del disco. También al salir de Frame.
     pub fn al_plato(&self) {
         let archivos: Vec<File> = {
@@ -325,6 +342,9 @@ impl Almacen {
 
     /// Una copia al día aunque el diario sea pequeño: así la hay de cada día en que se usó Frame.
     pub fn copia_del_dia(&self) {
+        for caja in self.cajas().iter().filter(|c| es_persona(c)) {
+            archivos::barrer(&self.raiz.join(caja));
+        }
         let mut turno = self.turno.lock().unwrap();
         for caja in self.cajas().iter().filter(|c| *c != LLAVES) {
             let dir = self.raiz.join(caja);

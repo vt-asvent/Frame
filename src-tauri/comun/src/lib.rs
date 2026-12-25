@@ -5,3 +5,4 @@
 
 pub mod almacen;
 pub mod reloj;
+pub mod visible;

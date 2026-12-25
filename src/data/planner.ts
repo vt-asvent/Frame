@@ -5,9 +5,9 @@ import { nextOrder, restoreIds, restoreRecords, withOrder } from '@/data/order';
 import { edit, stored, type StoredName } from '@/data/stored';
 import { offerUndo, settleUndo } from '@/data/undo';
 import { toast } from '@/hooks/use-toast';
-import { deleteAttachment } from '@/lib/file-handles';
 import { tr } from '@/lib/i18n';
-import { deleteRecordingAudio, saveImage } from '@/lib/music-db';
+import { dropFile, saveFile } from '@/data/files';
+import { dataUrlToBlob } from '@/lib/data-url';
 import { cancelPurge, notePurge, runPurge, type Leftovers } from '@/lib/pending-purge';
 import { IS_ANDROID } from '@/lib/platform';
 import { reorderPlaylists } from '@/lib/playlist-order';
@@ -268,7 +268,7 @@ export function plannerFor(uid: string) {
     deleteIncompleteTask(id: string): void {
       settleUndo(); // si no, deshacer la devolvería sin sus adjuntos
       const files = filesOf(all('incompleteTasks').filter((t) => t.id === id));
-      if (edit(uid, 'incompleteTasks', without<ArchivedTask>(id))) for (const file of files) void deleteAttachment(file).catch(() => undefined);
+      if (edit(uid, 'incompleteTasks', without<ArchivedTask>(id))) for (const file of files) void dropFile('adjunto', file, uid).catch(() => undefined);
     },
 
     updateIncompleteTask: (id: string, updates: Partial<Task>): void => void edit(uid, 'incompleteTasks', change<ArchivedTask>(id, updates)),
@@ -296,7 +296,7 @@ export function plannerFor(uid: string) {
       };
       if (!edit(uid, 'notes', (list) => [...list, note]) || !extra?.fileDataUrl) return;
       // Sin su archivo, la ficha promete algo que no está: se retira (el aviso ya salió).
-      void saveImage(`noteFile_${note.id}`, extra.fileDataUrl).catch(() => edit(uid, 'notes', without<Note>(note.id)));
+      void saveFile('documento', note.id, dataUrlToBlob(extra.fileDataUrl) ?? new Blob([]), { who: uid, name: note.fileName }).catch(() => edit(uid, 'notes', without<Note>(note.id)));
     },
 
     updateNote: (id: string, updates: string | Partial<Pick<Note, 'content' | 'url' | 'fileName' | 'fileMime'>>): void =>
@@ -333,7 +333,7 @@ export function plannerFor(uid: string) {
     updateLocalEvent: (id: string, updates: Partial<Omit<LocalCalendarEvent, 'id'>>): void => void edit(uid, 'localEvents', change<LocalCalendarEvent>(id, updates)),
     deleteLocalEvent(id: string): void {
       const files = filesOf(all('localEvents').filter((e) => e.id === id) as Filed[]);
-      if (edit(uid, 'localEvents', without<LocalCalendarEvent>(id))) for (const file of files) void deleteAttachment(file).catch(() => undefined);
+      if (edit(uid, 'localEvents', without<LocalCalendarEvent>(id))) for (const file of files) void dropFile('adjunto', file, uid).catch(() => undefined);
     },
     /** Un registro por día (su id ES el día): la sincronización los junta uno a uno y pintar en dos equipos no choca. */
     setDayColors(days: string[], color: string | null): void {
@@ -348,7 +348,7 @@ export function plannerFor(uid: string) {
     deleteRecording(id: string): void {
       const file = all('recordings').find((r) => r.id === id)?.filePath;
       if (!edit(uid, 'recordings', without<Recording>(id))) return;
-      void deleteRecordingAudio(id).catch((e) => console.error('deleteRecordingAudio failed', e));
+      void dropFile('grabacion', id, uid).catch((e) => console.error('No se pudo quitar el audio', id, e));
       if (file && isTauri()) void invoke('delete_recording_file', { path: file }).catch(() => undefined);
     },
 

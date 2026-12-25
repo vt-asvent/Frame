@@ -19,8 +19,8 @@ import ScheduleTimeline from '@/components/schedule/ScheduleTimeline';
 import ScheduleWeek from '@/components/schedule/ScheduleWeek';
 import { useCourse } from '@/context/CourseContext';
 import { useToast } from '@/hooks/use-toast';
-import { useStoredImage } from '@/hooks/use-stored-image';
-import { IMAGE_UPDATED_EVENT, getImageRecord, type ImageUpdatedDetail } from '@/lib/music-db';
+import { useStoredImage } from '@/data/images';
+import { useFileUrl, fileOf } from '@/data/files';
 import { scheduleImageKey } from '@/lib/profile-scope';
 import { readTimetable, useReading } from '@/lib/timetable-read';
 import { readSubjectLinks, subjectsOf, unlinkedSubjects } from '@/lib/timetable-links';
@@ -83,20 +83,10 @@ export default function ScheduleBoard({ uid }: { uid: string }) {
 
   // La foto única de antes (hasta la 1.8.x) pasa a ser el primer horario,
   // también si llega de otro dispositivo después de abrir Inicio.
+  const legacy = useFileUrl('imagen', scheduleImageKey(uid));
   useEffect(() => {
-    const legacyKey = scheduleImageKey(uid);
-    const check = () => {
-      void getImageRecord(legacyKey)
-        .then((record) => record && migrateLegacySchedule(uid, record.at || 0))
-        .catch(() => undefined);
-    };
-    check();
-    const onImage = (event: Event) => {
-      if ((event as CustomEvent<ImageUpdatedDetail>).detail?.key === legacyKey) check();
-    };
-    window.addEventListener(IMAGE_UPDATED_EVENT, onImage);
-    return () => window.removeEventListener(IMAGE_UPDATED_EVENT, onImage);
-  }, [uid]);
+    if (legacy) migrateLegacySchedule(uid, fileOf('imagen', scheduleImageKey(uid))?.at ?? 0);
+  }, [uid, legacy]);
 
   // Sin horario no hay semana ni foto que ver.
   useEffect(() => {
@@ -293,7 +283,7 @@ function Line({ uid, timetable, reading, onRead, onManual, onFix }: { uid: strin
 }
 
 function Original({ uid, timetable }: { uid: string; timetable: Timetable }) {
-  const [image, , loaded] = useStoredImage(localImageKey(uid, timetable));
+  const [image, loaded] = useStoredImage(localImageKey(uid, timetable));
   if (!loaded) return <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin text-muted-foreground" />;
   if (!image) {
     return <p className="py-10 text-center text-sm text-muted-foreground">{tr('La foto de este horario aún no llega a este dispositivo.')}</p>;

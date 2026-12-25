@@ -1,14 +1,9 @@
 import { getSupabase } from '@/lib/supabase/client';
 import { CLOUD_APPLIED_EVENT } from '@/lib/supabase/sync';
 import { SYNC_NOW_EVENT } from '@/lib/sync-status';
-import {
-  IMAGE_UPDATED_EVENT,
-  deleteImage,
-  getImageRecord,
-  listImageKeys,
-  saveImage,
-  type ImageUpdatedDetail,
-} from '@/lib/music-db';
+import { fileIds, hasFile } from '@/data/files';
+import { IMAGE_EDITED_EVENT, deleteImage, imageRecord, saveImage, type ImageEdited } from '@/data/images';
+import { blobToDataUrl, dataUrlToBlob } from '@/lib/data-url';
 import { fingerprint, imageOwnership, isLeakedScheduleImage, scheduleImageKey } from '@/lib/profile-scope';
 import { isEntityImageKey, readImageRefs } from '@/lib/image-refs';
 import { tr } from '@/lib/i18n';
@@ -157,27 +152,6 @@ function writeJson(key: string, value: unknown): void {
 // hasta la 1.5.7 / 1.0.10 ninguna imagen llegó a subirse.
 const objectPath = (uid: string, key: string, hash: string) => `${uid}/${encodeURIComponent(key)}.${hash}`;
 
-function dataUrlToBlob(dataUrl: string): Blob | null {
-  const match = /^data:([^;,]+)(;base64)?,(.*)$/s.exec(dataUrl);
-  if (!match) return null;
-  const [, mime, isBase64, payload] = match;
-  if (!mime.startsWith('image/')) return null;
-  if (!isBase64) return new Blob([decodeURIComponent(payload)], { type: mime });
-  const binary = atob(payload);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return new Blob([bytes], { type: mime });
-}
-
-function blobToDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
-}
-
 /** Una foto de móvil puede pesar 6 MB: se reduce a 2000 px en JPEG antes de subirla. */
 async function shrinkForUpload(blob: Blob): Promise<Blob> {
   if (blob.size <= MAX_UPLOAD_BYTES) return blob;
@@ -234,7 +208,7 @@ async function reconcile(uid: string, onlyKeys?: Set<string>): Promise<Reconcile
       .map((entry) => [entry.id, entry] as const)
   );
   const base = readJson<BaseState>(baseStorageKey(uid), {});
-  const localKeys = (await listImageKeys().catch(() => [] as string[]))
+  const localKeys = [...(await fileIds('imagen', uid).catch(() => [] as string[]))]
     .map((key) => logicalKeyOf(uid, key))
     .filter((key): key is string => key !== null);
 
@@ -274,7 +248,7 @@ async function reconcile(uid: string, onlyKeys?: Set<string>): Promise<Reconcile
     if (isEntityImageKey(key)) {
       if (refs.has(key) || !entry || entry.gone || !entry.h) continue;
       try {
-        if (await getImageRecord(localKey).catch(() => null)) continue;
+        if (await hasFile('imagen', localKey)) continue;
         const { data: blob, error } = await supabase.storage.from(BUCKET).download(objectPath(uid, key, entry.h));
         if (error || !blob) throw new Error(error?.message ?? tr('descarga vacía'));
         const dataUrl = await blobToDataUrl(blob);
@@ -287,7 +261,7 @@ async function reconcile(uid: string, onlyKeys?: Set<string>): Promise<Reconcile
     }
     try {
       const known = base[key];
-      const record = await getImageRecord(localKey).catch(() => null);
+      const record = await imageRecord(localKey).catch(() => null);
       const localData = record?.dataUrl ?? null;
       const localHash = localData ? await fingerprint(localData) : null;
       const deletedAt = deleted[key];
@@ -376,7 +350,7 @@ async function upload(uid: string, key: string, dataUrl: string): Promise<string
   const supabase = getSupabase();
   if (!supabase) throw new Error(tr('sin nube'));
   const original = dataUrlToBlob(dataUrl);
-  if (!original) throw new Error(tr('imagen ilegible'));
+  if (!original?.type.startsWith('image/')) throw new Error(tr('imagen ilegible'));
   const blob = await shrinkForUpload(original);
   // La huella de la nube es la de lo que se bajará de allí (reducida o no).
   const hash = blob === original ? await fingerprint(dataUrl) : await fingerprint(await blobToDataUrl(blob));
@@ -456,8 +430,7 @@ export function startImageSync(uid: string): () => void {
 
   // Una imagen cambió en este dispositivo (no la trajo la sincronización).
   const onImage = (event: Event) => {
-    const detail = (event as CustomEvent<ImageUpdatedDetail>).detail;
-    if (!detail || detail.fromSync) return;
+    const { detail } = event as CustomEvent<ImageEdited>;
     const key = logicalKeyOf(uid, detail.key);
     // Las de asignaturas, colecciones y playlists ya no se suben (1.6.8).
     if (!key || isEntityImageKey(key)) return;
@@ -479,7 +452,7 @@ export function startImageSync(uid: string): () => void {
     schedule(1000);
   };
 
-  window.addEventListener(IMAGE_UPDATED_EVENT, onImage);
+  window.addEventListener(IMAGE_EDITED_EVENT, onImage);
   window.addEventListener(CLOUD_APPLIED_EVENT, onCloud);
   window.addEventListener(SYNC_NOW_EVENT, onCloud);
   window.addEventListener('online', onOnline);
@@ -493,7 +466,7 @@ export function startImageSync(uid: string): () => void {
     stopped = true;
     if (timer !== null) window.clearTimeout(timer);
     if (retryTimer !== null) window.clearTimeout(retryTimer);
-    window.removeEventListener(IMAGE_UPDATED_EVENT, onImage);
+    window.removeEventListener(IMAGE_EDITED_EVENT, onImage);
     window.removeEventListener(CLOUD_APPLIED_EVENT, onCloud);
     window.removeEventListener(SYNC_NOW_EVENT, onCloud);
     window.removeEventListener('online', onOnline);

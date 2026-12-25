@@ -1,7 +1,10 @@
 import { IS_ANDROID } from '@/lib/platform';
-import { getAllImages, getImage, getRecordingAudio, saveImage } from '@/lib/music-db';
+import { hasFile, readFile, saveFile } from '@/data/files';
+import { imageData, saveImage } from '@/data/images';
+import { blobToDataUrl, dataUrlToBlob } from '@/lib/data-url';
 import { applyLocalData, collectLocalData, type LocalSnapshot } from '@/lib/storage-snapshot';
 import { scheduleImageKey } from '@/lib/profile-scope';
+import { nativeStore } from '@/lib/safe-storage';
 import { APP_VERSION } from '@/lib/version';
 import type { Recording, UserProfile } from '@/types';
 import { tr } from '@/lib/i18n';
@@ -74,11 +77,13 @@ export async function buildTransferFile(profile: UserProfile): Promise<TransferF
 
   const images: Record<string, string> = {};
   for (const key of imageKeysFor(data)) {
+    const note = /^noteFile_(.+)$/.exec(key)?.[1];
+    const file = note ? await readFile('documento', note, uid).catch(() => null) : null;
     // En el equipo, el horario lleva el id del perfil; en el archivo, su nombre lógico.
-    const value = await getImage(key === 'scheduleImage' ? scheduleImageKey(uid) : key).catch(() => null);
+    const value = note ? file && (await blobToDataUrl(file)) : await imageData(key === 'scheduleImage' ? scheduleImageKey(uid) : key).catch(() => null);
     if (value) images[key] = value;
   }
-  const avatar = await getImage(`profileAvatar_${uid}`).catch(() => null);
+  const avatar = await imageData(`profileAvatar_${uid}`).catch(() => null);
   if (avatar) images[AVATAR_SLOT] = avatar;
 
   return {
@@ -149,19 +154,23 @@ export async function importTransferFile(file: TransferFile, uid: string, mode: 
 
   // Imágenes y adjuntos: nunca se pisa una imagen que el destino ya tenga, salvo al reemplazar.
   let images = 0;
-  const present = mode === 'merge' ? new Set((await getAllImages().catch(() => [])).map((entry) => entry.key)) : new Set<string>();
+  const notes = [next.notes, next.archivedNotes].flatMap((list) => (Array.isArray(list) ? (list as { id: string; fileName?: string }[]) : []));
   for (const [key, dataUrl] of Object.entries(file.images)) {
+    const note = /^noteFile_(.+)$/.exec(key)?.[1];
     const target = key === AVATAR_SLOT ? `profileAvatar_${uid}` : key === 'scheduleImage' ? scheduleImageKey(uid) : key;
-    if (present.has(target)) continue;
+    if (mode === 'merge' && (await (note ? hasFile('documento', note, uid) : hasFile('imagen', target)).catch(() => false))) continue;
     try {
-      await saveImage(target, dataUrl);
+      const document = note ? dataUrlToBlob(dataUrl) : null;
+      if (note && document) await saveFile('documento', note, document, { who: uid, name: notes.find((n) => n.id === note)?.fileName });
+      else await saveImage(target, dataUrl);
       images += 1;
     } catch {
       /* una imagen que no entra no debe frenar el resto */
     }
   }
 
-  // Grabaciones: solo las fichas cuyo audio está en ESTE equipo (si no, serían tarjetas mudas).
+  // Grabaciones: solo las fichas cuyo audio está en ESTE equipo (si no, serían tarjetas mudas). Puede ser el del perfil del
+  // que salió el archivo.
   let recordings = 0;
   if (file.recordings.length > 0) {
     const key = `recordings_${uid}`;
@@ -170,8 +179,17 @@ export async function importTransferFile(file: TransferFile, uid: string, mode: 
     const audible: Recording[] = [];
     for (const recording of file.recordings) {
       if (known.has(recording.id)) continue;
-      const audio = await getRecordingAudio(recording.id).catch(() => undefined);
-      if (audio) audible.push(recording);
+      if (await hasFile('grabacion', recording.id, uid)) {
+        audible.push(recording);
+        continue;
+      }
+      for (const other of Object.keys(nativeStore()?.archivos ?? {})) {
+        const audio = other === uid ? null : await readFile('grabacion', recording.id, other).catch(() => null);
+        if (!audio) continue;
+        await saveFile('grabacion', recording.id, audio, { who: uid });
+        audible.push(recording);
+        break;
+      }
     }
     if (audible.length > 0) {
       localStorage.setItem(key, JSON.stringify([...mine, ...audible]));

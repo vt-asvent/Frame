@@ -73,7 +73,7 @@ try {
 
   // --- Dos ventanas ---
   const q = await nav.pagina(`http://127.0.0.1:${puerto}/?ventana=2`);
-  const oir = `(async () => { let n = +(await (await fetch('/__otras?999999', { signal: AbortSignal.timeout(300) }).catch(() => null))?.json().length) || 0; for (;;) { const l = await (await fetch('/__otras?' + n)).json(); n += l.length; l.forEach(([a, b]) => __almacen.llega(a, b)); } })()`;
+  const oir = `(async () => { let n = +(await (await fetch('/__otras?999999', { signal: AbortSignal.timeout(300) }).catch(() => null))?.json().length) || 0; for (;;) { const l = await (await fetch('/__otras?' + n)).json(); n += l.length; l.forEach(([a, b]) => (typeof a === 'string' ? __almacen.oye(a, b) : __almacen.llega(a, b))); } })()`;
   void q.ev(`void ${oir}`); void p.ev(`void ${oir}`); await espera(700);
   await p.ev(`localStorage.setItem('compartida_${ANA}', 'x'.repeat(5000) + 'MEDIO' + 'y'.repeat(5000))`); await espera(400);
   mirar('lo que guarda una ventana llega a la otra, y avisa', (await q.ev(`localStorage.getItem('compartida_${ANA}')?.length`)) === 10005 && (await q.ev(`avisos.some(([k]) => k === 'compartida_${ANA}')`)));

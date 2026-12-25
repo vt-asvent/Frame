@@ -415,3 +415,176 @@ fn la_mudanza_es_entera_y_una_sola_vez() {
     fs::write(c.0.join("mudado"), (ahora_ms() - VIEJO_MS - 1).to_string()).unwrap();
     assert!(p.pagina(html, false).contains("\"viejo\":false"));
 }
+
+// ------------------------------------------------------------
+// Los archivos
+// ------------------------------------------------------------
+
+use archivos::{barrer, lista, Sitio};
+
+fn sitio(c: &Carpeta, camino: &str) -> Sitio {
+    Sitio::de(&c.0, camino).unwrap_or_else(|| panic!("no vale: {camino}"))
+}
+fn dentro(c: &Carpeta, caja: &str, camino: &str) -> Vec<u8> {
+    fs::read(c.0.join(caja).join("archivos").join(camino)).unwrap()
+}
+
+#[test]
+fn un_archivo_llega_a_trozos_y_nunca_hay_medio() {
+    let c = Carpeta::nueva();
+    let cancion = sitio(&c, &format!("{ANA}/cancion/c1.mp3"));
+    cancion.escribir(0, b"uno", None).unwrap();
+    assert_eq!(lista(&c.caja(ANA))["cancion"].keys().collect::<Vec<_>>(), ["c1.mp3.parte"]);
+    // Un trozo que no sigue al anterior no entra, y el que falta sí.
+    assert_eq!(cancion.escribir(9, b"no", None), Err(Falla::Viejo));
+    cancion.escribir(3, b" y dos", Some(1_700_000_000_123)).unwrap();
+    assert_eq!(dentro(&c, ANA, "cancion/c1.mp3"), b"uno y dos");
+    assert_eq!(lista(&c.caja(ANA))["cancion"]["c1.mp3"], (9, 1_700_000_000_123));
+    // Otra versión, de otro tipo: queda solo la nueva. Y la receta de una imagen va en su nombre.
+    sitio(&c, &format!("{ANA}/cancion/c1.flac")).escribir(0, b"mejor", Some(5)).unwrap();
+    assert_eq!(lista(&c.caja(ANA))["cancion"].keys().collect::<Vec<_>>(), ["c1.flac"]);
+    let foto = |n: &str| sitio(&c, &format!("{ANA}/imagen/{n}"));
+    foto("courseImage_a@12ab34cd.jpg").escribir(0, b"galeria", Some(1)).unwrap();
+    foto("courseImage_ab.jpg").escribir(0, b"otra asignatura", Some(1)).unwrap();
+    foto("courseImage_a.png").escribir(0, b"propia", Some(2)).unwrap();
+    assert_eq!(lista(&c.caja(ANA))["imagen"].keys().collect::<Vec<_>>(), ["courseImage_a.png", "courseImage_ab.jpg"]);
+    foto("courseImage_a").quitar().unwrap();
+    assert_eq!(lista(&c.caja(ANA))["imagen"].keys().collect::<Vec<_>>(), ["courseImage_ab.jpg"]);
+    // Empezar otra vez un archivo a medias no arrastra lo de antes.
+    cancion.escribir(0, b"cortado a la mit", None).unwrap();
+    cancion.escribir(0, b"nuevo", Some(1)).unwrap();
+    assert_eq!(dentro(&c, ANA, "cancion/c1.mp3"), b"nuevo");
+}
+
+#[test]
+fn un_documento_conserva_su_nombre_y_lo_que_se_corrige_en_el() {
+    let c = Carpeta::nueva();
+    let nota = sitio(&c, &format!("{ANA}/documento/n1/Ensayo%20%C3%B1.docx"));
+    nota.escribir(0, b"borrador", Some(1)).unwrap();
+    let ruta = nota.ruta().unwrap();
+    assert!(ruta.ends_with("documento/n1/Ensayo ñ.docx"));
+    // Word lo guarda aquí mismo, y deja lo suyo al lado.
+    fs::write(&ruta, b"corregido en Word").unwrap();
+    fs::write(ruta.with_file_name("~$sayo.docx"), b"").unwrap();
+    fs::write(ruta.with_file_name("~WRL0001.tmp"), b"").unwrap();
+    let hay = &lista(&c.caja(ANA))["documento"];
+    assert_eq!(hay.keys().collect::<Vec<_>>(), ["n1/Ensayo%20%C3%B1.docx"]);
+    let vista = nota.ver(None);
+    assert_eq!((vista.estado, vista.cuerpo.as_slice(), vista.total), (200, &b"corregido en Word"[..], 17));
+    // Llega otro con el mismo id y otro nombre: manda el nuevo.
+    sitio(&c, &format!("{ANA}/documento/n1/Final.pdf")).escribir(0, b"pdf", Some(2)).unwrap();
+    sitio(&c, &format!("{ANA}/documento/n1/x")).quitar().unwrap();
+    assert!(lista(&c.caja(ANA)).is_empty());
+}
+
+#[test]
+fn un_adjunto_enlazado_se_lee_donde_la_persona_lo_tiene() {
+    let c = Carpeta::nueva();
+    let suyo = c.0.join("Tesis de Ana.txt");
+    fs::write(&suyo, b"versi\xc3\xb3n 1").unwrap();
+    let enlace = sitio(&c, &format!("{ANA}/adjunto/a1.enlace"));
+    enlace.enlazar(&suyo).unwrap();
+    assert_eq!(enlace.ver(None).cuerpo, "versión 1".as_bytes());
+    fs::write(&suyo, "la versión dos, más larga").unwrap();
+    let vista = enlace.ver(Some("bytes=3-9"));
+    assert_eq!((vista.estado, vista.nombre.as_str(), vista.total), (206, "Tesis%20de%20Ana.txt", fs::metadata(&suyo).unwrap().len()));
+    // Quitarlo de la tarea no toca el archivo de la persona.
+    enlace.quitar().unwrap();
+    assert!(suyo.exists() && enlace.ver(None).estado == 404);
+    // Solo se enlaza lo que existe.
+    assert!(enlace.enlazar(&c.0.join("no está.txt")).is_err());
+}
+
+#[test]
+fn nadie_se_sale_de_su_carpeta() {
+    let c = Carpeta::nueva();
+    for camino in [
+        format!("{ANA}/cancion/../../otro.mp3"), format!("{ANA}/cancion/..%2F..%2Fx.mp3"), format!("{ANA}/documento/n1/..%2F..%2Ffoto"), format!("{ANA}/documento/n1/%2e%2e"),
+        format!("{ANA}/documento/n1/C%3A%5Cx"), format!("{ANA}/cancion/con.mp3"), format!("{ANA}/cancion/com1.mp3"), format!("{ANA}/documento/n1/nul.txt"), format!("{ANA}/cancion/.oculto"),
+        format!("{ANA}/cancion/x.mp3.parte"), format!("{ANA}/cancion/"), format!("{ANA}/cancion"), format!("{ANA}/Cancion/x.mp3"), format!("{ANA}/cancion/x/y.mp3"), format!("{ANA}/documento/n1/a/b"),
+        "equipo/cancion/x.mp3".into(), "llaves/cancion/x.mp3".into(), "../cancion/x.mp3".into(), format!("{ANA}/documento/n1/x%00y"), format!("{ANA}/documento/n1/punto."), String::new(),
+    ] {
+        assert!(Sitio::de(&c.0, &camino).is_none(), "{camino}");
+    }
+}
+
+#[test]
+fn se_ve_entero_o_por_trozos() {
+    let c = Carpeta::nueva();
+    let a = sitio(&c, &format!("{ANA}/grabacion/g1.weba"));
+    a.escribir(0, b"0123456789", Some(1)).unwrap();
+    let trozo = |r: &str| {
+        let v = a.ver(Some(r));
+        (v.estado, String::from_utf8(v.cuerpo).unwrap(), v.rango.unwrap_or_default())
+    };
+    assert_eq!(trozo("bytes=0-3"), (206, "0123".into(), "bytes 0-3/10".into()));
+    assert_eq!(trozo("bytes=4-"), (206, "456789".into(), "bytes 4-9/10".into()));
+    assert_eq!(trozo("bytes=-2"), (206, "89".into(), "bytes 8-9/10".into()));
+    assert_eq!(trozo("bytes=8-99"), (206, "89".into(), "bytes 8-9/10".into()));
+    assert_eq!(trozo("bytes=10-").0, 416);
+    assert_eq!((a.ver(None).tipo, a.ver(None).estado), ("audio/webm", 200));
+    // Una página web guardada como documento no se enseña como página.
+    let web = sitio(&c, &format!("{ANA}/documento/n1/trampa.html"));
+    web.escribir(0, b"<script>1</script>", Some(1)).unwrap();
+    assert_eq!(web.ver(None).tipo, "application/octet-stream");
+    assert!(web.ver(None).cabeceras().iter().any(|(k, v)| *k == "content-security-policy" && v.starts_with("sandbox")));
+}
+
+#[test]
+fn una_grabacion_cortada_sigue_ahi_y_lo_demas_a_medias_se_barre() {
+    let c = Carpeta::nueva();
+    sitio(&c, &format!("{ANA}/grabacion/g1.weba")).escribir(0, b"media clase", None).unwrap();
+    sitio(&c, &format!("{ANA}/cancion/c1.mp3")).escribir(0, b"media", None).unwrap();
+    sitio(&c, &format!("{ANA}/documento/n1/x.pdf")).escribir(0, b"medio", None).unwrap();
+    let viejo = std::time::SystemTime::now() - Duration::from_secs(200_000);
+    let raiz = c.caja(ANA).join("archivos");
+    let envejecer = |r: &str| OpenOptions::new().write(true).open(raiz.join(r)).unwrap().set_modified(viejo).unwrap();
+    barrer(&c.caja(ANA));
+    assert_eq!(lista(&c.caja(ANA)).len(), 3); // recientes: alguien puede estar escribiéndolos
+    ["grabacion/g1.weba.parte", "cancion/c1.mp3.parte", "documento/n1/x.pdf.parte"].iter().for_each(|r| envejecer(r));
+    barrer(&c.caja(ANA));
+    assert_eq!(lista(&c.caja(ANA)).keys().collect::<Vec<_>>(), ["grabacion"]);
+    // Se da por terminada con lo que hay.
+    sitio(&c, &format!("{ANA}/grabacion/g1.weba")).escribir(11, b"", Some(7)).unwrap();
+    assert_eq!(dentro(&c, ANA, "grabacion/g1.weba"), b"media clase");
+}
+
+#[test]
+fn lo_de_un_invitado_pasa_a_su_cuenta_y_eliminarla_se_lo_lleva() {
+    let c = Carpeta::nueva();
+    let p = Puente::con_llave(Almacen::abrir(&c.0), "k".into());
+    let pon = |quien: &str, camino: &str, que: &str| {
+        let b64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, que);
+        assert_eq!(p.pedir("k", "archivo", &format!("{quien}/{camino}\n0 {} 1\n{b64}", que.len())), "1");
+    };
+    p.pedir("k", "guardar", &json!({ LUIS: [[format!("t_{LUIS}"), "1"]], ANA: [[format!("t_{ANA}"), "1"]] }).to_string());
+    pon("123456789012", "cancion/c1.mp3", "una");
+    pon("123456789012", "imagen/courseImage_x.jpg", "del invitado");
+    pon(ANA, "imagen/courseImage_x.png", "de la cuenta");
+    pon(LUIS, "cancion/suya.mp3", "de Luis");
+    assert_eq!(p.pedir("k", "pasar-archivos", &format!("123456789012\n{ANA}\n")), "1");
+    assert_eq!(p.pedir("k", "pasar-archivos", &format!("123456789012\n{ANA}\n")), "1"); // repetirlo no hace nada
+    assert_eq!((dentro(&c, ANA, "cancion/c1.mp3"), dentro(&c, ANA, "imagen/courseImage_x.png")), (b"una".to_vec(), b"de la cuenta".to_vec()));
+    assert_eq!(p.pedir("k", "pasar-archivos", &format!("{ANA}\nllaves")), "lote");
+    // La página los conoce desde el primer momento, y los pide con su llave.
+    let pagina = p.pagina("<head></head>", true);
+    assert!(pagina.contains("\"c1.mp3\":[3,1]"));
+    assert_eq!(p.ver(&format!("k/{ANA}/cancion/c1.mp3"), None).cuerpo, b"una");
+    assert_eq!(p.ver(&format!("otra/{ANA}/cancion/c1.mp3"), None).estado, 404);
+    assert_eq!(p.pedir("k", "olvidar", ANA), "0");
+    assert!(!c.caja(ANA).exists() && c.caja(LUIS).join("archivos/cancion/suya.mp3").exists());
+}
+
+#[test]
+fn una_cancion_de_la_carpeta_de_antes_cambia_de_sitio() {
+    let c = Carpeta::nueva();
+    let raiz = c.0.join("datos");
+    fs::create_dir_all(c.0.join("musica")).unwrap();
+    fs::write(c.0.join("musica/c1.mp3"), b"audio").unwrap();
+    let p = Puente::con_llave(Almacen::abrir(&raiz), "k".into());
+    assert_eq!(p.pedir("k", "adoptar-cancion", &format!("{ANA}/cancion/c1.mp3\n0 5 1\n")), "1");
+    assert!(!c.0.join("musica/c1.mp3").exists());
+    assert_eq!(fs::read(raiz.join(ANA).join("archivos/cancion/c1.mp3")).unwrap(), b"audio");
+    assert_ne!(p.pedir("k", "adoptar-cancion", &format!("{ANA}/cancion/c1.mp3\n0 5 1\n")), "1");
+    assert_eq!(fs::read(raiz.join(ANA).join("archivos/cancion/c1.mp3")).unwrap(), b"audio");
+}

@@ -1,34 +1,50 @@
-import type { Song } from '@/types';
-import { addSongFileToDB, deleteSongFileFromDB, deleteSongMetadata, getSongFileFromDB, listSongFileIds, saveSongMetadata } from '@/lib/music-db';
+import { dropFile, fileOf, fileUrl, readFile, saveFile } from '@/data/files';
+import { stored } from '@/data/stored';
+import { dataUrlToBlob } from '@/lib/data-url';
+import type { Song, StoredSong } from '@/types';
 
-// Dónde vive el audio de las canciones. En Windows, en la base de Frame
-// (music-db.ts). En Android, en su carpeta propia: el sistema puede vaciar el
-// almacén del motor web, y allí este archivo es otro.
+// ============================================================
+// Una canción guardada: su ficha (en la lista `songs` de su dueño, stored.ts), su
+// audio, su portada y su letra (cada uno, un archivo suyo: data/files.ts).
+// ============================================================
 
-export const getSongAudio = (id: string): Promise<File | undefined> => getSongFileFromDB(id);
-export const storeSongAudio = (song: Song, file: File): Promise<void> => addSongFileToDB(song.id, file);
-export const persistSong = (song: Song): Promise<void> => saveSongMetadata(song);
+/** Los formatos que Frame reproduce, por cómo termina su nombre. */
+const AUDIO_ENDS = /\.(mp3|m4a|aac|ogg|opus|flac|wav|webm|weba)$/i;
 
-/** Fuera su ficha y su audio. La ficha antes: si se corta en medio sobra un audio, no queda una canción muda. */
-export async function removeSongEverywhere(id: string): Promise<void> {
-  await deleteSongMetadata(id);
-  await deleteSongFileFromDB(id);
+/** El audio, entero; null si no está en este equipo. */
+export const songAudio = (song: Pick<Song, 'id' | 'owner'>): Promise<Blob | null> => readFile('cancion', song.id, song.owner);
+export const hasSongAudio = (song: Pick<Song, 'id' | 'owner'>): boolean => fileOf('cancion', song.id, song.owner) !== null;
+
+/** Guarda su audio. Falla si no quedó en el disco. */
+export const saveSongAudio = (song: Pick<Song, 'id' | 'owner' | 'fileName'>, audio: Blob): Promise<void> =>
+  audio.size === 0
+    ? Promise.reject(new Error('audio vacío'))
+    : saveFile('cancion', song.id, audio, { who: song.owner, end: AUDIO_ENDS.exec(song.fileName)?.[1].toLowerCase() });
+
+export async function saveCover(song: Pick<Song, 'id' | 'owner'>, picture: string): Promise<void> {
+  const image = dataUrlToBlob(picture);
+  if (image) await saveFile('portada', song.id, image, { who: song.owner });
 }
 
-/** Las canciones con audio guardado en este equipo. Falla si no se pudo mirar en todas partes. */
-export const listSongAudioIds = (): Promise<Set<string>> => listSongFileIds();
+/** Su audio, su portada y su letra. La ficha, antes: si se corta en medio sobra un archivo, no queda una canción muda. */
+export async function dropSongFiles(id: string, who?: string | null): Promise<void> {
+  await dropFile('cancion', id, who);
+  await dropFile('portada', id, who);
+  await dropFile('letra', id, who);
+}
 
-/** Lo que Android guarda aparte de esta base; aquí no hay nada más. */
-export const NATIVE_MUSIC: boolean = false;
-export const loadNativeMusic = async (): Promise<void> => undefined;
-export const nativeMusicRead = (): boolean => true;
-export const hasNativeAudio = (_id: string): boolean => false;
-export const restoreNativeSongs = async (_known: Song[]): Promise<Song[]> => [];
-export const migrateBlobsToNative = async (_songs: Song[], _shouldStop: () => boolean): Promise<number> => 0;
-/** El «001 - » de los nombres solo lo dejaron las exportaciones antiguas de Android. */
-export const EXPORT_NUMBER_PREFIX = /(?!)/;
-export const withoutExportNumber = (name: string): string => name;
-export const wipeNativeMusic = async (): Promise<void> => undefined;
-export const mirrorLyrics = (_songId: string, _json: string): void => undefined;
-export const readMirroredLyrics = async (_songId: string): Promise<string> => '';
-export const forgetMirroredLyrics = (_songId: string): void => undefined;
+/** Lo que se guarda de una canción: todo menos su portada, que es un archivo. */
+export const cardOf = ({ picture: _picture, ...card }: Song): StoredSong => card;
+
+const drawn = new WeakMap<StoredSong, Song>();
+/** La canción como la enseña la pantalla. Mientras no cambien su ficha ni su portada, es el mismo objeto. */
+export function songOf(card: StoredSong): Song {
+  const picture = (fileOf('portada', card.id, card.owner) && fileUrl('portada', card.id, card.owner)) || '';
+  const last = drawn.get(card);
+  if (last?.picture === picture) return last;
+  const song = { ...card, picture };
+  drawn.set(card, song);
+  return song;
+}
+
+export const songsOf = (uid: string): Song[] => stored(uid, 'songs').map(songOf);

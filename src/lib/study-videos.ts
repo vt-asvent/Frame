@@ -8,6 +8,7 @@
 // propia de una sola pantalla, y nada más de la app la consulta.
 // ============================================================
 
+import { imageUrl, saveImage } from '@/data/images';
 import type { StudyVideo } from '@/types';
 import { tr } from '@/lib/i18n';
 
@@ -49,7 +50,7 @@ const thumbKey = (id: string) => `videoThumb_${id}`;
 const inFlight = new Map<string, Promise<string | null>>();
 
 /**
- * Miniatura del vídeo como data URL, guardada en el equipo.
+ * Miniatura del vídeo, guardada en el equipo.
  *
  * Cargarla directamente desde i.ytimg.com fallaba en el motor web de Windows
  * (la tarjeta se quedaba sin portada aunque hubiera internet). Ahora la baja
@@ -60,8 +61,7 @@ export function cachedVideoThumbnail(id: string): Promise<string | null> {
   const running = inFlight.get(id);
   if (running) return running;
   const task = (async () => {
-    const { getImage, saveImage } = await import('@/lib/music-db');
-    const stored = await getImage(thumbKey(id)).catch(() => null);
+    const stored = imageUrl(thumbKey(id));
     if (stored) return stored;
     const { invoke, isTauri } = await import('@tauri-apps/api/core');
     if (!isTauri()) return null;

@@ -35,8 +35,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Switch } from '@/components/ui/switch';
-import { saveImage } from '@/lib/music-db';
-import { useStoredImage } from '@/hooks/use-stored-image';
+import { saveImage, useStoredImage } from '@/data/images';
 import { Dialog, DialogTrigger, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import AvatarCropper from '@/components/auth/AvatarCropper';
@@ -362,7 +361,7 @@ export default function SettingsPage() {
   const [isEditingGoals, setIsEditingGoals] = useState(false);
 
   // Se relee sola: también cuando la foto llega de otro dispositivo.
-  const [profileAvatar, setProfileAvatar] = useStoredImage(userProfile ? `profileAvatar_${userProfile.id}` : null);
+  const [profileAvatar] = useStoredImage(userProfile ? `profileAvatar_${userProfile.id}` : null);
   
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [editedUsername, setEditedUsername] = useState('');
@@ -960,7 +959,6 @@ export default function SettingsPage() {
             onSave={async (croppedImage) => {
                 try {
                 await saveImage(`profileAvatar_${userProfile.id}`, croppedImage);
-                setProfileAvatar(croppedImage);
                 window.dispatchEvent(new CustomEvent('profileUpdated'));
                 toast({
                     title: tr('Avatar actualizado'),

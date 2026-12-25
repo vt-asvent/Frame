@@ -1,7 +1,6 @@
-import { deleteAttachment } from '@/lib/file-handles';
-import { forgetLyrics } from '@/lib/lyrics';
-import { deleteImage } from '@/lib/music-db';
-import { removeSongEverywhere } from '@/lib/music-store';
+import { dropFile } from '@/data/files';
+import { deleteImage } from '@/data/images';
+import { dropSongFiles } from '@/lib/music-store';
 import { safeRemove, safeWrite } from '@/lib/safe-storage';
 
 // ============================================================
@@ -49,12 +48,10 @@ export const cancelPurge = (uid: string, back: Leftovers): void =>
 export async function runPurge(uid: string, what: Leftovers = read(uid)): Promise<void> {
   const done: Required<Leftovers> = { files: [], images: [], songs: [] };
   const remove: Record<Kind, (id: string) => Promise<unknown>> = {
-    files: deleteAttachment,
-    images: (key) => deleteImage(key),
-    songs: async (id) => {
-      await removeSongEverywhere(id);
-      await forgetLyrics(id);
-    },
+    files: (id) => dropFile('adjunto', id, uid),
+    // El archivo de un recurso iba con las imágenes, y así se anota.
+    images: (key) => (key.startsWith('noteFile_') ? dropFile('documento', key.slice(9), uid) : deleteImage(key)),
+    songs: (id) => dropSongFiles(id, uid),
   };
   for (const kind of KINDS) {
     for (const id of what[kind] ?? []) {

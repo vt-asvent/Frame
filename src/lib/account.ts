@@ -1,11 +1,8 @@
-import { closeMusicDB, getAllSongMetadata } from '@/lib/music-db';
-import { wipeNativeMusic } from '@/lib/music-store';
+import { wipeOldFiles } from '@/data/move-files';
+import { oldSongs, oldStoresExist } from '@/data/old-files';
 import { disconnectGoogle } from '@/lib/google/auth';
-import { wipeDrafts } from '@/lib/recording-draft';
-import { guestsOf, profilesOnDevice, wipeProfileMedia } from '@/lib/profile-scope';
+import { guestsOf, profilesOnDevice } from '@/lib/profile-scope';
 import { forgetWireOf } from '@/lib/extensions/wire/relay';
-import { runPurge } from '@/lib/pending-purge';
-import { closeListeningDb, deleteListening } from '@/lib/listening';
 import { forgetAllExtensions } from '@/lib/extensions/store';
 import { nativeStore } from '@/lib/safe-storage';
 
@@ -66,7 +63,8 @@ async function wipeStores(): Promise<void> {
  *  la vía completa arrasa con todo y lo de los demás no tiene copia. */
 async function othersOnDevice(mine: Set<string>): Promise<boolean> {
   for (const uid of profilesOnDevice()) if (!mine.has(uid)) return true;
-  const songs = await getAllSongMetadata().catch(() => null);
+  if (!(await oldStoresExist())) return false;
+  const songs = await oldSongs().catch(() => null);
   return !songs || songs.some((song) => !!song.owner && !mine.has(song.owner));
 }
 
@@ -89,14 +87,8 @@ export async function wipeLocalAccountData(uid?: string): Promise<void> {
     } catch {
       /* revocar tokens es un extra */
     }
-    // Su música e imágenes también (1.6.7: son de cada perfil). Antes que sus
-    // claves, porque de ellas salen los ids.
-    // Primero, lo que un borrado suyo dejó para después (pending-purge.ts): sus claves aún dicen qué era.
-    for (const id of mine) await runPurge(id).catch(() => undefined);
-    await wipeProfileMedia(mine).catch(() => undefined);
-    for (const id of mine) await wipeDrafts(id).catch(() => undefined);
-    // Su escucha (1.8.0): cuánto oyó cada canción, playlist y artista.
-    for (const id of mine) await deleteListening(id).catch(() => undefined);
+    // Lo suyo que quede en las bases de antes de la 2.0.5. Antes que sus claves: de ellas salen los ids.
+    await wipeOldFiles(mine).catch((error) => console.error('Quedó algo en las bases de antes', error));
     try {
       const doomed: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
@@ -107,7 +99,7 @@ export async function wipeLocalAccountData(uid?: string): Promise<void> {
       // El perfil abierto era el suyo.
       doomed.push('userProfile', 'userProfile__corrupt', 'aether-auth');
       doomed.forEach((key) => localStorage.removeItem(key));
-      // Y su carpeta, con las copias de estos días.
+      // Y su carpeta: sus archivos y las copias de estos días.
       for (const id of mine) nativeStore()?.olvidar(id);
       window.sessionStorage.clear();
     } catch {
@@ -125,12 +117,7 @@ export async function wipeLocalAccountData(uid?: string): Promise<void> {
   // Las extensiones de este equipo, con sus carpetas y llaves (1.7.3).
   await forgetAllExtensions().catch(() => undefined);
 
-  // Sin cerrar la conexión del módulo, `deleteDatabase` quedaría bloqueado.
-  closeMusicDB();
-  closeListeningDb();
-
-  // Y la música que Frame guarda en su carpeta propia de Android (1.0.10). Cerrar sesión NO la toca; eliminar la cuenta sí.
-  await Promise.all([wipeStores(), wipeNativeMusic()]);
+  await wipeStores();
 
   try {
     window.localStorage.clear();

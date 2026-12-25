@@ -2,11 +2,13 @@ import { useSyncExternalStore } from 'react';
 import { authorizeDrive, refreshGoogleAccess, revokeGoogleToken } from '@/lib/google/auth';
 import { extKey, extRead, extWrite, onExtensionTeardown } from '@/lib/extensions/store';
 import { libraryKeys } from '@/lib/song-keys';
-import { getImage, getImageRecord, getRecordingAudio, listRecordingAudioIds, saveImage, saveRecordingAudio } from '@/lib/music-db';
+import { fileIds, hasFile, readFile, saveFile } from '@/data/files';
+import { imageRecord, saveImage } from '@/data/images';
+import { blobToDataUrl } from '@/lib/data-url';
 import { entityOfImage, isEntityImageKey, readImageRefs, reconcileImageRefs, type ImageRef } from '@/lib/image-refs';
 import { activeProfileId, fingerprint, profilesOnDevice } from '@/lib/profile-scope';
 import { importLyrics, storedLyrics, type SongLyrics } from '@/lib/lyrics';
-import { hasAttachment, readAttachment, storeAttachmentCopy } from '@/lib/file-handles';
+import { hasAttachment, readAttachment, storeAttachmentCopy } from '@/data/attachments';
 import { sendPeerMessage } from '@/lib/sync-peers';
 import { SYNC_RECHECK_EVENT } from '@/lib/sync-status';
 import { tr } from '@/lib/i18n';
@@ -437,7 +439,6 @@ async function sha256Of(blob: Blob): Promise<string> {
 }
 
 /** Archivos de recursos que ya se vio que están aquí (leerlos para saberlo cuesta). */
-const noteFilesHere = new Set<string>();
 /** Imágenes propias (clave con su huella) que ya se vio que están aquí. */
 const imagesHere = new Set<string>();
 
@@ -492,7 +493,7 @@ async function inventory(ctx: WireContext, deviceId: string, state: RelayState):
   const natural = libraryKeys(ctx.songs);
   // Qué canciones tienen su audio aquí. Si no se puede saber, se dan todas por completas:
   // antes no pedir nada que pedir la biblioteca entera por un fallo de lectura.
-  const present = await audioPresent(ctx.songs).catch(() => null);
+  const present = await audioPresent(ctx.uid, ctx.songs).catch(() => null);
 
   // La clave de cada canción. 1.º, la que ya tenía: no cambia aunque cambie su título.
   const taken = new Set<string>();
@@ -554,8 +555,7 @@ async function inventory(ctx: WireContext, deviceId: string, state: RelayState):
     if (n.kind !== 'file') continue;
     const key = `n:${n.id}`;
     noteFiles.set(key, n);
-    if (!noteFilesHere.has(n.id) && (await getImage(`noteFile_${n.id}`).catch(() => null))) noteFilesHere.add(n.id);
-    if (noteFilesHere.has(n.id)) {
+    if (await hasFile('documento', n.id, ctx.uid).catch(() => false)) {
       have.add(key);
       uploadable.set(key, 'note');
     }
@@ -567,7 +567,7 @@ async function inventory(ctx: WireContext, deviceId: string, state: RelayState):
     const key = imageItemKey(ref);
     images.set(key, ref);
     if (!imagesHere.has(key)) {
-      const local = await getImageRecord(ref.id).catch(() => null);
+      const local = await imageRecord(ref.id).catch(() => null);
       if (local && (await fingerprint(local.dataUrl)) === ref.h) imagesHere.add(key);
     }
     if (imagesHere.has(key)) {
@@ -579,7 +579,7 @@ async function inventory(ctx: WireContext, deviceId: string, state: RelayState):
   // Grabaciones de voz (2.0.0): la ficha viaja con la cuenta; el audio, por aquí.
   const recordings = new Map<string, RecordingCard>();
   const cards = readRecordings(ctx.uid);
-  const audios = cards.length > 0 ? await listRecordingAudioIds().catch(() => new Set<string>()) : new Set<string>();
+  const audios = cards.length > 0 ? await fileIds('grabacion', ctx.uid).catch(() => new Set<string>()) : new Set<string>();
   for (const card of cards) {
     const key = `r:${card.id}`;
     recordings.set(key, card);
@@ -872,12 +872,13 @@ const songDriveName = (song: Song) => safeName(`${song.artist && song.artist !==
 
 /** Sube la ficha de datos de una canción (lo que el audio no dice: portada, letra, nombre de archivo…). */
 async function uploadSongMeta(drive: Drive, root: string, userTag: string, key: string, song: Song): Promise<DriveFile> {
+  const cover = await readFile('portada', song.id, song.owner).catch(() => null);
   const meta: SongMeta = {
     format: 1,
     title: song.title,
     artist: song.artist,
     album: song.album,
-    picture: song.picture,
+    picture: cover ? await blobToDataUrl(cover) : '',
     fileName: song.fileName,
     ...(song.duration ? { duration: song.duration } : {}),
     ...(song.isFavorite ? { isFavorite: true } : {}),
@@ -958,7 +959,6 @@ const steady = () => (typeof performance !== 'undefined' ? performance.now() : D
 
 /** «Corregir»: la próxima vuelta vuelve a comprobar qué archivos están aquí de verdad y no descansa de nada. */
 export function forgetWireChecks(): void {
-  noteFilesHere.clear();
   imagesHere.clear();
   stubborn.clear();
   pausedUntil = 0;
@@ -1449,18 +1449,17 @@ async function receive(drive: Drive, item: RelayItem, metas: Map<string, DriveFi
     const blob = await fetchVerified(drive, item);
     if (!blob) return false;
     if (item.kind === 'attachment') {
-      await storeAttachmentCopy(item.key.slice(2), new File([blob], item.name, { type: blob.type }));
+      await storeAttachmentCopy(item.key.slice(2), new File([blob], item.name, { type: blob.type }), ctx.uid);
       return true;
     }
     if (item.kind === 'recording') {
       const card = inv.recordings.get(item.key);
       if (!card) return false;
       // Con el tipo de su ficha: el reproductor lo necesita y Drive no siempre lo devuelve.
-      await saveRecordingAudio(card.id, card.mimeType ? new Blob([blob], { type: card.mimeType }) : blob);
+      await saveFile('grabacion', card.id, card.mimeType ? new Blob([blob], { type: card.mimeType }) : blob, { who: ctx.uid });
       return true;
     }
-    await saveImage(`noteFile_${item.key.slice(2)}`, await blobToDataUrl(blob));
-    noteFilesHere.add(item.key.slice(2));
+    await saveFile('documento', item.key.slice(2), blob, { who: ctx.uid, name: inv.noteFiles.get(item.key)?.fileName ?? item.name });
     return true;
   } catch (error) {
     if (breaksCycle(error)) throw error;
@@ -1469,14 +1468,6 @@ async function receive(drive: Drive, item: RelayItem, metas: Map<string, DriveFi
     return false;
   }
 }
-
-const blobToDataUrl = (blob: Blob) =>
-  new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
 
 /** Sube un objeto. null si no se pudo leer aquí, o si por ahora no debe subir. */
 async function send(
@@ -1495,33 +1486,31 @@ async function send(
   if (job.kind === 'song') {
     song = inv.songsByKey.get(job.key);
     if (!song) return null;
-    const file = await readSongFile(song).catch(() => undefined);
+    const file = await readSongFile(song).catch(() => null);
     if (!file || file.size === 0 || file.size > MAX_FILE) return null;
     blob = file;
     name = songDriveName(song);
   } else if (job.kind === 'attachment') {
-    const resolved = await readAttachment(job.key.slice(2)).catch(() => null);
-    if (!resolved || resolved.file.size > MAX_FILE) return null;
-    blob = resolved.file;
-    name = safeName(resolved.file.name);
+    const file = await readAttachment(job.key.slice(2), false).catch(() => null);
+    if (!file || file.size > MAX_FILE) return null;
+    blob = file;
+    name = safeName(file.name);
   } else if (job.kind === 'recording') {
     const card = inv.recordings.get(job.key);
-    const audio = card ? await getRecordingAudio(card.id).catch(() => undefined) : undefined;
+    const audio = card ? await readFile('grabacion', card.id, inv.uid).catch(() => null) : null;
     if (!card || !audio || audio.size === 0 || audio.size > MAX_FILE) return null;
     blob = audio;
     name = safeName(`${tr('Grabación')} · ${card.name || card.id}`) + (/mp4|m4a|aac/.test(audio.type) ? '.m4a' : /mpeg|mp3/.test(audio.type) ? '.mp3' : '.webm');
   } else if (job.kind === 'image') {
     const ref = inv.images.get(job.key);
-    const local = ref ? await getImageRecord(ref.id).catch(() => null) : null;
-    if (!ref || !local) return null;
-    blob = await (await fetch(local.dataUrl)).blob();
+    blob = ref ? await readFile('imagen', ref.id).catch(() => null) : null;
+    if (!ref || !blob) return null;
     const entity = entityOfImage(inv.uid, ref.id);
     name = safeName(`${tr('Imagen')} · ${entity?.name ?? ref.id}`) + (blob.type === 'image/png' ? '.png' : blob.type === 'image/webp' ? '.webp' : '.jpg');
   } else {
     const n = inv.noteFiles.get(job.key);
-    const dataUrl = n ? await getImage(`noteFile_${n.id}`).catch(() => null) : null;
-    if (!n || !dataUrl) return null;
-    blob = await (await fetch(dataUrl)).blob();
+    blob = n ? await readFile('documento', n.id, inv.uid, n.fileName).catch(() => null) : null;
+    if (!n || !blob) return null;
     name = safeName(n.fileName ?? 'archivo');
   }
   // El Drive del usuario no se llena: ni por falta de espacio…

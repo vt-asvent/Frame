@@ -1,7 +1,11 @@
-import { invoke } from '@tauri-apps/api/core';
+import { fileOf } from '@/data/files';
 import { probeAudio } from '@/lib/audio-probe';
 import { readAudioTags, type AudioTags } from '@/lib/audio-tags';
 import { shrinkCover } from '@/lib/cover-shrink';
+import { blobToDataUrl } from '@/lib/data-url';
+import { UNKNOWN_ARTIST } from '@/lib/enum-labels';
+import { decimalText, tr } from '@/lib/i18n';
+import { sameSong } from '@/lib/library-rules';
 import {
   betterLyrics,
   decodeTextFile,
@@ -10,12 +14,14 @@ import {
   lyricsFromText,
   type SongLyrics,
 } from '@/lib/lyrics';
-import { addSongFileToDB } from '@/lib/music-db';
-import { foldName, resolveSongName } from '@/lib/song-names';
 import { AUDIO_EXTENSIONS, baseName, companionFinder, dirName } from '@/lib/music-match';
+import { bringAudio, readPicked, type PickedFile, type PickedSource } from '@/lib/music-source';
+import { dropSongFiles, saveSongAudio, songAudio } from '@/lib/music-store';
+import { IS_ANDROID } from '@/lib/platform';
+import { foldName, resolveSongName } from '@/lib/song-names';
 import type { Song } from '@/types';
-import { decimalText, tr } from '@/lib/i18n';
-import { UNKNOWN_ARTIST } from '@/lib/enum-labels';
+
+export { keepScreenOn, pickMusic, releasePickedMusic, type PickedSource } from '@/lib/music-source';
 
 // ============================================================
 // «Importar» (Música): canciones o carpetas que el usuario ya tiene.
@@ -38,33 +44,20 @@ import { UNKNOWN_ARTIST } from '@/lib/enum-labels';
 //     tiempos gana a sin tiempos. Los textos se leen en UTF-8, UTF-16 o
 //     Windows-1252.
 //   · Duración real de cada canción (para los totales de las playlists).
-//   · Sin duplicados: ni por nombre de archivo ni por ser la misma canción
-//     (título, artista y duración) con otro nombre. Dos canciones distintas
-//     con el mismo nombre en carpetas distintas («CD1/01 - Intro.mp3» y
-//     «CD2/01 - Intro.mp3») entran las dos: la segunda lleva su carpeta en el
-//     nombre (antes se perdía sin aviso).
+//   · Sin duplicados: la misma canción es la que tiene el mismo título, el
+//     mismo artista y dura lo mismo, se llame como se llame su archivo. Dos
+//     distintas con el mismo nombre («01 - Intro.mp3» de dos discos) entran las
+//     dos, aunque lleguen en días distintos: la segunda cambia de nombre.
 //
 // Una carpeta creada por «Exportar música» de versiones anteriores de Frame
 // trae su índice (frame-musica.json): de él salen el orden, los nombres, las
 // favoritas, las letras y las playlists.
 //
-// Cada audio se COPIA dentro de Frame: la biblioteca sigue funcionando
-// aunque después se borre o se mueva la carpeta original.
+// Cada audio se COPIA dentro de Frame, de archivo a archivo: la biblioteca
+// sigue funcionando aunque después se borre o se mueva la carpeta original. Las
+// etiquetas y la prueba de sonido se hacen sobre la copia; si la canción no
+// entra, la copia se borra.
 // ============================================================
-
-interface PickedFile {
-  path: string;
-  /** Ruta relativa dentro de lo elegido («Portadas/x.jpg»). */
-  rel: string;
-  name: string;
-  size: number;
-}
-
-export interface PickedSource {
-  kind: 'folder' | 'files';
-  name: string;
-  files: PickedFile[];
-}
 
 /** Índice de una carpeta exportada por Frame (versiones hasta la 1.6.0). */
 const EXPORT_MANIFEST = 'frame-musica.json';
@@ -90,19 +83,6 @@ interface Manifest {
   playlists?: { name: string; songIds: string[] }[];
 }
 
-const AUDIO_MIME: Record<string, string> = {
-  mp3: 'audio/mpeg',
-  m4a: 'audio/mp4',
-  m4b: 'audio/mp4',
-  aac: 'audio/aac',
-  ogg: 'audio/ogg',
-  oga: 'audio/ogg',
-  opus: 'audio/ogg',
-  flac: 'audio/flac',
-  wav: 'audio/wav',
-  webm: 'audio/webm',
-  weba: 'audio/webm',
-};
 /** Audio que el motor de Frame no reproduce, por su extensión. */
 const UNSUPPORTED_FORMATS: Record<string, string> = {
   wma: 'WMA',
@@ -121,54 +101,50 @@ const UNSUPPORTED_FORMATS: Record<string, string> = {
   mid: 'MIDI',
   midi: 'MIDI',
 };
-/** El «001 - » con que numeraba sus archivos «Exportar música». */
-const EXPORT_NUMBER_PREFIX = /^\s*\d{2,4}\s+-\s+/;
-/** Por encima, la canción no se lee entera de una vez y no se importa. */
+/** Por encima, la canción no se importa. */
 const MAX_AUDIO_BYTES = 1024 * 1024 * 1024;
 
 const extensionOf = (name: string) => /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? '';
 const joinPath = (dir: string, path: string) => (dir ? `${dir}/${path}` : path);
-const withoutExportNumber = (name: string) => name.replace(EXPORT_NUMBER_PREFIX, '').trim() || name;
+/** Sin el «001 - » con que numeraba sus archivos «Exportar música». */
+const withoutExportNumber = (name: string) => name.replace(/^\s*\d{2,4}\s+-\s+/, '').trim() || name;
+
+const isAudio = (file: PickedFile) =>
+  AUDIO_EXTENSIONS.test(file.name) || (!!file.mime?.startsWith('audio/') && !UNSUPPORTED_FORMATS[extensionOf(file.name)]);
+/** Cómo se guarda: los audiolibros (.m4b) son AAC en MP4 y los .oga, Ogg. Sin extensión en el nombre, la de su tipo. */
+function audioEnd(file: PickedFile): string {
+  const end = AUDIO_EXTENSIONS.test(file.name) ? extensionOf(file.name) : (/(mp4|m4a|aac|ogg|flac|wav|webm)/.exec(file.mime ?? '')?.[1] ?? 'mp3');
+  return { oga: 'ogg', m4b: 'm4a', mp4: 'm4a', aac: 'aac' }[end] ?? end;
+}
 
 // ------------------------------------------------------------
-// Explorador y lectura
+// Lectura
 // ------------------------------------------------------------
-
-/** Abre el explorador. null si se canceló. */
-export const pickMusic = (folder: boolean): Promise<PickedSource | null> =>
-  invoke<PickedSource | null>('music_pick', { folder });
-
-/** Al terminar, lo elegido deja de poder leerse. */
-export const releasePickedMusic = (): Promise<void> => invoke<void>('music_pick_release').catch(() => undefined);
 
 // Archivos que no están en una carpeta elegida sino que llegan ya leídos: lo
 // que entrega un programa de descargas al terminar (1.8.1). Se importan como
 // cualquier otro, con las mismas reglas, sin abrir el explorador.
 const MEMORY_PREFIX = 'memoria:';
-const memoryFiles = new Map<string, ArrayBuffer>();
+const memoryFiles = new Map<string, Blob>();
 
 export function memorySource(name: string, files: { name: string; bytes: ArrayBuffer }[]): PickedSource {
   return {
     kind: 'files',
     name,
     files: files.map((file) => {
-      const path = `${MEMORY_PREFIX}${crypto.randomUUID()}/${file.name}`;
-      memoryFiles.set(path, file.bytes);
-      return { path, rel: file.name, name: file.name, size: file.bytes.byteLength };
+      const at = MEMORY_PREFIX + crypto.randomUUID();
+      memoryFiles.set(at, new Blob([file.bytes], { type: 'audio/mpeg' }));
+      return { at, rel: file.name, name: file.name, size: file.bytes.byteLength };
     }),
   };
 }
 
 /** Al terminar, sus bytes se sueltan. */
 export function releaseMemorySource(source: PickedSource): void {
-  for (const file of source.files) memoryFiles.delete(file.path);
+  for (const file of source.files) memoryFiles.delete(file.at);
 }
 
-const readBytes = async (file: PickedFile, max?: number): Promise<ArrayBuffer> => {
-  const memory = memoryFiles.get(file.path);
-  if (memory) return max != null && max < memory.byteLength ? memory.slice(0, max) : memory;
-  return invoke<ArrayBuffer>('music_read', { path: file.path, max: max ?? null });
-};
+const readBytes = (file: PickedFile, max?: number): Promise<ArrayBuffer> => memoryFiles.get(file.at)?.slice(0, max).arrayBuffer() ?? readPicked(file, max);
 
 const readText = async (file: PickedFile): Promise<string> =>
   decodeTextFile(new Uint8Array(await readBytes(file, 8 * 1024 * 1024)));
@@ -177,14 +153,7 @@ async function imageFileDataUrl(file: PickedFile): Promise<string> {
   if (file.size > 12 * 1024 * 1024) return '';
   const ext = extensionOf(file.name);
   const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : ext === 'bmp' ? 'image/bmp' : ext === 'gif' ? 'image/gif' : 'image/jpeg';
-  const blob = new Blob([await readBytes(file)], { type: mime });
-  const dataUrl = await new Promise<string>((resolve) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ''));
-    reader.onerror = () => resolve('');
-    reader.readAsDataURL(blob);
-  });
-  return dataUrl ? shrinkCover(dataUrl) : '';
+  return shrinkCover(await blobToDataUrl(new Blob([await readBytes(file)], { type: mime })));
 }
 
 // ------------------------------------------------------------
@@ -194,7 +163,8 @@ async function imageFileDataUrl(file: PickedFile): Promise<string> {
 interface ImportEntry {
   song: Song;
   audio: PickedFile;
-  ext: string;
+  /** Cómo termina su archivo. */
+  end: string;
   /** Letra del índice de una exportación. */
   lyrics: SongLyrics | null;
   lrc?: PickedFile;
@@ -213,6 +183,11 @@ export interface MusicImportPlan {
   entries: ImportEntry[];
   /** Canciones que ya estaban (id de origen → id en Frame). */
   existing: Map<string, string>;
+  /** Letras del índice para canciones que ya estaban. */
+  existingLyrics: { id: string; lyrics: SongLyrics }[];
+  /** Canciones del índice cuyo audio no está en la carpeta. */
+  missing: string[];
+  /** Con los ids de origen: al acabar se sabe cuál es cada una aquí. */
   playlists: { name: string; songIds: string[] }[];
   /** Bytes de audio que se van a copiar. */
   bytes: number;
@@ -222,6 +197,7 @@ export interface MusicImportPlan {
   lyricFiles: number;
 }
 
+/** Lee lo elegido y decide qué entra, sin tocar todavía la biblioteca. */
 export async function planMusicImport(source: PickedSource, library: Song[]): Promise<MusicImportPlan> {
   const byRel = new Map(source.files.map((file) => [file.rel, file]));
   const byName = new Map<string, PickedFile>();
@@ -229,12 +205,17 @@ export async function planMusicImport(source: PickedSource, library: Song[]): Pr
   const byId = new Map(library.map((song) => [song.id, song]));
   const byFileName = new Map<string, Song>();
   for (const song of library) byFileName.set(song.fileName.toLowerCase(), song);
+  /** El mismo archivo que ya entró: se llama igual y mide lo mismo. Con el mismo nombre y otra medida puede ser otra canción: se mira al importarla. */
+  const alreadyIn = (names: string[], audio: PickedFile): Song | undefined =>
+    names.map((name) => byFileName.get(name.toLowerCase())).find((song) => song && fileOf('cancion', song.id, song.owner)?.size === audio.size);
 
   const plan: MusicImportPlan = {
     source,
     fromManifest: false,
     entries: [],
     existing: new Map(),
+    existingLyrics: [],
+    missing: [],
     playlists: [],
     bytes: 0,
     unsupported: [],
@@ -271,15 +252,22 @@ export async function planMusicImport(source: PickedSource, library: Song[]): Pr
     plan.fromManifest = true;
     const base = dirName(manifestFile.rel);
     for (const entry of [...manifest.songs].sort((a, b) => a.order - b.order)) {
+      const lyrics = entry.lyrics && !entry.lyrics.missing ? entry.lyrics : null;
       const cleanName = withoutExportNumber(entry.originalFileName || entry.file.split('/').pop() || entry.title);
-      const already = byId.get(entry.id) ?? byFileName.get(cleanName.toLowerCase());
+      const audio = byRel.get(joinPath(base, entry.file)) ?? byName.get(entry.file.split('/').pop() ?? entry.file);
+      const already = byId.get(entry.id) ?? (audio && alreadyIn([entry.originalFileName || cleanName, cleanName], audio));
       if (already) {
         plan.existing.set(entry.id, already.id);
+        if (lyrics) plan.existingLyrics.push({ id: already.id, lyrics });
+        if (audio) covered.add(audio.rel);
         continue;
       }
-      const audio = byRel.get(joinPath(base, entry.file)) ?? byName.get(entry.file.split('/').pop() ?? entry.file);
-      if (audio) covered.add(audio.rel);
-      if (!audio || taken.has(cleanName.toLowerCase())) continue;
+      if (!audio) {
+        plan.missing.push(entry.title);
+        continue;
+      }
+      covered.add(audio.rel);
+      if (taken.has(cleanName.toLowerCase())) continue;
       taken.add(cleanName.toLowerCase());
       const near = companions(audio);
       plan.entries.push({
@@ -293,8 +281,8 @@ export async function planMusicImport(source: PickedSource, library: Song[]): Pr
           isFavorite: entry.isFavorite || undefined,
         },
         audio,
-        ext: extensionOf(audio.name),
-        lyrics: entry.lyrics && !entry.lyrics.missing ? entry.lyrics : null,
+        end: audioEnd(audio),
+        lyrics,
         lrc: near.lrc,
         cover: entry.cover ? byRel.get(joinPath(base, entry.cover)) : near.cover,
         folderCover: near.folderCover,
@@ -304,17 +292,14 @@ export async function planMusicImport(source: PickedSource, library: Song[]): Pr
     }
     const known = new Set([...plan.entries.map((e) => e.song.id), ...plan.existing.keys()]);
     plan.playlists = (manifest.playlists ?? [])
-      .map((playlist) => ({
-        name: playlist.name,
-        songIds: playlist.songIds.filter((id) => known.has(id)).map((id) => plan.existing.get(id) ?? id),
-      }))
+      .map((playlist) => ({ name: playlist.name, songIds: playlist.songIds.filter((id) => known.has(id)) }))
       .filter((playlist) => playlist.name.trim() && playlist.songIds.length > 0);
   }
 
   // Lo que no está en un índice (o todo, si no lo hay): cada audio con sus
   // etiquetas, su letra y su portada.
   const audioFiles = source.files
-    .filter((file) => AUDIO_EXTENSIONS.test(file.name) && !covered.has(file.rel))
+    .filter((file) => isAudio(file) && !covered.has(file.rel))
     .sort((a, b) => a.rel.localeCompare(b.rel, 'es', { numeric: true, sensitivity: 'base' }));
   for (const audio of audioFiles) {
     const plain = withoutExportNumber(audio.name);
@@ -327,9 +312,7 @@ export async function planMusicImport(source: PickedSource, library: Song[]): Pr
       const folder = dirName(audio.rel).split('/').pop();
       if (folder) cleanName = `${baseName(plain)} (${folder})${plain.slice(baseName(plain).length)}`;
     }
-    const known = repeated
-      ? byFileName.get(cleanName.toLowerCase())
-      : byFileName.get(audio.name.toLowerCase()) ?? byFileName.get(cleanName.toLowerCase());
+    const known = alreadyIn(repeated ? [cleanName] : [audio.name, cleanName], audio);
     const fresh = !taken.has(cleanName.toLowerCase());
     taken.add(plain.toLowerCase());
     taken.add(cleanName.toLowerCase());
@@ -350,7 +333,7 @@ export async function planMusicImport(source: PickedSource, library: Song[]): Pr
         fileName: cleanName,
       },
       audio,
-      ext: extensionOf(audio.name),
+      end: audioEnd(audio),
       lyrics: null,
       ...near,
       readTags: true,
@@ -372,32 +355,31 @@ export interface ImportOutcome {
   cancelled: boolean;
   /** Lo que no entró y por qué. */
   skipped: { name: string; reason: string }[];
+  /** Cuál es aquí cada canción de origen: las que entraron y las que ya estaban. */
+  ids: Map<string, string>;
   /** Se paró antes de tiempo por algo del equipo (p. ej., sin espacio). */
   stoppedFor?: string;
 }
 
-/** Clave de «es la misma canción»: título, artista y duración al segundo. */
-const sameSongKey = (song: Pick<Song, 'title' | 'artist' | 'duration'>) =>
-  song.duration && song.duration > 0
-    ? `${foldName(song.title)}|${foldName(song.artist)}|${Math.round(song.duration)}`
-    : null;
-
-const isQuotaError = (error: unknown) =>
-  error instanceof DOMException && (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED');
+const isNoSpace = (error: unknown) => /espacio|ENOSPC|No space|QuotaExceeded|StorageFull/i.test(String((error as { why?: string })?.why ?? error));
 
 /**
  * Copia cada canción nueva dentro de Frame. Entran por tandas (`onBatch`)
  * para que aparezcan en la biblioteca sobre la marcha: si la app se cierra a
  * mitad, lo importado hasta ahí se queda y al repetir solo entra lo que falta.
+ * Son de `owner`, quien empezó: si entretanto entra otra persona, siguen siendo suyas.
  */
 export async function storeImportedSongs(
   plan: MusicImportPlan,
   library: Song[],
+  owner: string,
   onProgress: (done: number, total: number, title: string) => void,
   onBatch: (songs: Song[]) => Promise<void>,
   shouldStop: () => boolean
 ): Promise<ImportOutcome> {
-  const outcome: ImportOutcome = { imported: 0, lyrics: 0, covers: 0, cancelled: false, skipped: [] };
+  const outcome: ImportOutcome = { imported: 0, lyrics: 0, covers: 0, cancelled: false, skipped: [], ids: new Map(plan.existing) };
+  /** Lo de la biblioteca y lo que va entrando: con esto se sabe si una canción ya estaba. */
+  const all = [...library];
   let batch: Song[] = [];
   const flush = async () => {
     if (batch.length === 0) return;
@@ -406,20 +388,13 @@ export async function storeImportedSongs(
     await onBatch(ready);
   };
 
-  // Lo que ya se sabe de la biblioteca: artistas (para leer nombres de archivo)
-  // y canciones con duración (para no duplicar la misma con otro nombre).
-  const knownArtists = new Set(
-    library.map((song) => song.artist).filter((artist) => artist && artist !== UNKNOWN_ARTIST).map(foldName)
-  );
-  const seenSongs = new Set(library.map(sameSongKey).filter((key): key is string => !!key));
+  // Los artistas que ya se conocen, para leer nombres de archivo.
+  const knownArtists = new Set(library.map((song) => song.artist).filter((artist) => artist && artist !== UNKNOWN_ARTIST).map(foldName));
   // Varias canciones comparten la portada de su carpeta: se lee una vez.
-  const folderCoverCache = new Map<string, Promise<string>>();
+  const folderCovers = new Map<string, Promise<string>>();
   const folderCover = (file: PickedFile) => {
-    let pending = folderCoverCache.get(file.path);
-    if (!pending) {
-      pending = imageFileDataUrl(file).catch(() => '');
-      folderCoverCache.set(file.path, pending);
-    }
+    let pending = folderCovers.get(file.at);
+    if (!pending) folderCovers.set(file.at, (pending = imageFileDataUrl(file).catch(() => '')));
     return pending;
   };
 
@@ -429,57 +404,68 @@ export async function storeImportedSongs(
       break;
     }
     const entry = plan.entries[i];
-    const song: Song = { ...entry.song };
+    const song: Song = { ...entry.song, owner };
     const label = baseName(song.fileName);
+    const skip = (reason: string) => void outcome.skipped.push({ name: label, reason });
     onProgress(i, plan.entries.length, song.title || label);
 
     if (entry.audio.size === 0) {
-      outcome.skipped.push({ name: label, reason: tr('el archivo está vacío') });
+      skip(tr('el archivo está vacío'));
       continue;
     }
     if (entry.audio.size > MAX_AUDIO_BYTES) {
-      outcome.skipped.push({ name: label, reason: tr('pesa más de 1 GB') });
+      skip(tr('pesa más de 1 GB'));
       continue;
     }
 
-    let file: File;
+    // Primero la copia; las comprobaciones se hacen sobre ella y, si la canción no entra, se borra.
     try {
-      file = new File([await readBytes(entry.audio)], song.fileName, { type: AUDIO_MIME[entry.ext] ?? 'audio/mpeg' });
-    } catch {
-      outcome.skipped.push({ name: label, reason: tr('ya no está donde estaba o no se pudo abrir') });
+      const held = memoryFiles.get(entry.audio.at);
+      if (held) await saveSongAudio(song, held);
+      else await bringAudio(entry.audio, song, entry.end);
+    } catch (error) {
+      if (isNoSpace(error)) {
+        outcome.stoppedFor = tr(IS_ANDROID ? 'el dispositivo se quedó sin espacio' : 'el disco del equipo se quedó sin espacio');
+        break;
+      }
+      skip(tr('ya no está donde estaba o no se pudo abrir'));
+      continue;
+    }
+    const discard = async (reason: string) => {
+      await dropSongFiles(song.id, owner).catch(() => undefined);
+      skip(reason);
+    };
+    const file = await songAudio(song).catch(() => null);
+    if (!file) {
+      await discard(tr('no se pudo guardar dentro de Frame'));
       continue;
     }
 
     const tags: AudioTags = await readAudioTags(file).catch(() => ({}));
     if (tags.unsupported) {
-      outcome.skipped.push({ name: label, reason: tr('formato {unsupported}, que Frame no reproduce', { unsupported: tags.unsupported }) });
+      await discard(tr('formato {unsupported}, que Frame no reproduce', { unsupported: tags.unsupported }));
       continue;
     }
     const probe = await probeAudio(file);
     if (!probe.playable) {
-      outcome.skipped.push({ name: label, reason: tr('no suena: archivo dañado o formato no compatible') });
+      await discard(tr('no suena: archivo dañado o formato no compatible'));
       continue;
     }
     const duration = probe.duration ?? tags.duration;
     if (duration) song.duration = Math.round(duration * 100) / 100;
 
     if (entry.readTags) {
-      const name = resolveSongName({
-        fileName: song.fileName,
-        tagTitle: tags.title,
-        tagArtist: tags.artist,
-        tagAlbumArtist: tags.albumArtist,
-        knownArtists,
-      });
+      const name = resolveSongName({ fileName: song.fileName, tagTitle: tags.title, tagArtist: tags.artist, tagAlbumArtist: tags.albumArtist, knownArtists });
       song.title = name.title;
       song.artist = name.artist ?? UNKNOWN_ARTIST;
       song.album = tags.album ?? song.album;
       if (name.artist) knownArtists.add(foldName(name.artist));
     }
 
-    const key = sameSongKey(song);
-    if (key && seenSongs.has(key)) {
-      outcome.skipped.push({ name: label, reason: tr('ya está en tu biblioteca con otro nombre de archivo') });
+    const twin = all.find((other) => sameSong(other, song));
+    if (twin) {
+      outcome.ids.set(entry.song.id, twin.id);
+      await discard(tr(twin.fileName.toLowerCase() === song.fileName.toLowerCase() ? 'ya está en tu biblioteca' : 'ya está en tu biblioteca con otro nombre de archivo'));
       continue;
     }
 
@@ -491,33 +477,21 @@ export async function storeImportedSongs(
     // Letra: con tiempos gana a sin tiempos; a igualdad, la primera de la lista.
     const fromLrc = entry.lrc ? lyricsFromText(await readText(entry.lrc).catch(() => '')) : null;
     const fromTxt = entry.txt ? lyricsFromText(await readText(entry.txt).catch(() => '')) : null;
-    const lyrics = [fromLrc, lyricsFromLines(tags.syncedLyrics), lyricsFromText(tags.lyrics), entry.lyrics, fromTxt].reduce<
-      SongLyrics | null
-    >((best, next) => betterLyrics(best, next), null);
+    const lyrics = [fromLrc, lyricsFromLines(tags.syncedLyrics), lyricsFromText(tags.lyrics), entry.lyrics, fromTxt].reduce<SongLyrics | null>(
+      (best, next) => betterLyrics(best, next),
+      null
+    );
+    if (lyrics && (await importLyrics(song.id, lyrics, owner).then(() => true, () => false))) outcome.lyrics++;
 
-    try {
-      // Primero el audio: una canción en la lista sin archivo detrás es una
-      // que aparece y no suena.
-      await addSongFileToDB(song.id, file);
-    } catch (error) {
-      if (isQuotaError(error)) {
-        outcome.stoppedFor = tr('el disco del equipo se quedó sin espacio');
-        break;
-      }
-      outcome.skipped.push({ name: label, reason: tr('no se pudo guardar dentro de Frame') });
-      continue;
-    }
     batch.push(song);
-    if (key) seenSongs.add(key);
+    all.push(song);
+    outcome.ids.set(entry.song.id, song.id);
     outcome.imported++;
     if (song.picture) outcome.covers++;
-    if (lyrics) {
-      await importLyrics(song.id, lyrics).catch(() => undefined);
-      outcome.lyrics++;
-    }
     if (batch.length >= 15) await flush();
   }
   await flush();
+  for (const { id, lyrics } of plan.existingLyrics) await importLyrics(id, lyrics, owner).catch(() => undefined);
   onProgress(plan.entries.length, plan.entries.length, '');
   return outcome;
 }

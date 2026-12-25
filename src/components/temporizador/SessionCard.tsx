@@ -3,7 +3,8 @@ import { Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import WaveBackdrop from '@/components/courses/WaveBackdrop';
 import { useCourse } from '@/context/CourseContext';
-import { IMAGE_UPDATED_EVENT, getImage, type ImageUpdatedDetail } from '@/lib/music-db';
+import { useFilesVersion } from '@/data/files';
+import { imageUrl } from '@/data/images';
 import { formatDurationLabel, sessionSeconds } from '@/lib/duration';
 import { isSessionEditable } from '@/lib/session-edit';
 import { cn } from '@/lib/utils';
@@ -56,34 +57,8 @@ function usePrefersReducedMotion(): boolean {
 
 /** Portadas de varias asignaturas a la vez, al día si cambian (como useStoredImage). */
 export function useCourseImages(courseIds: (string | null)[]): (string | null)[] {
-  const signature = courseIds.map((id) => id ?? '').join('|');
-  const [images, setImages] = useState<Record<string, string | null>>({});
-
-  useEffect(() => {
-    const ids = signature.split('|').filter(Boolean);
-    if (ids.length === 0) return;
-    let alive = true;
-    const load = (id: string) => {
-      void getImage(`courseImage_${id}`)
-        .then((value) => {
-          if (alive) setImages((prev) => (prev[id] === value ? prev : { ...prev, [id]: value }));
-        })
-        .catch(() => undefined);
-    };
-    ids.forEach(load);
-    const onUpdate = (event: Event) => {
-      const key = (event as CustomEvent<ImageUpdatedDetail>).detail?.key ?? '';
-      const id = key.startsWith('courseImage_') ? key.slice('courseImage_'.length) : '';
-      if (id && ids.includes(id)) load(id);
-    };
-    window.addEventListener(IMAGE_UPDATED_EVENT, onUpdate);
-    return () => {
-      alive = false;
-      window.removeEventListener(IMAGE_UPDATED_EVENT, onUpdate);
-    };
-  }, [signature]);
-
-  return courseIds.map((id) => (id ? images[id] ?? null : null));
+  useFilesVersion('imagen');
+  return courseIds.map((id) => id && imageUrl(`courseImage_${id}`));
 }
 
 /** Desfase estable por tarjeta: las de una misma rejilla no cambian a la vez. */

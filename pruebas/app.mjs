@@ -28,7 +28,8 @@ const semilla = (datos, claves) => {
   return `if (!localStorage.getItem('sembrado')) { const c = ${JSON.stringify({ ...todo, sembrado: '1' })}; for (const k in c) localStorage.setItem(k, c[k]); }`;
 };
 
-export async function abrirApp(datos = {}, { claves = {}, args = [], ancho, alto, antes = '' } = {}) {
+/** `bases`: código que se ejecuta en la dirección de Frame antes de abrirla (para sembrar las bases del motor web). */
+export async function abrirApp(datos = {}, { claves = {}, args = [], ancho, alto, antes = '', bases = '' } = {}) {
   const carpeta = mkdtempSync(path.join(os.tmpdir(), 'frame-prueba-'));
   const nav = await abrirNavegador({ args, ancho, alto });
   let programa = null;
@@ -39,7 +40,11 @@ export async function abrirApp(datos = {}, { claves = {}, args = [], ancho, alto
   };
   await arrancar();
   const guion = `${semilla(datos, claves)}\n${antes}`;
-  const p = await nav.pagina(`http://127.0.0.1:${puerto}/`, { antes: guion });
+  const p = await nav.pagina(`http://127.0.0.1:${puerto}/${bases && '__falla'}`, { antes: guion });
+  if (bases) {
+    await p.ev(bases);
+    await p.ir(`http://127.0.0.1:${puerto}/`);
+  }
   const app = {
     ...p, carpeta, puerto: () => puerto,
     /** Lo guardado de esta persona. */

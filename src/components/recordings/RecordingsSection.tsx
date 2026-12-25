@@ -42,7 +42,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import SubjectPicker from '@/components/courses/SubjectPicker';
 import { useCourse } from '@/context/CourseContext';
-import { getRecordingAudio } from '@/lib/music-db';
+import { playable } from '@/data/files';
 import { publishMedia } from '@/lib/now-playing/players';
 import { formatDuration, RECORDING_KIND_LABEL } from '@/lib/recordings';
 import { ImportancePicker, KindPicker } from '@/components/recordings/RecordingPickers';
@@ -83,7 +83,6 @@ function RecordingDetailsDialog({
 
   // Reproductor
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const blobRef = useRef<Blob | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [isAudioLoading, setAudioLoading] = useState(true);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -92,27 +91,26 @@ function RecordingDetailsDialog({
   const [volume, setVolume] = useState(80);
   const [speed, setSpeed] = useState(1);
 
-  // Carga el audio desde IndexedDB al abrir; libera el objectURL al cerrar.
+  // El audio, al abrir; se suelta al cerrar.
   useEffect(() => {
     if (!open) return;
     let alive = true;
-    let url: string | null = null;
+    let release = () => undefined as void;
     setAudioLoading(true);
-    void getRecordingAudio(recording.id)
-      .then((blob) => {
-        if (!alive) return;
-        if (blob) {
-          blobRef.current = blob;
-          url = URL.createObjectURL(blob);
-          setAudioUrl(url);
-        }
+    void playable('grabacion', recording.id)
+      .then((audio) => {
+        if (!alive) return audio?.release();
+        if (!audio) return;
+        release = audio.release;
+        setAudioUrl(audio.url);
       })
+      .catch((error) => console.error('No se pudo leer la grabación', recording.id, error))
       .finally(() => {
         if (alive) setAudioLoading(false);
       });
     return () => {
       alive = false;
-      if (url) URL.revokeObjectURL(url);
+      release();
       setAudioUrl(null);
       setIsPlaying(false);
       setCurrentTime(0);

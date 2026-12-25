@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { deleteImage, saveImage } from '@/lib/music-db';
+import { deleteImage, saveImage } from '@/data/images';
 import { scheduleImageKey } from '@/lib/profile-scope';
 import { CLOUD_APPLIED_EVENT, hasTombstone } from '@/lib/sync-merge';
 import { intlLocale } from '@/lib/i18n';

@@ -1,5 +1,4 @@
-import { deleteImage, getImage, saveImage } from '@/lib/music-db';
-import { forgetMirroredLyrics, mirrorLyrics, readMirroredLyrics } from '@/lib/music-store';
+import { readFile, saveFile } from '@/data/files';
 
 // ============================================================
 // Letras de las canciones: lectura, guardado y ajuste fino.
@@ -32,8 +31,6 @@ export interface SongLyrics {
   /** De dónde la descargaron versiones anteriores (hasta la 1.6.6); se conserva. */
   source?: string;
 }
-
-const lyricsKey = (songId: string) => `lyrics_${songId}`;
 
 /** Créditos que muchos LRC meten como si fueran versos («Letra: …»). */
 const CREDIT =
@@ -106,16 +103,10 @@ export function betterLyrics(a: SongLyrics | null, b: SongLyrics | null): SongLy
 
 /** Letra guardada de una canción, o null si no tiene. */
 export async function storedLyrics(songId: string): Promise<SongLyrics | null> {
-  let raw = await getImage(lyricsKey(songId)).catch(() => null);
-  if (!raw) {
-    // Android pudo vaciar el almacén del motor web: la copia de la carpeta
-    // propia de Frame la devuelve (y se vuelve a guardar donde estaba).
-    raw = await readMirroredLyrics(songId).catch(() => '');
-    if (!raw) return null;
-    await saveImage(lyricsKey(songId), raw).catch(() => undefined);
-  }
   try {
-    const value = JSON.parse(raw) as Partial<SongLyrics>;
+    const file = await readFile('letra', songId);
+    if (!file) return null;
+    const value = JSON.parse(await file.text()) as Partial<SongLyrics>;
     // Marca de «no encontrada» de la antigua búsqueda en internet: sin letra.
     if (value.missing) return null;
     const synced = Array.isArray(value.synced) ? value.synced : [];
@@ -134,17 +125,15 @@ export async function storedLyrics(songId: string): Promise<SongLyrics | null> {
   }
 }
 
-const save = (songId: string, value: SongLyrics) => {
-  const json = JSON.stringify({ v: 4, ...value });
-  mirrorLyrics(songId, json);
-  return saveImage(lyricsKey(songId), json).catch(() => undefined);
-};
+/** `who`: de quién es la canción, si no es de quien tiene Frame abierta. */
+const save = (songId: string, value: SongLyrics, who?: string): Promise<void> =>
+  saveFile('letra', songId, new Blob([JSON.stringify({ v: 4, ...value })], { type: 'application/json' }), { who });
 
 /**
  * Guarda la letra que trajo una canción (al importarla o después). Solo los
  * campos de la letra; un índice antiguo puede traer `source` y se conserva.
  */
-export const importLyrics = (songId: string, lyrics: SongLyrics): Promise<void> =>
+export const importLyrics = (songId: string, lyrics: SongLyrics, who?: string): Promise<void> =>
   save(songId, {
     synced: Array.isArray(lyrics.synced) ? lyrics.synced : [],
     plain: typeof lyrics.plain === 'string' ? lyrics.plain : '',
@@ -152,7 +141,7 @@ export const importLyrics = (songId: string, lyrics: SongLyrics): Promise<void> 
     instrumental: lyrics.instrumental === true,
     offset: typeof lyrics.offset === 'number' ? lyrics.offset : 0,
     ...(typeof lyrics.source === 'string' ? { source: lyrics.source } : {}),
-  });
+  }, who);
 
 /** Ajuste fino de los tiempos de una canción (se guarda con su letra). */
 export async function setLyricsOffset(songId: string, offset: number): Promise<void> {
@@ -160,8 +149,6 @@ export async function setLyricsOffset(songId: string, offset: number): Promise<v
   if (!stored) return;
   await save(songId, { ...stored, offset: Math.round(offset * 10) / 10 });
 }
-
-/** Canción eliminada (o letra quitada): su letra guardada se va con ella. */
 
 /**
  * Lee un archivo de letra (.lrc o .txt) elegido por el usuario. Respeta la
@@ -180,12 +167,6 @@ export function decodeTextFile(bytes: Uint8Array): string {
     return new TextDecoder('windows-1252').decode(bytes);
   }
 }
-
-/** Canción eliminada: su letra guardada se va con ella. */
-export const forgetLyrics = (songId: string): Promise<void> => {
-  forgetMirroredLyrics(songId);
-  return deleteImage(lyricsKey(songId)).catch(() => undefined);
-};
 
 /** Índice de la línea que suena en `seconds` (-1 antes de la primera). */
 export function activeLineIndex(lines: LyricLine[], seconds: number): number {

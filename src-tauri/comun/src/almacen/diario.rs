@@ -232,7 +232,7 @@ impl Abierto {
 }
 
 /// Cambia un archivo de nombre, pisando el que hubiera. Un antivirus que lo está mirando lo suelta enseguida.
-fn mover(de: &Path, a: &Path) -> io::Result<()> {
+pub fn mover(de: &Path, a: &Path) -> io::Result<()> {
     let mut intentos = 0;
     loop {
         match fs::rename(de, a) {

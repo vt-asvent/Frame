@@ -46,6 +46,40 @@
     }
   }
 
+  // --- Lo que pesa: un archivo cada cosa, en la carpeta de su persona ---
+
+  /** { persona: { clase: { nombre: [bytes, cuándo] } } }, como está en el disco. */
+  var archivos = D.archivos || {};
+  function idDe(nombre) { return nombre.split(/[@./]/)[0]; }
+  /** Lo que cambió, venga de esta ventana, de otra o del programa. `cabeza`: la de la orden que lo hizo. */
+  function oye(que, cabeza) {
+    var l = cabeza.split('\n');
+    if (que === 'pasar-archivos') {
+      var de = archivos[l[0]] || {};
+      var a = (archivos[l[1]] = archivos[l[1]] || {});
+      Object.keys(de).forEach(function (clase) {
+        var hay = (a[clase] = a[clase] || {});
+        var ids = {};
+        Object.keys(hay).forEach(function (n) { ids[idDe(n)] = 1; });
+        Object.keys(de[clase]).forEach(function (n) {
+          if (ids[idDe(n)]) return;
+          hay[n] = de[clase][n];
+          delete de[clase][n];
+        });
+      });
+      return window.dispatchEvent(new CustomEvent('frame:archivo', { detail: null }));
+    }
+    var p = l[0].split('/');
+    var clase = ((archivos[p[0]] = archivos[p[0]] || {})[p[1]] = archivos[p[0]][p[1]] || {});
+    var nombre = p.slice(2).join('/');
+    Object.keys(clase).forEach(function (n) { if (idDe(n) === idDe(nombre)) delete clase[n]; });
+    if (que !== 'quitar-archivo') {
+      var n = l[1].split(' ');
+      clase[nombre] = [Number(n[1]), Number(n[2])];
+    }
+    window.dispatchEvent(new CustomEvent('frame:archivo', { detail: { persona: p[0], clase: p[1], id: idDe(nombre) } }));
+  }
+
   /** Un cambio, lo más corto posible: de una lista larga suele cambiar un trozo. */
   function cambio(clave) {
     var b = vivo.get(clave);
@@ -148,6 +182,8 @@
       orden = null;
       real.clear();
       fallo = pedir('vaciar', '');
+      archivos = api.archivos = {};
+      window.dispatchEvent(new CustomEvent('frame:archivo', { detail: null }));
     },
     key: function (i) {
       orden = orden || Array.from(vivo.keys());
@@ -241,7 +277,21 @@
     /** Lo que hubo que rehacer al abrir. */
     avisos: D.avisos || [],
     /** La carpeta de una persona, entera, con sus copias. Después de quitar sus nombres. */
-    olvidar: function (persona) { return !guardar() && pedir('olvidar', persona) === '0'; },
+    olvidar: function (persona) {
+      delete archivos[persona];
+      window.dispatchEvent(new CustomEvent('frame:archivo', { detail: null }));
+      return !guardar() && pedir('olvidar', persona) === '0';
+    },
     llega: llega,
+    archivos: archivos,
+    raiz: D.raiz || '',
+    ver: function (camino) { return '/__almacen/ver/' + D.llave + '/' + camino; },
+    /** Un cambio en los archivos. '' si se hizo, o por qué no. */
+    archivo: function (que, cabeza, base64) {
+      var r = pedir(que, cabeza + '\n' + base64);
+      if (r === '1') oye(que, cabeza);
+      return r === '0' || r === '1' ? '' : r || 'disco';
+    },
+    oye: oye,
   });
 })();

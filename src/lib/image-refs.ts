@@ -1,5 +1,5 @@
 import { IS_ANDROID } from '@/lib/platform';
-import { deleteImage, getImageRecord, saveImage } from '@/lib/music-db';
+import { deleteImage, imageRecord, saveImage, tagOf } from '@/data/images';
 import { fingerprint } from '@/lib/profile-scope';
 import { nativePictureToDataUrl } from '@/lib/native-pictures';
 import { CLOUD_APPLIED_EVENT } from '@/lib/supabase/sync';
@@ -168,13 +168,13 @@ export async function reconcileImageRefs(uid: string): Promise<ImageRefsReport> 
   let notifiedChanged = false;
   for (const ref of readImageRefs(uid)) {
     if (!isEntityImageKey(ref.id)) continue;
-    const local = await getImageRecord(ref.id).catch(() => null);
+    const local = await imageRecord(ref.id).catch(() => null);
     if (ref.kind === 'none') {
       if (local) await deleteImage(ref.id, { fromSync: true }).catch(() => undefined);
       continue;
     }
     if (ref.kind === 'native') {
-      if (local?.recipe === recipeOf(ref)) continue;
+      if (local?.tag === tagOf(recipeOf(ref))) continue;
       const dataUrl = await renderRecipe(ref);
       if (dataUrl) await saveImage(ref.id, dataUrl, { fromSync: true, at: ref.at, recipe: recipeOf(ref) }).catch(() => undefined);
       else report.missing.push(ref);

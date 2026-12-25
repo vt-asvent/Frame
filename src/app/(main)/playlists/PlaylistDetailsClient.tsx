@@ -45,7 +45,7 @@ import WaveBackdrop from '@/components/courses/WaveBackdrop';
 import ImagePickerDialog from '@/components/shared/ImagePickerDialog';
 import { aspectOf } from '@/components/shared/ImageCropper';
 import { setEntityImage, type ImageSource } from '@/lib/image-refs';
-import { useStoredImage } from '@/hooks/use-stored-image';
+import { useStoredImage } from '@/data/images';
 import { cn } from '@/lib/utils';
 import { formatHoursMinutes } from '@/lib/duration';
 import { easedMask, easedVeil } from '@/lib/eased-fade';
@@ -132,11 +132,10 @@ export default function PlaylistDetailsClient({ id }: { id: string }) {
   const playlistId = playlist?.id ?? null;
   // Imagen propia de la cabecera (clave `playlistImage_<id>`, junto a las
   // portadas). Se relee sola: también cuando llega de otro dispositivo.
-  const [customImage, setCustomImage] = useStoredImage(playlistId ? `playlistImage_${playlistId}` : null);
+  const [customImage] = useStoredImage(playlistId ? `playlistImage_${playlistId}` : null);
   const handleSelectImage = async (dataUrl: string, source?: ImageSource) => {
     if (!playlistId) return;
     await setEntityImage(userProfile?.id, `playlistImage_${playlistId}`, dataUrl, source);
-    setCustomImage(dataUrl);
     setImagePickerOpen(false);
   };
 

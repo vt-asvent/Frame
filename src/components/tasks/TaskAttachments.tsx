@@ -29,12 +29,7 @@ import { cn } from '@/lib/utils';
 import { isTauri } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import type { TaskAttachment } from '@/types';
-import {
-  pickAndStoreFiles,
-  readAttachment,
-  storeDroppedFiles,
-  type StoredPick,
-} from '@/lib/file-handles';
+import { pickAndStoreFiles, readAttachment, storeDroppedFiles, type StoredPick } from '@/data/attachments';
 import EchoWord, { EchoHeader } from '@/components/shared/EchoWord';
 import { dateLocale, tr } from '@/lib/i18n';
 
@@ -111,19 +106,19 @@ function AttachmentViewer({
     objectUrlRef.current = null;
     setObjectUrl(null);
 
-    const resolved = await readAttachment(id);
-    if (!resolved) {
+    const found = await readAttachment(id);
+    if (!found) {
       setState('missing');
       return;
     }
-    setFile(resolved.file);
+    setFile(found);
 
-    const mime = resolved.file.type;
-    if (isText(mime, resolved.file.name)) {
+    const mime = found.type;
+    if (isText(mime, found.name)) {
       // Solo la cabecera: un log de 40 MB no debe tumbar la ventana.
-      setText(await resolved.file.slice(0, 200_000).text());
+      setText(await found.slice(0, 200_000).text());
     } else if (isPdf(mime) || isImage(mime) || isAudio(mime)) {
-      const url = URL.createObjectURL(resolved.file);
+      const url = URL.createObjectURL(found);
       objectUrlRef.current = url;
       setObjectUrl(url);
     }

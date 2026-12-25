@@ -1,4 +1,5 @@
-import { deleteRecordingAudio } from '@/lib/music-db';
+import { dropFile, filesHere } from '@/data/files';
+import { stored } from '@/data/stored';
 import { CLOUD_APPLIED_EVENT, deletedIds } from '@/lib/sync-merge';
 
 // ============================================================
@@ -14,15 +15,9 @@ import { CLOUD_APPLIED_EVENT, deletedIds } from '@/lib/sync-merge';
 
 export function startRecordingsSweep(uid: string): () => void {
   const sweep = () => {
-    let here: { id?: string }[] = [];
-    try {
-      const stored: unknown = JSON.parse(localStorage.getItem(`recordings_${uid}`) ?? '[]');
-      if (Array.isArray(stored)) here = stored as { id?: string }[];
-    } catch {
-      return; // fichas ilegibles: no se borra nada
-    }
-    const alive = new Set(here.map((record) => record?.id));
-    for (const id of deletedIds(uid, 'recordings')) if (!alive.has(id)) void deleteRecordingAudio(id).catch(() => undefined);
+    const alive = new Set(stored(uid, 'recordings').map((record) => record.id));
+    const here = new Set(filesHere('grabacion', uid));
+    for (const id of deletedIds(uid, 'recordings')) if (!alive.has(id) && here.has(id)) void dropFile('grabacion', id, uid).catch(() => undefined);
   };
   window.addEventListener(CLOUD_APPLIED_EVENT, sweep);
   sweep();

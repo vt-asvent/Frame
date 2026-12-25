@@ -1,0 +1,274 @@
+import { useSyncExternalStore } from 'react';
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import { fileOf, saveFile } from '@/data/files';
+import { edit } from '@/data/stored';
+import { IS_ANDROID } from '@/lib/platform';
+import { draftSaved, draftWriter, dropDraft, takeRescue, type DraftWriter } from '@/lib/recording-draft';
+import type { Recording } from '@/types';
+
+// ============================================================
+// La grabadora de voz: una sola, y fuera de las pantallas.
+//
+// El recuadro solo la enseña: cerrarlo no corta nada. El audio va llegando a su
+// archivo mientras se graba (recording-draft.ts); al terminar ya está guardado y
+// solo falta su ficha.
+//
+// Lo grabado se cuenta por el audio que llega, no por la hora: si la laptop se
+// duerme a media clase, la noche no es grabación.
+// ============================================================
+
+export type StopReason = 'user' | 'max' | 'error';
+type Phase = 'idle' | 'asking' | 'recording' | 'paused' | 'stopping' | 'ready' | 'saving';
+
+/** Cada cuánto entrega audio el motor web. */
+const TIMESLICE_MS = 1000;
+/** Un silencio así entre dos entregas es el equipo dormido. */
+const ASLEEP_MS = 10_000;
+/** Más corta que esto no llega a ser audio útil. */
+const MIN_MS = 1000;
+
+interface Take {
+  uid: string | null;
+  id: string;
+  mime: string;
+  recordedAt: string;
+  /** Lo grabado hasta la última entrega, y cuándo fue (`null`: en pausa o acabada). */
+  ms: number;
+  since: number | null;
+  chunks: Blob[];
+  writer: DraftWriter | null;
+  /** El audio entero en su archivo. */
+  stored: Promise<boolean>;
+}
+
+interface Snapshot {
+  phase: Phase;
+  recordedAt: string;
+}
+
+let now: Snapshot = { phase: 'idle', recordedAt: '' };
+let take: Take | null = null;
+let media: MediaRecorder | null = null;
+let stream: MediaStream | null = null;
+let limitMs = Infinity;
+let ticker = 0;
+let why: StopReason = 'user';
+
+const listeners = new Set<() => void>();
+const set = (phase: Phase): void => {
+  now = { phase, recordedAt: take?.recordedAt ?? '' };
+  listeners.forEach((listener) => listener());
+};
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+export const useRecorder = (): Snapshot => useSyncExternalStore(subscribe, () => now);
+
+/** ¿Hay una grabación que se perdería al cerrar? (grabando, en pausa o sin su ficha todavía) */
+export const isRecorderBusy = (): boolean => now.phase !== 'idle' && now.phase !== 'asking';
+export const subscribeRecorder = subscribe;
+
+/** Lo que se cuenta a quien enseña la grabadora. */
+export interface RecorderNotice {
+  /** `ready`: terminó y espera su ficha. `empty`: no se llegó a oír nada. `microphone`: no dieron el micrófono. */
+  what: 'ready' | 'empty' | 'microphone' | 'rescued';
+  reason?: StopReason;
+  recordedAt?: string;
+}
+let tell: ((notice: RecorderNotice) => void) | null = null;
+export const onRecorder = (listener: typeof tell): void => void (tell = listener);
+
+/** Por dónde empieza el audio en cada formato: MP4 (AAC) se abre en cualquier reproductor; en Android, Opus pesa un tercio. */
+function pickMime(): string {
+  const wanted = IS_ANDROID
+    ? ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
+    : ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'];
+  return wanted.find((type) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(type)) ?? '';
+}
+/** Voz, no música. 96 kb/s es lo mínimo que acepta el codificador AAC de Windows; Opus es nítido a 32. */
+const bitsFor = (mime: string): number => (mime.startsWith('audio/mp4') ? 96_000 : IS_ANDROID ? 32_000 : 64_000);
+
+/** Suma lo que pasó desde la última entrega. */
+function count(t: Take): void {
+  if (t.since === null) return;
+  const gap = performance.now() - t.since;
+  t.ms += gap > ASLEEP_MS ? TIMESLICE_MS : gap;
+  t.since = performance.now();
+}
+/** Lo grabado hasta este instante (ms). */
+export function recordedMs(): number {
+  if (!take) return 0;
+  return take.ms + (take.since === null ? 0 : Math.min(performance.now() - take.since, 2 * TIMESLICE_MS));
+}
+
+function release(): void {
+  clearInterval(ticker);
+  stream?.getTracks().forEach((track) => track.stop());
+  stream = null;
+  media = null;
+  // Android corta el micrófono a quien no está delante, salvo con su aviso puesto (RecordingService.kt).
+  if (IS_ANDROID) void invoke('recording_guard', { on: false }).catch(() => undefined);
+}
+
+function finished(t: Take): void {
+  t.since = null;
+  release();
+  if (t.chunks.length === 0 || t.ms < MIN_MS) {
+    take = null;
+    if (t.uid) void dropDraft(t.uid, t.id).catch((error) => console.error('No se pudo quitar una grabación vacía', error));
+    set('idle');
+    return tell?.({ what: 'empty' });
+  }
+  t.stored = (t.writer?.finish(t.ms) ?? Promise.reject(new Error('sin perfil'))).then(
+    () => true,
+    (error) => {
+      console.error('La grabación no cabe todavía en el equipo', error);
+      return false;
+    }
+  );
+  set('ready');
+  tell?.({ what: 'ready', reason: why, recordedAt: t.recordedAt });
+}
+
+/** Pide el micrófono y empieza. Si mientras tanto se cancela, el permiso que llegue tarde no graba nada. */
+export async function startRecording(uid: string | null, maxMinutes: number): Promise<void> {
+  if (now.phase !== 'idle') return;
+  limitMs = maxMinutes * 60_000;
+  why = 'user';
+  set('asking');
+  try {
+    // El aviso de Android, antes que el micrófono: sin él, no lo daría en segundo plano.
+    const got = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true } });
+    if ((now.phase as Phase) !== 'asking') return got.getTracks().forEach((track) => track.stop());
+    if (IS_ANDROID) await invoke('recording_guard', { on: true }).catch((error) => console.error('Sin aviso de grabación', error));
+    stream = got;
+    const mimeType = pickMime();
+    const recorder = new MediaRecorder(got, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: bitsFor(mimeType) });
+    const mime = recorder.mimeType || 'audio/webm';
+    const t: Take = { uid, id: crypto.randomUUID(), mime, recordedAt: new Date().toISOString(), ms: 0, since: performance.now(), chunks: [], writer: null, stored: Promise.resolve(false) };
+    if (uid) t.writer = draftWriter(uid, t);
+    recorder.ondataavailable = ({ data }) => {
+      count(t);
+      if (!data?.size) return;
+      t.chunks.push(data);
+      if (recorder.state !== 'inactive') t.writer?.add(data, t.ms);
+    };
+    recorder.onerror = (event) => {
+      console.error('Error de la grabadora', event);
+      stopRecording('error');
+    };
+    // También si se para sola: lo grabado se conserva.
+    recorder.onstop = () => finished(t);
+    // Micrófono desenchufado a media clase.
+    got.getAudioTracks().forEach((track) => (track.onended = () => stopRecording('error')));
+    recorder.start(TIMESLICE_MS);
+    take = t;
+    media = recorder;
+    ticker = window.setInterval(() => {
+      if (recordedMs() >= limitMs) stopRecording('max');
+      else if (now.phase === 'recording' && recorder.state === 'inactive') stopRecording('error');
+    }, 500);
+    set('recording');
+  } catch (error) {
+    console.error('No se pudo iniciar la grabación', error);
+    release();
+    take = null;
+    if ((now.phase as Phase) !== 'asking') return;
+    set('idle');
+    tell?.({ what: 'microphone' });
+  }
+}
+
+/** Cierra el recuadro antes de que den el micrófono: no se graba. */
+export function cancelAsking(): void {
+  if (now.phase === 'asking') set('idle');
+}
+
+export function togglePause(): void {
+  if (!take || !media) return;
+  if (media.state === 'recording') {
+    count(take);
+    take.since = null;
+    media.pause();
+    set('paused');
+  } else if (media.state === 'paused') {
+    media.resume();
+    take.since = performance.now();
+    set('recording');
+  }
+}
+
+/** El tope se puede mover mientras se graba. */
+export const setRecordingLimit = (minutes: number): void => void (limitMs = minutes * 60_000);
+
+export function stopRecording(reason: StopReason): void {
+  if (!take || !media || (now.phase !== 'recording' && now.phase !== 'paused')) return;
+  why = reason;
+  count(take);
+  const t = take;
+  set('stopping');
+  try {
+    if (media.state === 'inactive') finished(t);
+    else media.stop();
+  } catch (error) {
+    console.error('No se pudo detener la grabación', error);
+    finished(t);
+  }
+}
+
+export type RecordingCard = Pick<Recording, 'name' | 'description' | 'importance' | 'kind' | 'courseId'>;
+
+/** `saved`: está. `inside`: está dentro de Frame, pero no se pudo dejar el archivo en Documentos. `failed`: no cabe; sigue en memoria. */
+export async function saveRecording(card: RecordingCard): Promise<'saved' | 'inside' | 'failed'> {
+  const t = take;
+  if (!t || now.phase !== 'ready' || !t.uid) return 'failed';
+  set('saving');
+  const { uid, id, mime } = t;
+  let where: 'saved' | 'inside' | 'failed' = 'saved';
+  const whole =
+    (await t.stored) ||
+    (await saveFile('grabacion', id, new Blob(t.chunks, { type: mime }), { who: uid }).then(
+      () => true,
+      () => false
+    ));
+  const recording: Recording = { ...card, id, recordedAt: t.recordedAt, durationSec: Math.max(1, Math.round(t.ms / 1000)), mimeType: mime };
+  if (whole && isTauri()) {
+    // Y una copia que la persona ve, en Documentos\Frame\Grabaciones. La hace el programa, de archivo a archivo.
+    try {
+      const copy = await invoke<{ path: string; format: string }>('save_recording', { from: `${uid}/${fileOf('grabacion', id, uid)?.path}`, fileName: card.name });
+      recording.filePath = copy.path;
+      recording.fileFormat = copy.format;
+    } catch (error) {
+      console.error('La copia en Documentos no se pudo hacer', error);
+      where = 'inside';
+    }
+  }
+  if (!whole || !edit(uid, 'recordings', (list) => [...list, recording])) {
+    set('ready');
+    return 'failed';
+  }
+  draftSaved(uid, id);
+  take = null;
+  set('idle');
+  return where;
+}
+
+/** La persona no la quiere: se va también del disco. */
+export async function discardRecording(): Promise<void> {
+  const t = take;
+  if (!t || now.phase !== 'ready') return;
+  await t.stored;
+  if (t.uid) await dropDraft(t.uid, t.id);
+  take = null;
+  set('idle');
+}
+
+/** Al abrir Frame: lo que quedó sin guardar la última vez vuelve al mismo sitio. */
+export async function rescueRecording(uid: string): Promise<void> {
+  const draft = await takeRescue(uid);
+  if (!draft || now.phase !== 'idle') return;
+  take = { ...draft, uid, ms: Math.max(MIN_MS, draft.durationMs), since: null, chunks: [], writer: null, stored: Promise.resolve(true) };
+  set('ready');
+  tell?.({ what: 'rescued', recordedAt: draft.recordedAt });
+}

@@ -9,7 +9,7 @@ import { TaskCard } from '@/components/tasks/TaskCard';
 import WaveBackdrop from '@/components/courses/WaveBackdrop';
 import { useCourse } from '@/context/CourseContext';
 import { useRouter } from '@/lib/navigation';
-import { useStoredImage } from '@/hooks/use-stored-image';
+import { useStoredImage } from '@/data/images';
 import { useTodayKey } from '@/hooks/use-today';
 import { useTimerTime } from '@/lib/timer-clock';
 import { study } from '@/data/study-clock';

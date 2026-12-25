@@ -1,4 +1,4 @@
-import type { Song } from '@/types';
+import type { Song, StoredSong } from '@/types';
 import { safeWrite } from '@/lib/safe-storage';
 import { songKey } from '@/lib/song-keys';
 
@@ -60,7 +60,7 @@ export function setSongFavorite(uid: string, song: Pick<Song, 'title' | 'artist'
  * Las canciones cuyo corazón no coincide con la lista, ya corregidas. La
  * primera vez en este dispositivo, antes suma a la lista sus favoritos.
  */
-export function favoritesToApply(uid: string, songs: Song[]): Song[] {
+export function favoritesToApply(uid: string, songs: StoredSong[]): StoredSong[] {
   const keys = readFavoriteKeys(uid);
   if (localStorage.getItem(seededKey(uid)) !== '1') {
     let added = false;
@@ -79,7 +79,7 @@ export function favoritesToApply(uid: string, songs: Song[]): Song[] {
       /* se volverá a sumar: es idempotente */
     }
   }
-  const changed: Song[] = [];
+  const changed: StoredSong[] = [];
   for (const song of songs) {
     const favorite = keys.has(songKey(song));
     if (Boolean(song.isFavorite) !== favorite) changed.push({ ...song, isFavorite: favorite });

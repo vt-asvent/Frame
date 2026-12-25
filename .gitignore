@@ -15,7 +15,7 @@ src-tauri/gen/
 Thumbs.db
 *.log
 
-# Mapas de fuente de cada versión (los guarda scripts/guardar-mapas.mjs)
+# Mapas de fuente de cada versión (los guarda scripts/mapas.ts)
 sourcemaps/
 
 # Copias de cuentas borradas: datos personales, nunca a un repositorio

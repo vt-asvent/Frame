@@ -107,15 +107,19 @@ pub fn create(app: &tauri::App) -> tauri::Result<WebviewWindow> {
             }
         });
     }
-    let window = build().or_else(|error| {
+    build().or_else(|error| {
         if !owns_media() {
             return Err(error);
         }
         eprintln!("[ventana] sin el ajuste propio: {error}");
         TUNED.store(false, Ordering::SeqCst);
         build()
-    });
-    window
+    }).inspect(|window| {
+        #[cfg(windows)]
+        crate::links::listen(window, OWN);
+        #[cfg(not(windows))]
+        let _ = window;
+    })
 }
 
 /// ¿Con el ajuste propio o sin él? Lo preferido, salvo que otro motor tenga la

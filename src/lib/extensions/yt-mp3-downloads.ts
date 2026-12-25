@@ -20,7 +20,7 @@ import { MIN_ENGINE, ensureEngine, versionBelow } from '@/lib/extensions/engine-
 import { cleanTitle, findSongLyrics, firstArtist } from '@/lib/extensions/yt-mp3-lyrics';
 import { findOfficialRelease, findSongVideo, songOfVideo, squareFromThumbnail } from '@/lib/extensions/yt-mp3-match';
 import { memorySource, planMusicImport, releaseMemorySource, storeImportedSongs } from '@/lib/music-import';
-import { getImage, saveImage } from '@/lib/music-db';
+import { readFile, saveFile } from '@/data/files';
 import { foldName } from '@/lib/song-names';
 import { trackEvent } from '@/lib/telemetry';
 import { decimalText, errorText, tr } from '@/lib/i18n';
@@ -377,7 +377,7 @@ class SongSet {
 // cada vez que se relee la lista. Va con lo demás de Música (IndexedDB), no en
 // localStorage, y no viaja: lo descargado es de este equipo.
 
-const INDEX_PREFIX = 'musicDownloaded_';
+const INDEX = 'musicDownloaded';
 const INDEX_LIMIT = 9000;
 /** Clave del pedido → id de la canción en la biblioteca. */
 let downloaded = new Map<string, string>();
@@ -395,10 +395,10 @@ function requestKeys(wanted: WantedSong): string[] {
 }
 
 async function loadDownloaded(profile: string) {
-  const raw = await getImage(INDEX_PREFIX + profile).catch(() => null);
-  if (uid !== profile || !raw) return;
   try {
-    const list = JSON.parse(raw) as unknown;
+    const file = await readFile('indice', INDEX, profile);
+    if (uid !== profile || !file) return;
+    const list = JSON.parse(await file.text()) as unknown;
     if (!Array.isArray(list)) return;
     const stored = list.filter((pair): pair is [string, string] => Array.isArray(pair) && typeof pair[0] === 'string' && typeof pair[1] === 'string');
     // (Lo anotado mientras se leía, encima.)
@@ -411,7 +411,7 @@ async function loadDownloaded(profile: string) {
 function saveDownloaded() {
   window.clearTimeout(indexTimer);
   indexTimer = 0;
-  if (uid) void saveImage(INDEX_PREFIX + uid, JSON.stringify([...downloaded])).catch(() => undefined);
+  if (uid) void saveFile('indice', INDEX, new Blob([JSON.stringify([...downloaded])], { type: 'application/json' }), { who: uid }).catch(() => undefined);
 }
 
 function rememberDownloaded(wanted: WantedSong, songId: string) {
@@ -1363,7 +1363,7 @@ function alreadyHave(item: DownloadItem, title: string, artist: string, duration
 async function importItem(client: EngineClient, item: DownloadItem) {
   const owner = host;
   const profile = uid;
-  if (!owner) return;
+  if (!owner || !profile) return;
   if (!item.job) {
     patch(item.id, { state: 'waiting', progress: 0, downloaded: 0 });
     return;
@@ -1396,15 +1396,12 @@ async function importItem(client: EngineClient, item: DownloadItem) {
         const outcome = await storeImportedSongs(
           plan,
           library,
+          profile,
           () => undefined,
-          async (songs) => {
-            // Se cambió de perfil a mitad: la canción no entra en la biblioteca de otro.
-            if (uid !== profile) throw new Error(tr('No se pudo añadir a tu biblioteca.'));
-            songId = songs[0]?.id ?? songId;
-            await owner.addSongs(songs);
-          },
+          (songs) => owner.addSongs(songs),
           () => uid !== profile
         );
+        songId = [...outcome.ids.values()][0] ?? songId;
         stoppedFor = outcome.stoppedFor;
         reason = outcome.skipped[0]?.reason ?? outcome.stoppedFor;
       }

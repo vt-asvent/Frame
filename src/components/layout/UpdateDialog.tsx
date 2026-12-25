@@ -17,7 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import EchoWord from '@/components/shared/EchoWord';
 import { useUpdateState } from '@/components/layout/UpdateBadge';
 import { useCourse } from '@/context/CourseContext';
-import { isRecorderBusy, subscribeRecorderBusy } from '@/lib/recordings';
+import { isRecorderBusy, subscribeRecorder } from '@/lib/recordings';
 import {
   closeUpdateDialog,
   estimateUpdate,
@@ -101,7 +101,7 @@ function useSmoothCountdown(target: number, active: boolean): number {
 export default function UpdateDialog() {
   const update = useUpdateState();
   const { isTimerActive, isPlaying } = useCourse();
-  const recording = useSyncExternalStore(subscribeRecorderBusy, isRecorderBusy, isRecorderBusy);
+  const recording = useSyncExternalStore(subscribeRecorder, isRecorderBusy, isRecorderBusy);
   const { phase, version, dialogOpen, error, required } = update;
   const [now, setNow] = useState(() => performance.now());
 

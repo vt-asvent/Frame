@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ArrowLeft, Check, Inbox, Layers, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useCourse } from '@/context/CourseContext';
-import { getImage } from '@/lib/music-db';
+import { useFilesVersion } from '@/data/files';
+import { imageUrl } from '@/data/images';
 import { cn } from '@/lib/utils';
 import WaveBackdrop from '@/components/courses/WaveBackdrop';
 import { useCardImageStyle } from '@/lib/card-image-height';
@@ -33,27 +34,8 @@ const LOOSE = '__loose__';
  * `spaceImage_<id>` y las asignaturas en `courseImage_<id>`.
  */
 function SubjectCover({ imageKeys, className }: { imageKeys: string[]; className?: string }) {
-  const [image, setImage] = useState<string | null>(null);
-  const signature = imageKeys.join('|');
-
-  useEffect(() => {
-    let alive = true;
-    setImage(null);
-    void (async () => {
-      for (const key of signature.split('|')) {
-        if (!key) continue;
-        const found = await getImage(key);
-        if (!alive) return;
-        if (found) {
-          setImage(found);
-          return;
-        }
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [signature]);
+  useFilesVersion('imagen');
+  const image = imageKeys.map(imageUrl).find(Boolean);
 
   return (
     <span className={cn('relative block overflow-hidden bg-accent', className)}>

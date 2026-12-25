@@ -5,8 +5,8 @@ import { pendingChanges } from '@/lib/sync-merge';
 import { SYNC_RECHECK_EVENT, getSyncStatus, subscribeSyncStatus } from '@/lib/sync-status';
 import { IMAGE_REFS_EVENT, entityOfImage, imageRefsReport } from '@/lib/image-refs';
 import { describeSongKey, isSongKey, libraryIds, subscribeLibrary } from '@/lib/song-keys';
-import { hasAttachment } from '@/lib/file-handles';
-import { listImageKeys, listRecordingAudioIds } from '@/lib/music-db';
+import { hasAttachment } from '@/data/attachments';
+import { fileIds, hasFile } from '@/data/files';
 import { richNoteToLine } from '@/lib/rich-note';
 import { monthName } from '@/lib/timetable';
 import { CLOUD_APPLIED_EVENT } from '@/lib/supabase/sync';
@@ -251,10 +251,9 @@ export async function computeSyncIssues(uid: string): Promise<SyncIssue[]> {
       }
     }
   }
-  const imageKeys = new Set(await listImageKeys().catch(() => [] as string[]));
   const courses = Array.isArray(data.courses) ? (data.courses as { id?: string; name?: string }[]) : [];
   for (const note of Array.isArray(data.notes) ? (data.notes as Record<string, unknown>[]) : []) {
-    if (note.kind !== 'file' || imageKeys.has(`noteFile_${note.id}`)) continue;
+    if (note.kind !== 'file' || (await hasFile('documento', String(note.id), uid).catch(() => true))) continue;
     const course = courses.find((item) => item.id === note.courseId);
     issues.push({
       id: `note-file:${note.id}`,
@@ -269,7 +268,7 @@ export async function computeSyncIssues(uid: string): Promise<SyncIssue[]> {
   // --- 6. Grabaciones cuyo audio está en otro dispositivo ---
   const recordings = Array.isArray(data.recordings) ? (data.recordings as { id?: string; name?: string }[]) : [];
   if (recordings.length > 0) {
-    const audios = await listRecordingAudioIds().catch(() => null);
+    const audios = await fileIds('grabacion', uid).catch(() => null);
     for (const recording of audios ? recordings : []) {
       if (!recording.id || audios!.has(recording.id)) continue;
       issues.push({

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import Image from '@/lib/image';
 import { useCourse } from '@/context/CourseContext';
 import { useRouter } from '@/lib/navigation';
-import { getSongFileFromDB } from '@/lib/music-db';
+import { playable } from '@/data/files';
 import { Slider } from '@/components/ui/slider';
 import { Button } from '@/components/ui/button';
 import {
@@ -91,7 +91,7 @@ export default function MusicPlayer() {
         isPlayingRef.current = isPlaying;
     });
 
-    // Una canción sin audio utilizable (blob perdido en IndexedDB o descarga
+    // Una canción sin audio utilizable (un archivo que ya no está o una descarga
     // corrupta) dejaba el reproductor congelado al final de la pista anterior:
     // aquí se salta sola en lugar de quedarse parada.
     const skipUnplayableSong = useCallback(() => {
@@ -106,7 +106,7 @@ export default function MusicPlayer() {
     }, []);
 
     useEffect(() => {
-        let objectUrl: string | null = null;
+        let release = () => undefined as void;
         let cancelled = false;
         const song = currentSong;
 
@@ -115,18 +115,18 @@ export default function MusicPlayer() {
             return;
         }
 
-        getSongFileFromDB(song.id)
-            .then(file => {
-                if (cancelled) return;
-                if (!file) {
+        playable('cancion', song.id, song.owner)
+            .then(audio => {
+                if (cancelled) return audio?.release();
+                if (!audio) {
                     setAudioSrc(undefined);
                     skipUnplayableSong();
                     return;
                 }
                 skipAttemptsRef.current = 0;
-                objectUrl = URL.createObjectURL(file);
-                sourceRef.current = { src: objectUrl, songId: song.id };
-                setAudioSrc(objectUrl);
+                release = audio.release;
+                sourceRef.current = { src: audio.url, songId: song.id };
+                setAudioSrc(audio.url);
             })
             .catch(error => {
                 if (cancelled) return;
@@ -137,9 +137,7 @@ export default function MusicPlayer() {
 
         return () => {
             cancelled = true;
-            if (objectUrl) {
-                URL.revokeObjectURL(objectUrl);
-            }
+            release();
         };
     }, [currentSong?.id, skipUnplayableSong]);
 

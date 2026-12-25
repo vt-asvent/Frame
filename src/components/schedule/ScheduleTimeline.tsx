@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, LocateFixed } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import WaveBackdrop from '@/components/courses/WaveBackdrop';
 import { useCourse } from '@/context/CourseContext';
-import { useStoredImage } from '@/hooks/use-stored-image';
+import { useStoredImage } from '@/data/images';
 import { useCardImageRatio } from '@/lib/card-image-height';
 import { linkedCourse, useSubjectLinks } from '@/lib/timetable-links';
 import {
@@ -256,7 +256,7 @@ function ClassCard({ uid, occurrence, left, width, now, today, onFix }: { uid: s
   const own = courses ?? [];
   // La asignatura de Frame de esta clase: su imagen y su nombre.
   const course = useMemo(() => linkedCourse(courses ?? [], links, item.subject), [courses, links, item.subject]);
-  const [image, , imageRead] = useStoredImage(course ? `courseImage_${course.id}` : null);
+  const [image, imageRead] = useStoredImage(course ? `courseImage_${course.id}` : null);
   // Una imagen guardada que ya no se puede pintar (dañada): como si no la tuviera.
   const [broken, setBroken] = useState(false);
   useEffect(() => setBroken(false), [image]);

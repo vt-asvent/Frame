@@ -34,7 +34,7 @@ import PreviewMiniPlayer from '@/components/music/PreviewMiniPlayer';
 import FrameLogo from '@/components/layout/FrameLogo';
 import UpdateBadge, { useUpdateAvailable } from '@/components/layout/UpdateBadge';
 import GuestLinkBadge from '@/components/layout/GuestLinkBadge';
-import { useStoredImage } from '@/hooks/use-stored-image';
+import { useStoredImage } from '@/data/images';
 import { GmailNavIcon } from '@/components/integrations/GmailPanel';
 import { ClassroomNavIcon } from '@/components/integrations/ClassroomIcon';
 import { DriveNavIcon } from '@/components/integrations/DriveIcon';

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getImage } from '@/lib/music-db';
+import { imageData } from '@/data/images';
 import { NubeAuthError, nubeCall, sessionProblemText, nubeVuelve } from '@/lib/nube';
 import { getSupabase } from '@/lib/supabase/client';
 import { localImageKey, readTimetables, tidyClasses, updateTimetable } from '@/lib/timetable';
@@ -77,7 +77,7 @@ export async function readTimetable(uid: string, id: string, courses: readonly {
   window.dispatchEvent(new Event(READING_CHANGED));
   try {
     if (!getSupabase() || !navigator.onLine) throw new Error(tr('Sin conexión: vuelve a intentarlo cuando tengas internet.'));
-    const photo = await getImage(localImageKey(uid, timetable));
+    const photo = await imageData(localImageKey(uid, timetable));
     if (!photo) throw new Error(tr('La foto de este horario aún no llega a este dispositivo.'));
     // La sesión la resuelve nube.ts: sin cuenta aquí, cerrada en la nube, o sin poder comprobarla ahora.
     const response = await nubeCall('/app/horario', {

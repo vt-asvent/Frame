@@ -14,17 +14,18 @@ import { errorText, tr } from '@/lib/i18n';
 // sí lo dice, y trae «Mostrar» para verlo en su carpeta.
 // ============================================================
 
-/** `source`: el archivo, o su data URL. Devuelve si la copia quedó guardada. */
+/** `source`: el archivo, su `data:`, o dónde lo guarda Frame (así lo copia el programa, sin pasar por aquí). Devuelve si quedó guardada. */
 export function useSaveCopy() {
   const { toast } = useToast();
 
   return useCallback(
-    async (source: Blob | string, fileName: string): Promise<boolean> => {
+    async (source: Blob | string | { stored: string }, fileName: string): Promise<boolean> => {
       if (!isTauri()) {
-        if (typeof source !== 'string') {
+        if (source instanceof Blob) {
           browserDownload(source, fileName);
           return true;
         }
+        if (typeof source !== 'string') return false;
         const link = document.createElement('a');
         link.href = source;
         link.download = fileName;
@@ -32,8 +33,10 @@ export function useSaveCopy() {
         return true;
       }
       try {
-        const dataBase64 = typeof source === 'string' ? source.split(',')[1] ?? '' : await blobToBase64(source);
-        const path = await invoke<string>('save_file_copy', { fileName, dataBase64 });
+        const path =
+          typeof source === 'string' || source instanceof Blob
+            ? await invoke<string>('save_file_copy', { fileName, dataBase64: typeof source === 'string' ? (source.split(',')[1] ?? '') : await blobToBase64(source) })
+            : await invoke<string>('save_stored_copy', { from: source.stored, fileName });
         const savedName = path.split(/[\\/]/).pop() || fileName;
         toast({
           title: tr('Copia guardada'),

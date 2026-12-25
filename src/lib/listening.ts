@@ -3,8 +3,10 @@ import { addDays, endOfMonth, endOfWeek, endOfYear, format, startOfMonth, startO
 import type { Song } from '@/types';
 import { formatHoursMinutes } from '@/lib/duration';
 import { intlLocale, tr } from '@/lib/i18n';
+import { dropFile, filesHere, readFile, saveFile } from '@/data/files';
 import { UNKNOWN_ARTIST } from '@/lib/enum-labels';
 import { songTitle } from '@/lib/music-search';
+import { safeRead, safeRemove, safeWrite, together } from '@/lib/safe-storage';
 import { songKey } from '@/lib/song-keys';
 
 // ============================================================
@@ -20,15 +22,12 @@ import { songKey } from '@/lib/song-keys';
 // Una reproducción cuenta a los 30 s escuchados (a la mitad, si la canción
 // dura menos de un minuto) y una sola vez por escucha; repetirla cuenta otra.
 //
-// Se guarda por perfil y por día LOCAL en una base propia (`frame-escucha`):
-// cada día lleva sus canciones (por su clave de título y artista, la misma en
-// todos los dispositivos), sus playlists y sus artistas, más un total de
-// siempre. Nada sale del equipo: no viaja ni va a la telemetría.
+// Se guarda por perfil y por día LOCAL: cada día lleva sus canciones (por su
+// clave de título y artista, la misma en todos los dispositivos), sus playlists
+// y sus artistas. El mes en curso está a mano; los que se cierran pasan a un
+// archivo cada uno. Nada sale del equipo: no viaja ni va a la telemetría.
 // ============================================================
 
-export const LISTENING_DB_NAME = 'frame-escucha';
-const STORE = 'dias';
-const TOTAL_DAY = '*';
 /** Aviso a las vistas cuando hay datos nuevos guardados. */
 export const LISTENING_EVENT = 'frame:listening';
 /** Cada cuánto se guarda mientras suena (además de al pausar o cambiar). */
@@ -51,9 +50,7 @@ export interface NamedTally {
 }
 
 export interface DayRecord {
-  id: string;
-  owner: string;
-  /** AAAA-MM-DD local, o «*» para el total de siempre. */
+  /** AAAA-MM-DD local. */
   day: string;
   s: number;
   p: number;
@@ -62,7 +59,7 @@ export interface DayRecord {
   artists: Record<string, NamedTally>;
 }
 
-const emptyRecord = (owner: string, day: string): DayRecord => ({ id: `${owner}|${day}`, owner, day, s: 0, p: 0, songs: {}, lists: {}, artists: {} });
+const emptyRecord = (day: string): DayRecord => ({ day, s: 0, p: 0, songs: {}, lists: {}, artists: {} });
 
 export const dayKeyOf = (date: Date): string => format(date, 'yyyy-MM-dd');
 
@@ -95,101 +92,85 @@ const foldName = (name: string) =>
     .trim();
 
 // ------------------------------------------------------------
-// Base de datos
+// Dónde está
 // ------------------------------------------------------------
 
-let dbPromise: Promise<IDBDatabase> | null = null;
+type Days = Record<string, DayRecord>;
+/** En el archivo de un mes, de qué invitados ya se sumó: repetirlo tras un corte no cuenta nada dos veces. */
+const JOINED = '+';
+const monthOf = (day: string): string => day.slice(0, 7);
+const keyOf = (owner: string) => `listening_${owner}`;
+/** Los días del mes en curso. */
+const recent = (owner: string): Days => safeRead<Days>(keyOf(owner), {});
 
-function openDb(): Promise<IDBDatabase> {
-  if (dbPromise) return dbPromise;
-  dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') {
-      reject(new Error('IndexedDB no disponible'));
-      return;
-    }
-    const request = indexedDB.open(LISTENING_DB_NAME, 1);
-    request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains(STORE)) request.result.createObjectStore(STORE, { keyPath: 'id' });
-    };
-    request.onsuccess = () => {
-      const db = request.result;
-      // Si otra pestaña (o el borrado de la cuenta) pide cerrarla, se cierra.
-      db.onversionchange = () => {
-        db.close();
-        dbPromise = null;
-      };
-      resolve(db);
-    };
-    request.onerror = () => reject(request.error);
-  }).catch((error) => {
-    dbPromise = null;
-    throw error;
-  });
-  return dbPromise;
+async function readMonth(owner: string, month: string): Promise<Days> {
+  const file = await readFile('escucha', month, owner);
+  return file ? (JSON.parse(await file.text()) as Days) : {};
 }
 
-/** Para borrar la base entera: sin cerrar la conexión, el borrado se bloquea. */
-export function closeListeningDb(): void {
-  void dbPromise?.then((db) => db.close()).catch(() => undefined);
-  dbPromise = null;
+const saveMonth = (owner: string, month: string, days: Days): Promise<void> =>
+  saveFile('escucha', month, new Blob([JSON.stringify(days)], { type: 'application/json' }), { who: owner });
+
+/** Los meses que ya se cerraron dejan sitio al que corre. Primero entran en su archivo; si algo se corta, siguen aquí. */
+async function closeMonths(owner: string): Promise<void> {
+  const current = monthOf(dayKeyOf(new Date()));
+  const past = Object.values(recent(owner)).filter((day) => monthOf(day.day) < current);
+  if (past.length === 0) return;
+  for (const month of new Set(past.map((day) => monthOf(day.day)))) {
+    const list = past.filter((day) => monthOf(day.day) === month);
+    // Cada día se pone, no se suma: repetirlo tras un corte no cuenta nada dos veces.
+    await saveMonth(owner, month, { ...(await readMonth(owner, month)), ...Object.fromEntries(list.map((day) => [day.day, day])) });
+    const left = recent(owner);
+    for (const day of list) delete left[day.day];
+    safeWrite(keyOf(owner), left);
+  }
 }
 
 async function readRange(owner: string, from: string, to: string): Promise<DayRecord[]> {
-  const db = await openDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readonly');
-    const request = tx.objectStore(STORE).getAll(IDBKeyRange.bound(`${owner}|${from}`, `${owner}|${to}`));
-    request.onsuccess = () => resolve((request.result as DayRecord[]).filter((r) => r.day !== TOTAL_DAY));
-    request.onerror = () => reject(request.error);
-  });
-}
-
-async function readOne(owner: string, day: string): Promise<DayRecord | null> {
-  const db = await openDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readonly');
-    const request = tx.objectStore(STORE).get(`${owner}|${day}`);
-    request.onsuccess = () => resolve((request.result as DayRecord | undefined) ?? null);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-/** Borra la escucha de un perfil (al eliminar su cuenta en un equipo compartido). */
-export async function deleteListening(owner: string): Promise<void> {
-  pending.delete(owner);
-  const db = await openDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).delete(IDBKeyRange.bound(`${owner}|`, `${owner}|\uffff`));
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-  window.dispatchEvent(new Event(LISTENING_EVENT));
+  const months = filesHere('escucha', owner).filter((month) => month >= monthOf(from) && month <= monthOf(to));
+  const all = [...(await Promise.all(months.map((month) => readMonth(owner, month).catch(() => ({}) as Days)))), recent(owner)];
+  return all.flatMap((days) => Object.values(days)).filter((day) => day.day >= from && day.day <= to); // (`JOINED` no es un día)
 }
 
 /** Un invitado pasa a su cuenta: su escucha se suma a la de la cuenta. */
 export async function moveListening(fromOwner: string, toOwner: string): Promise<void> {
   if (!fromOwner || !toOwner || fromOwner === toOwner) return;
   await flushListening();
-  const db = await openDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readwrite');
-    const store = tx.objectStore(STORE);
-    const range = IDBKeyRange.bound(`${fromOwner}|`, `${fromOwner}|\uffff`);
-    const request = store.getAll(range);
-    request.onsuccess = () => {
-      for (const record of request.result as DayRecord[]) {
-        const target = store.get(`${toOwner}|${record.day}`);
-        target.onsuccess = () => {
-          const merged = (target.result as DayRecord | undefined) ?? emptyRecord(toOwner, record.day);
-          addInto(merged, record);
-          store.put(merged);
-        };
-      }
-      store.delete(range);
-    };
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
+  const now = recent(toOwner);
+  for (const day of Object.values(recent(fromOwner))) addInto((now[day.day] ??= emptyRecord(day.day)), day);
+  together(() => {
+    safeWrite(keyOf(toOwner), now);
+    safeRemove(keyOf(fromOwner));
+  });
+  for (const month of filesHere('escucha', fromOwner)) {
+    const days = await readMonth(toOwner, month);
+    const joined = ((days[JOINED] as unknown as string[] | undefined) ?? []).slice();
+    if (!joined.includes(fromOwner)) {
+      for (const [key, day] of Object.entries(await readMonth(fromOwner, month))) if (key !== JOINED) addInto((days[key] ??= emptyRecord(key)), day);
+      days[JOINED] = [...joined, fromOwner] as unknown as DayRecord;
+      await saveMonth(toOwner, month, days);
+    }
+    await dropFile('escucha', month, fromOwner);
+  }
+  window.dispatchEvent(new Event(LISTENING_EVENT));
+}
+
+/** Lo de antes de la 2.0.5, que iba en una base del motor web. `done` se anota a la vez que entra el mes en curso: no se suma dos veces. */
+export async function adoptOldListening(owner: string, records: DayRecord[], done: () => void): Promise<void> {
+  const old: Days = {};
+  for (const record of records) if (record.day !== '*') addInto((old[record.day] ??= emptyRecord(record.day)), record);
+  const current = monthOf(dayKeyOf(new Date()));
+  for (const month of new Set(Object.keys(old).map(monthOf))) {
+    if (month >= current) continue;
+    const days = await readMonth(owner, month);
+    for (const [key, day] of Object.entries(old)) if (monthOf(key) === month) days[key] ??= day;
+    await saveMonth(owner, month, days);
+  }
+  const now = recent(owner);
+  for (const [key, day] of Object.entries(old)) if (monthOf(key) >= current) addInto((now[key] ??= emptyRecord(key)), day);
+  together(() => {
+    safeWrite(keyOf(owner), now);
+    done();
   });
   window.dispatchEvent(new Event(LISTENING_EVENT));
 }
@@ -208,7 +189,7 @@ function bucket(owner: string, day: string): DayRecord {
   }
   let record = days.get(day);
   if (!record) {
-    record = emptyRecord(owner, day);
+    record = emptyRecord(day);
     days.set(day, record);
   }
   return record;
@@ -234,48 +215,18 @@ function addInto(target: DayRecord, delta: DayRecord): void {
   }
 }
 
-let flushing: Promise<void> = Promise.resolve();
-
-/** Guarda lo pendiente (día a día y en el total). Las llamadas van en fila. */
-export function flushListening(): Promise<void> {
-  flushing = flushing.then(async () => {
-    if (pending.size === 0) return;
-    const batch = [...pending.entries()];
-    pending.clear();
-    let db: IDBDatabase;
-    try {
-      db = await openDb();
-    } catch {
-      return; // sin base (navegador sin IndexedDB): no hay dónde guardar
-    }
-    await new Promise<void>((resolve) => {
-      const tx = db.transaction(STORE, 'readwrite');
-      const store = tx.objectStore(STORE);
-      for (const [owner, days] of batch) {
-        const total = emptyRecord(owner, TOTAL_DAY);
-        for (const [day, delta] of days) {
-          addInto(total, delta);
-          const request = store.get(`${owner}|${day}`);
-          request.onsuccess = () => {
-            const current = (request.result as DayRecord | undefined) ?? emptyRecord(owner, day);
-            addInto(current, delta);
-            store.put(current);
-          };
-        }
-        const request = store.get(`${owner}|${TOTAL_DAY}`);
-        request.onsuccess = () => {
-          const current = (request.result as DayRecord | undefined) ?? emptyRecord(owner, TOTAL_DAY);
-          addInto(current, total);
-          store.put(current);
-        };
-      }
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-      tx.onabort = () => resolve();
-    });
-    window.dispatchEvent(new Event(LISTENING_EVENT));
-  });
-  return flushing;
+/** Guarda lo pendiente, sumado a lo que haya. */
+export async function flushListening(): Promise<void> {
+  if (pending.size === 0) return;
+  const batch = [...pending.entries()];
+  pending.clear();
+  for (const [owner, days] of batch) {
+    const now = recent(owner);
+    for (const delta of days.values()) addInto((now[delta.day] ??= emptyRecord(delta.day)), delta);
+    safeWrite(keyOf(owner), now);
+    void closeMonths(owner).catch((error) => console.error('No se pudo cerrar el mes de escucha', error));
+  }
+  window.dispatchEvent(new Event(LISTENING_EVENT));
 }
 
 // ------------------------------------------------------------
@@ -467,7 +418,7 @@ export interface ListeningSummary {
 const bySeconds = <T extends { seconds: number; plays: number }>(a: T, b: T) => b.seconds - a.seconds || b.plays - a.plays;
 
 export function summarizeRecords(records: DayRecord[], from?: Date, to?: Date): ListeningSummary {
-  const merged = emptyRecord('', '');
+  const merged = emptyRecord('');
   for (const record of records) addInto(merged, record);
   const days: ListeningSummary['days'] = [];
   if (from && to) {
@@ -491,15 +442,14 @@ export function summarizeRecords(records: DayRecord[], from?: Date, to?: Date): 
 /** Lo escuchado entre dos fechas (ambas incluidas), con lo pendiente ya guardado. */
 export async function listeningBetween(owner: string, from: Date, to: Date): Promise<ListeningSummary> {
   await flushListening();
-  const records = await readRange(owner, dayKeyOf(from), dayKeyOf(to)).catch(() => [] as DayRecord[]);
+  const records = await readRange(owner, dayKeyOf(from), dayKeyOf(to));
   return summarizeRecords(records, from, to);
 }
 
 /** Desde que Frame lo mide (1.8.0). */
 export async function listeningAllTime(owner: string): Promise<ListeningSummary> {
   await flushListening();
-  const record = await readOne(owner, TOTAL_DAY).catch(() => null);
-  return summarizeRecords(record ? [record] : []);
+  return summarizeRecords(await readRange(owner, '0000', '9999'));
 }
 
 /**

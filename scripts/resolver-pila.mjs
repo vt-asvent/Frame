@@ -5,7 +5,7 @@
 //   node scripts/resolver-pila.mjs <versión> "<pila>"
 //   node scripts/resolver-pila.mjs 1.5.7 "at Xy (index-AbC123.js:12:3456)"
 //
-// Necesita los mapas que guardó scripts/guardar-mapas.mjs al compilar esa
+// Necesita los mapas que guardó scripts/mapas.ts al compilar esa
 // versión (carpeta sourcemaps/<versión>/).
 // ============================================================
 import { readFileSync, existsSync } from 'node:fs';
@@ -13,7 +13,8 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SourceMapConsumer } from 'source-map-js';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+// La app que se compiló: la carpeta desde la que se llama.
+const root = existsSync('sourcemaps') ? '.' : join(dirname(fileURLToPath(import.meta.url)), '..');
 const [version, ...rest] = process.argv.slice(2);
 const stack = rest.join(' ');
 if (!version || !stack) {

@@ -4,7 +4,7 @@ import { nativeStore, onStored, safeRead, safeReadArray, safeWrite } from '@/lib
 import { CLOUD_APPLIED_EVENT } from '@/lib/sync-merge';
 import type {
   ArchivedNote, ArchivedTask, CalendarDayColor, Course, DailyPerformance, Habit, LocalCalendarEvent, Note, Playlist, Recording,
-  SessionNote, Space, StreakGoal, StudyGoals, StudySession, Task,
+  SessionNote, Space, StoredSong, StreakGoal, StudyGoals, StudySession, Task,
 } from '@/types';
 
 // ============================================================
@@ -58,6 +58,8 @@ const READ = {
   sessionNotes: list<SessionNote>(),
   spaces: list<Space>(),
   playlists: (key: string) => byOrder(safeReadArray<Playlist>(key)),
+  /** Su música en este equipo. No viaja. */
+  songs: list<StoredSong>(),
   studyGoals: value<StudyGoals>(DEFAULT_STUDY_GOALS),
   streakGoal: (key: string): StreakGoal => ({ ...DEFAULT_STREAK_GOAL, ...safeRead(key, DEFAULT_STREAK_GOAL) }),
   selectionMode: value<'rendimiento' | 'tiempo'>('rendimiento'),

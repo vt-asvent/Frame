@@ -1,4 +1,5 @@
 import { IS_ANDROID } from '@/lib/platform';
+import { adoptGooglePicture } from '@/lib/google/picture';
 import { useEffect, useState } from 'react';
 import { CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -68,30 +69,6 @@ const GOOGLE_STAGE_TEXT: Record<GoogleAuthStage, string> = {
 // Al registrarse con Google, el avatar de la app arranca siendo la foto de la
 // cuenta de Google (en alta resolución). Solo si el usuario aún no puso una:
 // después puede cambiarla o quitarla en Ajustes con total libertad.
-async function applyGoogleAvatar(uid: string, pictureUrl?: string) {
-  if (!pictureUrl || !uid) return;
-  try {
-    const { getImage, saveImage } = await import('@/lib/music-db');
-    if (await getImage(`profileAvatar_${uid}`)) return;
-
-    const hiRes = pictureUrl.replace(/=s\d+(-c)?/, '=s256$1');
-    const resp = await fetch(hiRes);
-    if (!resp.ok) return;
-    const blob = await resp.blob();
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    });
-    await saveImage(`profileAvatar_${uid}`, dataUrl);
-    // El sidebar y Ajustes escuchan 'storage' para recargar el avatar.
-    window.dispatchEvent(new StorageEvent('storage', { key: `profileAvatar_${uid}` }));
-  } catch {
-    /* la foto es un extra: nunca debe frenar el inicio de sesión */
-  }
-}
-
 /**
  * Perfil de invitado que este equipo recuerda (se guarda al cerrar su sesión)
  * y que aún no se vinculó a ninguna cuenta: se ofrece retomarlo.
@@ -268,7 +245,7 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
             abortGuestLink();
             throw new Error(error);
           }
-          if (user) void applyGoogleAvatar(user.id, identity.picture);
+          if (user) void adoptGooglePicture(user.id, identity.picture);
           return; // onAuthChange se encarga del resto
         }
 
@@ -286,7 +263,7 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
           ...(identity.familyName ? { lastNames: identity.familyName } : {}),
         };
         localStorage.setItem('userProfile', JSON.stringify(profile));
-        await applyGoogleAvatar(profile.id, identity.picture);
+        await adoptGooglePicture(profile.id, identity.picture);
         window.dispatchEvent(new Event('profileUpdated'));
         return;
       } catch (e: any) {

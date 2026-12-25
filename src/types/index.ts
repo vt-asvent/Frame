@@ -95,7 +95,7 @@ export interface Note {
   kind?: NoteKind;
   /** Para notas de tipo 'url'. */
   url?: string;
-  /** Para notas de tipo 'file': el archivo real vive en IndexedDB (music-db, clave `noteFile_<id>`). */
+  /** Para notas de tipo 'file': su archivo está con los de la persona (data/files.ts, `documento`). */
   fileName?: string;
   fileMime?: string;
   /** @deprecated Clase a la que pertenecía (hasta la 1.6.5). Ya no se escribe. */
@@ -148,19 +148,17 @@ export interface Habit {
 }
 
 export interface Song {
-  id: string; // Will be a UUID, used as key in IndexedDB
+  id: string; // UUID
   title: string;
   artist: string;
   album: string;
-  picture: string; // base64 data URI for cover art
+  /** La dirección de su portada ('' si no tiene). Al importarla, sus bytes en `data:`; guardada, es un archivo (lib/music-store.ts). */
+  picture: string;
   fileName: string;
   isFavorite?: boolean;
   /**
    * Orden de llegada a la biblioteca: 0 la más antigua, el número más alto
-   * la última descargada. Existe porque IndexedDB devuelve los registros
-   * ordenados por CLAVE, y la clave es un UUID: sin este campo la biblioteca
-   * se recolocaba al azar en cada arranque. Opcional solo por las canciones
-   * anteriores a la Fase 26; se rellena al cargar.
+   * la última descargada.
    */
   seq?: number;
   /**
@@ -174,6 +172,8 @@ export interface Song {
    */
   owner?: string;
 }
+/** Lo que se guarda de una canción (`songs_<uid>`). */
+export type StoredSong = Omit<Song, 'picture'>;
 
 /**
  * Vídeo de estudio guardado en la interfaz Enfoque.

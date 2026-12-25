@@ -21,6 +21,16 @@ interface NativeStore {
   olvidar(uid: string): boolean;
   /** Se llama con cada clave que cambia, la escriba quien la escriba. */
   alCambiar: ((key: string) => void) | null;
+  /** Lo que pesa (data/files.ts): de cada persona, por clase y nombre, cuántos bytes mide y cuándo cambió. */
+  archivos: Record<string, Record<string, Record<string, [size: number, at: number]>>>;
+  /** Su carpeta en el disco. Solo en Android: su motor de música lee los archivos él mismo. */
+  raiz: string;
+  /** La dirección de un archivo, para la página. */
+  ver(camino: string): string;
+  /** Un cambio en los archivos: '' si quedó hecho, o por qué no. */
+  archivo(orden: string, cabeza: string, base64: string): string;
+  /** Algo que hizo otra ventana, o el programa por su cuenta. */
+  oye(orden: string, cabeza: string): void;
 }
 export const nativeStore = (): NativeStore | undefined =>
   typeof window === 'undefined' ? undefined : (window as { __almacen?: NativeStore }).__almacen;
@@ -43,7 +53,7 @@ export const onSaveFailure = (listener: FailureListener | null): void => {
   window.removeEventListener('frame:sin-guardar', announceNative);
   if (listener) window.addEventListener('frame:sin-guardar', announceNative);
 };
-/** IndexedDB sin espacio (audios, imágenes, adjuntos). */
+/** Un archivo que no cupo (una canción, una foto, una grabación). */
 export const announceNoSpace = (): void => announce('disk');
 
 export const isQuotaError = (error: unknown): boolean =>

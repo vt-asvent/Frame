@@ -5,7 +5,7 @@
 //! `?ventana=2` en la dirección hace de ventana auxiliar. Lo que guarda una llega a las demás por `/__otras`, como en Frame.
 //! `/__falla?espacio` hace de disco lleno (`disco`, de disco que no deja escribir; vacío, de uno sano).
 
-use comun::almacen::{Almacen, Puente, RUTA};
+use comun::almacen::{Almacen, Puente, RUTA, VER};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -50,12 +50,23 @@ fn atender(mut quien: TcpStream, dist: PathBuf, puente: &Puente, lotes: &Lotes) 
         let mut cuerpo = vec![0; cabeceras.get("content-length").and_then(|n| n.parse().ok()).unwrap_or(0)];
         lector.read_exact(&mut cuerpo).ok()?;
         let (camino, resto) = ruta.split_once('?').unwrap_or((&ruta, ""));
-        let (estado, tipo, bytes) = if let Some(orden) = camino.strip_prefix(RUTA) {
+        let mut mas = String::from("Cache-Control: no-store\r\n");
+        let (estado, tipo, bytes) = if let Some(camino) = camino.strip_prefix(RUTA).and_then(|r| r.strip_prefix(VER)) {
+            let trozo = Puente::trozo_de(Some(resto)).or_else(|| cabeceras.get("range").cloned());
+            let vista = puente.ver(camino, trozo.as_deref());
+            mas = vista.cabeceras().iter().filter(|(k, _)| *k != "content-type").map(|(k, v)| format!("{k}: {v}\r\n")).collect();
+            (vista.estado, vista.tipo, vista.cuerpo)
+        } else if let Some(orden) = camino.strip_prefix(RUTA) {
             let cuerpo = String::from_utf8(cuerpo).ok()?;
             let falla = FALLA.lock().unwrap().clone();
-            let r = if falla.is_empty() || orden != "guardar" { puente.pedir(cabeceras.get("x-frame-llave").map_or("", String::as_str), orden, &cuerpo) } else { falla };
-            if orden == "guardar" && r.parse::<u64>().is_ok() {
-                lotes.0.lock().unwrap().push((r.clone(), cuerpo));
+            let r = if falla.is_empty() || !matches!(orden, "guardar" | "archivo") { puente.pedir(cabeceras.get("x-frame-llave").map_or("", String::as_str), orden, &cuerpo) } else { falla };
+            let aviso = match r.as_str() {
+                n if orden == "guardar" && n.parse::<u64>().is_ok() => Some((r.clone(), cuerpo)),
+                "1" => Some((format!("{orden:?}"), format!("{:?}", cuerpo.splitn(3, '\n').take(2).collect::<Vec<_>>().join("\n")))),
+                _ => None,
+            };
+            if let Some(aviso) = aviso {
+                lotes.0.lock().unwrap().push(aviso);
                 lotes.1.notify_all();
             }
             (200, "text/plain", r.into_bytes())
@@ -79,7 +90,7 @@ fn atender(mut quien: TcpStream, dist: PathBuf, puente: &Puente, lotes: &Lotes) 
                 }
             }
         };
-        write!(quien, "HTTP/1.1 {estado} OK\r\nContent-Type: {tipo}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\r\n", bytes.len()).ok()?;
+        write!(quien, "HTTP/1.1 {estado} OK\r\nContent-Type: {tipo}\r\nContent-Length: {}\r\n{mas}\r\n", bytes.len()).ok()?;
         quien.write_all(&bytes).ok()?;
     }
 }

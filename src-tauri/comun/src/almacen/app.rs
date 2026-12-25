@@ -3,11 +3,11 @@
 //! Los datos viajan dentro de `index.html`, y lo que se guarda vuelve por la misma dirección de la página. Las ventanas de
 //! Frame comparten lo guardado: lo que escribe una se les dice a las demás, como hacía `localStorage`.
 
-use super::{Almacen, Puente, RUTA};
-use std::path::PathBuf;
+use super::{Almacen, Puente, RUTA, VER};
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
-use tauri::http::{header, HeaderValue};
+use tauri::http::{header, HeaderName, HeaderValue, StatusCode};
 use tauri::{AppHandle, Manager, Runtime, WebviewWindowBuilder};
 
 static PUENTE: OnceLock<Puente> = OnceLock::new();
@@ -37,6 +37,39 @@ pub fn pedir(llave: &str, orden: &str, cuerpo: &str) -> String {
     PUENTE.get().map_or_else(|| "disco".into(), |puente| puente.pedir(llave, orden, cuerpo))
 }
 
+/// Dónde está en el disco un archivo guardado, para que el programa lo abra, lo copie o lo escriba. `camino`: el que usa la página.
+pub fn archivo(camino: &str) -> Option<PathBuf> {
+    PUENTE.get()?.sitio(camino).ok()?.ruta()
+}
+
+/// Mete en su sitio un archivo que ya está en el equipo. Devuelve lo que mide.
+pub fn traer(camino: &str, origen: &Path, mover: bool) -> Result<u64, String> {
+    let puente = PUENTE.get().ok_or("sin almacén")?;
+    puente.sitio(camino).and_then(|s| s.traer(origen, mover)).map_err(|e| match e {
+        super::Falla::SinEspacio => "No hay espacio libre.".to_string(),
+        otra => format!("No se pudo guardar ({otra:?})."),
+    })
+}
+
+/// Deja un adjunto enlazado al archivo de la persona, y lo dice en todas las ventanas.
+pub fn enlazar<R: Runtime>(app: &AppHandle<R>, ventanas: &[&str], persona: &str, id: &str, destino: &Path) -> bool {
+    let camino = format!("{persona}/adjunto/{id}.enlace");
+    let hecho = PUENTE.get().and_then(|p| p.sitio(&camino).ok()).is_some_and(|s| s.enlazar(destino).is_ok());
+    if hecho {
+        let mide = destino.to_string_lossy().len();
+        decir(app, ventanas, "archivo", &format!("{camino}\n0 {mide} {}", super::ahora_ms()));
+    }
+    hecho
+}
+
+/// Las demás ventanas también se enteran de lo que cambió en los archivos.
+fn decir<R: Runtime>(app: &AppHandle<R>, ventanas: &[&str], orden: &str, cabeza: &str) {
+    let aviso = format!("window.__almacen&&window.__almacen.oye({},{})", serde_json::json!(orden), serde_json::json!(cabeza));
+    for ventana in ventanas.iter().filter_map(|v| app.get_webview_window(v)) {
+        let _ = ventana.eval(&aviso);
+    }
+}
+
 /// Una ventana de Frame (`quien`), con los datos puestos en su página. `todas`: las que comparten lo guardado.
 pub fn con_datos<'a, R: Runtime, M: Manager<R>>(
     ventana: WebviewWindowBuilder<'a, R, M>,
@@ -47,6 +80,21 @@ pub fn con_datos<'a, R: Runtime, M: Manager<R>>(
     let app = app.clone();
     ventana.on_web_resource_request(move |pedido, respuesta| {
         let cabecera = |nombre: &str| pedido.headers().get(nombre).and_then(|v| v.to_str().ok());
+        if let Some(camino) = pedido.uri().path().strip_prefix(RUTA).and_then(|r| r.strip_prefix(VER)) {
+            // El motor de Android busca el trozo él mismo en lo que se le da: hay que dárselo entero.
+            let trozo = Puente::trozo_de(pedido.uri().query()).or_else(|| cabecera("range").filter(|_| cfg!(not(target_os = "android"))).map(str::to_string));
+            let Some(puente) = PUENTE.get() else { return };
+            let vista = puente.ver(camino, trozo.as_deref());
+            *respuesta.status_mut() = StatusCode::from_u16(vista.estado).unwrap_or(StatusCode::NOT_FOUND);
+            respuesta.headers_mut().clear();
+            for (nombre, valor) in vista.cabeceras() {
+                if let Ok(valor) = HeaderValue::from_str(&valor) {
+                    respuesta.headers_mut().insert(HeaderName::from_static(nombre), valor);
+                }
+            }
+            *respuesta.body_mut() = vista.cuerpo.into();
+            return;
+        }
         if let Some(orden) = pedido.uri().path().strip_prefix(RUTA) {
             let cuerpo = std::str::from_utf8(pedido.body()).unwrap_or_default();
             let hecho = pedir(cabecera("x-frame-llave").unwrap_or_default(), orden, cuerpo);
@@ -55,6 +103,10 @@ pub fn con_datos<'a, R: Runtime, M: Manager<R>>(
                 for otra in todas.iter().filter(|v| **v != quien).filter_map(|v| app.get_webview_window(v)) {
                     let _ = otra.eval(&aviso);
                 }
+            } else if hecho == "1" {
+                let otras: Vec<&str> = todas.iter().filter(|v| **v != quien).copied().collect();
+                let cabeza: Vec<&str> = cuerpo.splitn(3, '\n').take(2).collect();
+                decir(&app, &otras, orden, &cabeza.join("\n"));
             }
             respuesta.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain"));
             *respuesta.body_mut() = hecho.into_bytes().into();

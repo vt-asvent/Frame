@@ -1,172 +1,85 @@
-import { deleteRecordingAudio, getRecordingAudio, saveRecordingAudio } from '@/lib/music-db';
-import { announceNoSpace, isQuotaError, safeReadArray } from '@/lib/safe-storage';
+import { dropFile, fileOf, finishPartial, growingFile, partialFiles } from '@/data/files';
+import { stored } from '@/data/stored';
+import { safeReadArray, safeWrite } from '@/lib/safe-storage';
 
 // ============================================================
 // La grabación en curso, a salvo mientras dura.
 //
-// La grabadora junta el audio en memoria y lo guarda al terminar. Aquí queda
-// además en el equipo: el primer segundo en el acto (lleva la cabecera, sin él
-// no se oye nada) y después cada 10 s. Si Frame se cierra antes de guardarla
-// —la X, un apagón, Android—, al volver se ofrece en el mismo formulario.
-//
-// Base propia y minúscula, como la de los adjuntos (file-handles.ts): subir la
-// versión de AetherMusicDB puede quedarse bloqueada, y una Frame anterior ya no
-// podría abrir la música.
+// Su audio va llegando a su propio archivo: el primer segundo en el acto (lleva
+// la cabecera, sin él no se oye nada) y después cada 10 s. Si Frame se cierra
+// antes de guardarla —la X, un apagón, Android—, ahí está lo grabado, y al
+// volver se ofrece en el mismo formulario. Aquí, lo que hace falta para eso.
 // ============================================================
 
-const DB_NAME = 'FrameRecordingDraft';
-/** Nombre de la base, para que el borrado de cuenta pueda eliminarla. */
-export const RECORDING_DRAFT_DB_NAME = DB_NAME;
 const EVERY_MS = 10_000;
 
 interface Draft {
-  /** El mismo id que tendrán su audio y su ficha. */
+  /** El mismo que tendrán su audio y su ficha. */
   id: string;
-  uid: string;
   mime: string;
   recordedAt: string;
   durationMs: number;
-  /** Trozos guardados. 0: el audio entero ya está con las demás grabaciones. */
-  pieces: number;
 }
 
-const openDB = (): Promise<IDBDatabase> =>
-  new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore('drafts', { keyPath: 'id' });
-      request.result.createObjectStore('pieces', { keyPath: 'key' });
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
+const keyOf = (uid: string) => `recordingDrafts_${uid}`;
+const draftsOf = (uid: string): Draft[] => safeReadArray<Draft>(keyOf(uid));
+const note = (uid: string, draft: Draft) => safeWrite(keyOf(uid), [...draftsOf(uid).filter((d) => d.id !== draft.id), draft]);
+const forget = (uid: string, id: string) => safeWrite(keyOf(uid), draftsOf(uid).filter((d) => d.id !== id));
 
-async function run<T>(mode: IDBTransactionMode, work: (drafts: IDBObjectStore, pieces: IDBObjectStore) => IDBRequest<T> | void): Promise<T | undefined> {
-  const db = await openDB();
-  try {
-    return await new Promise<T | undefined>((resolve, reject) => {
-      // `strict`: hasta el disco, no solo hasta Windows. Es por si se va la luz.
-      const tx = db.transaction(['drafts', 'pieces'], mode, { durability: 'strict' });
-      const request = work(tx.objectStore('drafts'), tx.objectStore('pieces'));
-      tx.oncomplete = () => resolve(request ? request.result : undefined);
-      tx.onabort = () => {
-        if (isQuotaError(tx.error)) announceNoSpace();
-        reject(tx.error);
-      };
-    });
-  } finally {
-    db.close();
-  }
+/** Descartada: ni audio ni rastro. */
+export async function dropDraft(uid: string, id: string): Promise<void> {
+  await dropFile('grabacion', id, uid);
+  forget(uid, id);
 }
-
-const pieceKey = (id: string, n: number) => `${id}#${n}`;
-const remove = (id: string, count: number) =>
-  run('readwrite', (drafts, pieces) => {
-    for (let n = 0; n < count; n++) pieces.delete(pieceKey(id, n));
-    drafts.delete(id);
-  }).catch((error) => console.error('No se pudo quitar el borrador de la grabación', error));
+/** Guardada con su ficha: ya no es un borrador. */
+export const draftSaved = (uid: string, id: string): void => void forget(uid, id);
 
 export interface DraftWriter {
   add: (chunk: Blob, durationMs: number) => void;
-  /** Lo que falte por escribir, ya. */
-  flush: (durationMs: number) => void;
-  /** El audio entero quedó guardado: sobran los trozos; la ficha provisional sigue hasta que la persona guarde. */
-  complete: (durationMs: number) => Promise<void>;
-  /** Guardada o descartada: no queda nada. */
-  drop: () => Promise<void>;
+  /** Se acabó de grabar. Al terminar, el audio entero está guardado; si no cupo, falla. */
+  finish: (durationMs: number) => Promise<void>;
 }
 
-/** Va guardando una parte mientras se graba. Nunca lanza: la grabación en memoria sigue siendo la buena. */
-export function draftWriter(base: Pick<Draft, 'id' | 'uid' | 'mime' | 'recordedAt'>): DraftWriter {
-  const waiting: Blob[] = [];
-  let count = 0;
+/** Va guardando una grabación mientras se hace. Si algo no se puede escribir, la de la memoria sigue siendo la buena. */
+export function draftWriter(uid: string, base: Pick<Draft, 'id' | 'mime' | 'recordedAt'>): DraftWriter {
+  const audio = growingFile('grabacion', base.id, base.mime, uid);
+  let waiting: Blob[] = [];
   let last = -Infinity;
-  let queue: Promise<unknown> = Promise.resolve();
-  const then = (work: () => Promise<unknown>) => (queue = queue.then(work).catch((error) => console.error('Borrador de la grabación', error)));
-  const flush = (durationMs: number) => {
+  const send = (durationMs: number): Promise<void> => {
     last = performance.now();
-    void then(async () => {
-      const taken = waiting.length;
-      if (taken === 0) return;
-      await run('readwrite', (drafts, pieces) => {
-        pieces.put({ key: pieceKey(base.id, count), blob: new Blob(waiting.slice(0, taken)) });
-        drafts.put({ ...base, durationMs, pieces: count + 1 } satisfies Draft);
-      });
-      // Solo lo escrito sale de la espera: lo que no cupo va con el trozo siguiente.
-      waiting.splice(0, taken);
-      count++;
-    });
+    const pieces = new Blob(waiting);
+    waiting = [];
+    note(uid, { ...base, durationMs });
+    return audio.add(pieces);
   };
   return {
     add(chunk, durationMs) {
       waiting.push(chunk);
-      if (performance.now() - last >= EVERY_MS) flush(durationMs);
+      if (performance.now() - last >= EVERY_MS) send(durationMs).catch((error) => console.error('Grabación en curso sin guardar', error));
     },
-    flush,
-    async complete(durationMs) {
-      await then(() =>
-        run('readwrite', (drafts, pieces) => {
-          for (let n = 0; n < count; n++) pieces.delete(pieceKey(base.id, n));
-          drafts.put({ ...base, durationMs, pieces: 0 } satisfies Draft);
-        })
-      );
-    },
-    async drop() {
-      await then(() => remove(base.id, count));
+    async finish(durationMs) {
+      await send(durationMs);
+      await audio.finish();
     },
   };
 }
 
-const draftsOf = async (uid: string): Promise<Draft[]> =>
-  (((await run('readonly', (store) => store.getAll())) ?? []) as Draft[]).filter((draft) => draft.uid === uid);
-
-export interface RescuedRecording {
-  id: string;
-  mime: string;
-  recordedAt: string;
-  durationMs: number;
-  blob: Blob;
-  drop: () => Promise<void>;
-}
-
 /** La primera grabación de este perfil que se quedó sin guardar, con su audio ya entero. */
-export async function takeRescue(uid: string): Promise<RescuedRecording | null> {
-  const drafts = await draftsOf(uid);
-  const saved = new Set(safeReadArray<{ id: string }>(`recordings_${uid}`).map((card) => card.id));
+export async function takeRescue(uid: string): Promise<Draft | null> {
+  const saved = new Set(stored(uid, 'recordings').map((card) => card.id));
+  const cut = new Map(partialFiles('grabacion', uid));
+  const drafts = draftsOf(uid);
+  // Lo cortado que no dejó anotado de cuándo es, también.
+  for (const [id, file] of cut) if (!drafts.some((d) => d.id === id)) drafts.push({ id, mime: file.type, recordedAt: new Date(file.at).toISOString(), durationMs: 0 });
   for (const draft of drafts.sort((a, b) => a.recordedAt.localeCompare(b.recordedAt))) {
-    const drop = async () => void (await remove(draft.id, draft.pieces));
     if (saved.has(draft.id)) {
-      await drop(); // se guardó y Frame murió antes de quitar el borrador
+      forget(uid, draft.id); // se guardó y Frame murió antes de quitar el borrador
       continue;
     }
-    // En orden y hasta el primer hueco: lo que hay detrás de un trozo perdido no se oye.
-    const parts: Blob[] = [];
-    for (let n = 0; n < draft.pieces; n++) {
-      const row = (await run('readonly', (_, pieces) => pieces.get(pieceKey(draft.id, n)))) as { blob: Blob } | undefined;
-      if (!row) break;
-      parts.push(row.blob);
-    }
-    const blob = draft.pieces > 0 ? new Blob(parts, { type: draft.mime }) : await getRecordingAudio(draft.id);
-    if (!blob || blob.size === 0) {
-      await drop();
-      continue;
-    }
-    if (draft.pieces > 0) await saveRecordingAudio(draft.id, blob);
-    return { id: draft.id, mime: draft.mime, recordedAt: draft.recordedAt, durationMs: draft.durationMs, blob, drop };
+    const partial = cut.get(draft.id);
+    if (partial && partial.size > 0 && !fileOf('grabacion', draft.id, uid)) await finishPartial(uid, draft.id, partial);
+    if (fileOf('grabacion', draft.id, uid)) return draft;
+    await dropDraft(uid, draft.id); // no llegó a grabar nada
   }
   return null;
-}
-
-/** Al vincular un invitado, lo que dejó sin guardar pasa a la cuenta. */
-export async function reassignDrafts(fromUid: string, toUid: string): Promise<void> {
-  const drafts = await draftsOf(fromUid);
-  if (drafts.length > 0) await run('readwrite', (store) => void drafts.forEach((draft) => store.put({ ...draft, uid: toUid })));
-}
-
-/** Al eliminar una cuenta en un equipo con más perfiles. */
-export async function wipeDrafts(uid: string): Promise<void> {
-  for (const draft of await draftsOf(uid)) {
-    await deleteRecordingAudio(draft.id).catch(() => undefined); // terminada y sin guardar: su audio ya está con los demás
-    await remove(draft.id, draft.pieces);
-  }
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { getImage } from '@/lib/music-db';
+import { useStoredImage } from '@/data/images';
 import { activeProfileId } from '@/lib/profile-scope';
 import { currentTimetableImageKey } from '@/lib/timetable';
 import { tr } from '@/lib/i18n';
@@ -29,7 +29,9 @@ import { tr } from '@/lib/i18n';
 const ENTER_MS = 260;
 
 export default function SchedulePeekWindow() {
-  const [image, setImage] = useState<string | null>(null);
+  // El horario del perfil activo (la ventana comparte su almacenamiento). Se vuelve a mirar en cada apertura.
+  const [key, setKey] = useState<string | null>(null);
+  const [image] = useStoredImage(key);
   /** Cambia en cada apertura: reinicia la animación de entrada. */
   const [nonce, setNonce] = useState(0);
   const imageRef = useRef<HTMLImageElement>(null);
@@ -43,14 +45,9 @@ export default function SchedulePeekWindow() {
     document.body.style.margin = '0';
   }, []);
 
-  // El horario del perfil activo (la ventana comparte su almacenamiento).
   const load = useCallback(() => {
     const uid = activeProfileId();
-    if (!uid) {
-      setImage(null);
-      return;
-    }
-    void getImage(currentTimetableImageKey(uid)).then((stored) => setImage(stored));
+    setKey(uid && currentTimetableImageKey(uid));
   }, []);
 
   useEffect(() => {

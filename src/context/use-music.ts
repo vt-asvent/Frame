@@ -1,52 +1,38 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { stored, useStored, edit } from '@/data/stored';
-import { offerUndo } from '@/data/undo';
+import { useFilesVersion } from '@/data/files';
+import { libraryMoved, moveLibrary, moveOldFiles } from '@/data/move-files';
 import { restoreIds } from '@/data/order';
+import { edit, stored, useStored } from '@/data/stored';
+import { offerUndo } from '@/data/undo';
 import { toast } from '@/hooks/use-toast';
-import { COVER_HEAVY_CHARS, idle, shrinkCover } from '@/lib/cover-shrink';
+import { idle } from '@/lib/cover-shrink';
 import { UNKNOWN_ARTIST } from '@/lib/enum-labels';
 import { forgetRemovedSongs, noteSongRemoved } from '@/lib/extensions/wire/removed';
 import { tr } from '@/lib/i18n';
-import { getAllSongMetadata } from '@/lib/music-db';
+import { freeName, sameSong, songOrder } from '@/lib/library-rules';
 import { reviewStoredSong } from '@/lib/music-review';
 import { songTitle } from '@/lib/music-search';
-import {
-  EXPORT_NUMBER_PREFIX, hasNativeAudio, listSongAudioIds, migrateBlobsToNative, NATIVE_MUSIC, persistSong, removeSongEverywhere, restoreNativeSongs,
-  withoutExportNumber,
-} from '@/lib/music-store';
+import { cardOf, saveCover, songOf } from '@/lib/music-store';
+import { adoptPlatformMusic, platformSongs } from '@/lib/old-music';
 import { cancelPurge, notePurge, runPurge, type Leftovers } from '@/lib/pending-purge';
 import { IS_ANDROID } from '@/lib/platform';
-import { ownerForUnownedSongs } from '@/lib/profile-scope';
-import { safeRead, safeRemove, safeWrite, together } from '@/lib/safe-storage';
+import { together } from '@/lib/safe-storage';
 import { favoritesToApply, setSongFavorite } from '@/lib/song-favorites';
 import { localizePlaylists, rememberSongKeys, setLibraryIds, songKey, songKeyIn } from '@/lib/song-keys';
 import { foldName, isJunkTag } from '@/lib/song-names';
 import { CLOUD_APPLIED_EVENT } from '@/lib/sync-merge';
-import type { RepeatMode, Song } from '@/types';
+import type { RepeatMode, Song, StoredSong } from '@/types';
 
 // ============================================================
 // La música de una persona en este equipo: su biblioteca y lo que suena.
 //
-// Las canciones viven en su base (music-store.ts). Lo que suena se guarda por
-// id: la canción que suena, la cola y el historial son siempre los de la
-// biblioteca, con el corazón y la portada de ahora.
+// La biblioteca es la lista `songs` de su almacén; los audios y las portadas, sus
+// archivos (lib/music-store.ts). Lo que suena se guarda por id: la canción que
+// suena, la cola y el historial son siempre los de la biblioteca, con el corazón
+// y la portada de ahora.
 // ============================================================
 
-/** Orden de la biblioteca: por llegada y, a igualdad, por nombre de archivo. */
-const compareSongs = (a: Song, b: Song): number =>
-  (a.seq ?? Number.MAX_SAFE_INTEGER) - (b.seq ?? Number.MAX_SAFE_INTEGER) || a.fileName.localeCompare(b.fileName, 'es');
-const lastSeq = (songs: Song[]): number => songs.reduce((max, s) => Math.max(max, s.seq ?? -1), -1);
-
-/** La MISMA canción: mismo título y artista, y dura lo mismo. Compartir el nombre del archivo no basta («Track 01.mp3»). */
-const sameSong = (a: Song, b: Song): boolean =>
-  songKey(a) === songKey(b) && !!a.duration && !!b.duration && Math.abs(a.duration - b.duration) < 2;
-
-/** Un nombre de archivo que no esté cogido: «Intro (2).mp3». */
-function freeName(name: string, taken: ReadonlySet<string>): string {
-  if (!taken.has(name)) return name;
-  const [, base, ext] = /^(.*?)(\.[^.]*)?$/.exec(name)!;
-  for (let n = 2; ; n++) if (!taken.has(`${base} (${n})${ext ?? ''}`)) return `${base} (${n})${ext ?? ''}`;
-}
+const lastSeq = (songs: StoredSong[]): number => songs.reduce((max, s) => Math.max(max, s.seq ?? -1), -1);
 
 function shuffled(ids: string[]): string[] {
   const out = [...ids];
@@ -57,190 +43,89 @@ function shuffled(ids: string[]): string[] {
   return out;
 }
 
-const LOOSE_KEY = 'songOrphans';
-const LOOSE_MS = 7 * 86_400_000;
-/**
- * Audios sin ficha de nadie (`known`: las de todos los perfiles): restos de una importación cortada, que ocuparían para
- * siempre sin verse. Solo se van los que llevan una semana así.
- */
-async function sweepLooseAudio(known: ReadonlySet<string>): Promise<void> {
-  const seen = safeRead<Record<string, number>>(LOOSE_KEY, {});
-  const now = Date.now();
-  const left: Record<string, number> = {};
-  for (const id of await listSongAudioIds()) {
-    if (known.has(id)) continue;
-    const since = Math.min(Number(seen[id]) || now, now); // un reloj que retrocede vuelve a empezar la cuenta
-    if (now - since < LOOSE_MS) left[id] = since;
-    else await removeSongEverywhere(id);
-  }
-  if (Object.keys(left).length > 0) safeWrite(LOOSE_KEY, left);
-  else safeRemove(LOOSE_KEY);
-}
+const change = (uid: string, id: string, updates: Partial<StoredSong>): boolean =>
+  edit(uid, 'songs', (list) => list.map((s) => (s.id === id ? { ...s, ...updates } : s)));
 
-/** Lo que hay que hacer una vez con lo guardado antes de enseñarlo. */
-async function readLibrary(uid: string): Promise<Song[]> {
-  await runPurge(uid); // borrados que quedaron a medias al cerrar
-  /** ¿Se leyeron todas las fichas que hay? Si no, un audio sin ficha puede tenerla en lo que no se leyó. */
-  let whole = true;
-  const failed = (what: string) => (e: unknown): Song[] => {
-    // Con carpeta propia, de ahí vuelven. Sin ella no hay de dónde sacarlas, y una lista vacía parecería la verdad.
-    if (!NATIVE_MUSIC) throw e;
-    console.error(what, e);
-    whole = false;
-    return [];
-  };
-  const all = await getAllSongMetadata().catch(failed('No se pudo leer la biblioteca'));
-  if (NATIVE_MUSIC) all.push(...(await restoreNativeSongs(all).catch(failed('No se pudo leer la biblioteca propia'))));
-  if (whole) await sweepLooseAudio(new Set(all.map((s) => s.id))).catch((e) => console.error('No se pudieron buscar audios sueltos', e));
-
-  const changed = new Set<Song>();
-  // De quién es cada canción (1.6.7): las que no tienen dueño se asignan una sola vez, y cada perfil ve solo la suya.
-  const unowned = all.filter((s) => !s.owner);
-  if (unowned.length > 0) {
-    const ownerOf = ownerForUnownedSongs(uid);
-    for (const song of unowned) {
-      song.owner = ownerOf(song);
-      changed.add(song);
+/** Canciones de antes de la 1.6.7, sin duración ni letra (music-review.ts). De una en una, y sin pisar lo que se cambie entretanto. */
+async function reviewLibrary(uid: string, alive: () => boolean): Promise<void> {
+  const artists = new Set(stored(uid, 'songs').map((s) => s.artist).filter((a) => a && a !== UNKNOWN_ARTIST).map(foldName));
+  for (const { id } of stored(uid, 'songs').filter((s) => typeof s.duration !== 'number')) {
+    await idle();
+    const card = alive() && stored(uid, 'songs').find((s) => s.id === id);
+    if (!card) continue;
+    try {
+      const before = songOf(card);
+      const { picture, ...found } = await reviewStoredSong(before, artists);
+      if (before.artist && before.artist !== UNKNOWN_ARTIST) delete found.artist;
+      if (!isJunkTag(before.title)) delete found.title;
+      if (picture && !before.picture) await saveCover(before, picture);
+      const now = stored(uid, 'songs').find((s) => s.id === id);
+      if (!now) continue;
+      for (const key of Object.keys(found) as (keyof typeof found)[]) if (now[key] !== before[key]) delete found[key];
+      if (found.artist) artists.add(foldName(found.artist));
+      const song = { ...now, ...found };
+      together(() => {
+        change(uid, id, found);
+        // Con otro título u otro artista, su clave es otra: el corazón va con ella.
+        if (now.isFavorite && songKey(song) !== songKey(now)) setSongFavorite(uid, song, true);
+      });
+    } catch (e) {
+      console.error('No se pudo poner al día', card.fileName, e);
     }
   }
-  const mine = all.filter((s) => s.owner === uid);
-
-  // Un nombre, una canción. Dos copias de la misma (un viejo fallo al borrar): queda una, y las playlists pasan a ella.
-  // Dos distintas con el mismo nombre: las dos, y la segunda cambia de nombre.
-  const byName = new Map<string, Song>();
-  const twins = new Map<string, string>();
-  for (const song of mine) {
-    const plain = withoutExportNumber(song.fileName);
-    if (plain !== song.fileName && EXPORT_NUMBER_PREFIX.test(song.fileName) && !byName.has(plain) && !mine.some((s) => s !== song && s.fileName === plain)) {
-      song.fileName = plain;
-      changed.add(song);
-    }
-    const kept = byName.get(song.fileName);
-    if (!kept) {
-      byName.set(song.fileName, song);
-    } else if (sameSong(kept, song)) {
-      const [stay, go] = NATIVE_MUSIC && !hasNativeAudio(kept.id) && hasNativeAudio(song.id) ? [song, kept] : [kept, song];
-      byName.set(song.fileName, stay);
-      twins.set(go.id, stay.id);
-    } else {
-      song.fileName = freeName(song.fileName, new Set(mine.map((s) => s.fileName)));
-      byName.set(song.fileName, song);
-      changed.add(song);
-    }
-  }
-  if (twins.size > 0) {
-    edit(uid, 'playlists', (list) => list.map((p) => (p.songIds.some((id) => twins.has(id)) ? { ...p, songIds: [...new Set(p.songIds.map((id) => twins.get(id) ?? id))] } : p)));
-    for (const id of twins.keys()) await removeSongEverywhere(id).catch((e) => console.error('No se pudo quitar la copia', id, e));
-  }
-  const songs = [...byName.values()];
-
-  // La base devuelve por id, que es al azar: sin `seq` la biblioteca saldría recolocada en cada arranque.
-  let next = lastSeq(songs) + 1;
-  for (const song of songs) {
-    if (typeof song.seq === 'number') continue;
-    song.seq = next++;
-    changed.add(song);
-  }
-  for (const song of changed) if (!twins.has(song.id)) await persistSong(song).catch((e) => console.error('No se pudo guardar', song.fileName, e));
-  return songs.sort(compareSongs);
 }
 
 export function useMusic(uid: string) {
-  const [songs, setSongs] = useState<Song[]>([]);
-  const [areSongsLoading, setAreSongsLoading] = useState(true);
-  /**
-   * La biblioteca de AHORA. Una importación larga captura las funciones una vez y las usa hasta terminar; React repinta
-   * cuando puede. Quien añade o cambia una canción parte de aquí.
-   */
-  const library = useRef<Song[]>([]);
-  const change = useCallback((next: (now: Song[]) => Song[]) => {
-    library.current = next(library.current);
-    setSongs(library.current);
-  }, []);
-  const patch = useCallback((id: string, updates: Partial<Song>) => change((now) => now.map((s) => (s.id === id ? { ...s, ...updates } : s))), [change]);
-
-  // --- Cargar, y poner al día a ratos lo que dejaron versiones viejas ---
+  const cards = useStored(uid, 'songs');
+  const covers = useFilesVersion('portada');
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `covers` cambia cuando llega una portada
+  const songs = useMemo(() => cards.map(songOf), [cards, covers]);
+  const [areSongsLoading, setAreSongsLoading] = useState(() => !libraryMoved(uid));
 
   useEffect(() => {
-    let alive = true;
-    /** Cada canción se lee en su versión MÁS RECIENTE justo antes de guardarla: no pisa un corazón puesto entretanto. */
-    const improve = async (pick: (s: Song) => boolean, better: (s: Song) => Promise<Partial<Song> | null>) => {
-      for (const { id } of library.current.filter(pick)) {
-        await idle();
-        const before = alive && library.current.find((s) => s.id === id);
-        if (!before) continue;
-        try {
-          const updates = await better(before);
-          const now = library.current.find((s) => s.id === id);
-          if (!alive || !now || !updates) continue;
-          for (const key of Object.keys(updates) as (keyof Song)[]) if (now[key] !== before[key]) delete updates[key];
-          const song = { ...now, ...updates };
-          await persistSong(song);
-          // Con otro título u otro artista, su clave es otra: el corazón va con ella.
-          if (now.isFavorite && songKey(song) !== songKey(now)) setSongFavorite(uid, song, true);
-          patch(id, updates);
-        } catch (e) {
-          console.error('No se pudo poner al día', before.fileName, e);
-        }
-      }
-    };
+    let on = true;
+    const alive = () => on;
     const load = async () => {
       for (const wait of [0, 500, 2500]) {
         if (wait) await new Promise((r) => setTimeout(r, wait));
+        if (!on) return;
         try {
-          const read = await readLibrary(uid);
-          if (!alive) return;
-          change(() => read);
-          setAreSongsLoading(false);
-          // Portadas guardadas a tamaño completo (cover-shrink.ts) y canciones de antes de la 1.6.7, sin duración ni letra
-          // (music-review.ts). En serie: así nunca guardan los dos la misma canción a la vez.
-          await improve((s) => (s.picture?.length ?? 0) >= COVER_HEAVY_CHARS, async (s) => {
-            const picture = await shrinkCover(s.picture);
-            return picture === s.picture ? null : { picture };
-          });
-          const artists = new Set(library.current.map((s) => s.artist).filter((a) => a && a !== UNKNOWN_ARTIST).map(foldName));
-          await improve((s) => typeof s.duration !== 'number', async (s) => {
-            const updates = await reviewStoredSong(s, artists);
-            if (s.picture) delete updates.picture;
-            if (s.artist && s.artist !== UNKNOWN_ARTIST) delete updates.artist;
-            if (!isJunkTag(s.title)) delete updates.title;
-            if (updates.artist) artists.add(foldName(updates.artist));
-            return updates;
-          });
-          // Las que aún viven solo en el motor web pasan a la carpeta propia, de una en una y con la app tranquila.
-          if (NATIVE_MUSIC) {
-            await new Promise((r) => setTimeout(r, 15_000));
-            if (alive) await migrateBlobsToNative(library.current, () => !alive);
-          }
-          return;
+          await moveLibrary(uid, platformSongs);
+          break;
         } catch (e) {
           console.error('No se pudo abrir la biblioteca de música', e);
         }
-        if (!alive) return;
       }
+      if (!on) return;
       // Sigue cargando: decir que está vacía sería mentir, e invitaría a importar lo que ya está.
-      toast({
-        variant: 'destructive',
-        title: tr('No se pudo abrir tu música'),
-        description: tr('Tus canciones siguen en el equipo. Cierra Frame y vuelve a abrirla.'),
-        duration: 12_000,
-      });
+      if (!libraryMoved(uid))
+        return void toast({
+          variant: 'destructive',
+          title: tr('No se pudo abrir tu música'),
+          description: tr('Tus canciones siguen en el equipo. Cierra Frame y vuelve a abrirla.'),
+          duration: 12_000,
+        });
+      await adoptPlatformMusic(uid).catch((e) => console.error('Quedó música en la carpeta de antes', e));
+      if (!on) return;
+      setAreSongsLoading(false);
+      await runPurge(uid); // borrados que quedaron a medias al cerrar
+      await moveOldFiles(uid, alive);
+      await reviewLibrary(uid, alive);
     };
-    void load();
+    void load().catch((e) => console.error('Quedó algo por poner al día', e));
     return () => {
-      alive = false;
+      on = false;
     };
-  }, [uid, change, patch]);
+  }, [uid]);
 
   // --- Lo que comparten la música y las playlists ---
 
   /** Pone el corazón de cada canción como dice la lista que viaja (song-favorites.ts), y lo guarda. */
   const applyFavorites = useCallback(() => {
-    const changed = new Map(favoritesToApply(uid, library.current).map((song) => [song.id, song]));
-    if (changed.size === 0) return;
-    change((now) => now.map((s) => changed.get(s.id) ?? s));
-    for (const song of changed.values()) void persistSong(song).catch(() => undefined);
-  }, [uid, change]);
+    const now = favoritesToApply(uid, stored(uid, 'songs'));
+    const changed = new Map(now.map((song) => [song.id, song]));
+    if (changed.size > 0) edit(uid, 'songs', (list) => list.map((s) => changed.get(s.id) ?? s));
+  }, [uid]);
   useEffect(() => {
     if (areSongsLoading) return;
     // Las playlists viajan por la clave de cada canción (song-keys.ts), igual en todos los equipos; cada uno la traduce a su id.
@@ -260,36 +145,31 @@ export function useMusic(uid: string) {
    * dueño y aquí no se ven.
    */
   const addSongs = useCallback(async (arrived: Song[]): Promise<void> => {
-    const now = library.current;
-    const have = new Set(now.map((s) => s.id));
-    const fresh: Song[] = [];
     let known = 0;
-    let next = lastSeq(now) + 1;
-    for (const song of arrived) {
-      const all = [...now, ...fresh];
-      if (have.has(song.id) || all.some((s) => s.fileName === song.fileName && sameSong(s, song))) {
-        known++;
-        continue;
+    for (const owner of new Set(arrived.map((song) => song.owner ?? uid))) {
+      const now = stored(owner, 'songs');
+      const have = new Set(now.map((s) => s.id));
+      const fresh: Song[] = [];
+      let next = lastSeq(now) + 1;
+      for (const song of arrived.filter((s) => (s.owner ?? uid) === owner)) {
+        const all = [...now, ...fresh];
+        if (have.has(song.id) || all.some((s) => s.fileName === song.fileName && sameSong(s, song))) {
+          known++;
+          continue;
+        }
+        // El mismo nombre en otra canción: entra, con el suyo.
+        fresh.push({ ...song, fileName: freeName(song.fileName, new Set(all.map((s) => s.fileName))), seq: song.seq ?? next++, owner });
       }
-      // El mismo nombre en otra canción: entra, con el suyo.
-      fresh.push({ ...song, fileName: freeName(song.fileName, new Set(all.map((s) => s.fileName))), seq: song.seq ?? next++, owner: song.owner ?? uid });
+      // La portada antes que la ficha; sin sitio para ella, la canción entra igual (el aviso ya salió).
+      for (const song of fresh) if (song.picture) await saveCover(song, song.picture).catch(() => undefined);
+      const saved = edit(owner, 'songs', (list) => [...list, ...fresh.filter((s) => !list.some((o) => o.id === s.id)).map(cardOf)].sort(songOrder));
+      if (!saved) throw new Error('sin espacio');
     }
     if (known > 0) toast({ title: tr('Canciones omitidas'), description: tr('{skipped} ya estaban en tu biblioteca.', { skipped: known }) });
-    // Reservadas ya (la siguiente tanda no las repite), pero no se ven hasta estar guardadas.
-    library.current = [...now, ...fresh.filter((s) => s.owner === uid)].sort(compareSongs);
-    let failure: unknown = null;
-    for (const song of fresh) {
-      await persistSong(song).catch((e) => {
-        failure ??= e;
-        library.current = library.current.filter((s) => s.id !== song.id);
-      });
-    }
-    setSongs(library.current);
-    if (failure) throw failure;
   }, [uid]);
 
   const deleteSongs = useCallback(async (ids: string[]): Promise<void> => {
-    const doomed = library.current.filter((s) => ids.includes(s.id));
+    const doomed = stored(uid, 'songs').filter((s) => ids.includes(s.id));
     if (doomed.length === 0) return;
     const gone = new Set(doomed.map((s) => s.id));
     // En las playlists la canción deja su CLAVE (la de ESTA copia, si hay dos): aquí ya no se ve, pero los demás equipos la
@@ -300,14 +180,14 @@ export function useMusic(uid: string) {
     const left: Leftovers = { songs: [...gone] };
     const done = together(() => {
       notePurge(uid, left);
+      edit(uid, 'songs', (list) => list.filter((s) => !gone.has(s.id)));
       edit(uid, 'playlists', (list) => list.map((p) => (p.songIds.some((id) => gone.has(id)) ? { ...p, songIds: [...new Set(p.songIds.map((id) => keyOf.get(id) ?? id))] } : p)));
     });
     if (!done) return;
     // Wire: es un borrado de la persona, no una pérdida; no se vuelve a traer a este equipo.
     for (const song of doomed) noteSongRemoved(uid, song.id, keyOf.get(song.id)!);
-    change((now) => now.filter((s) => !gone.has(s.id)));
 
-    const one = doomed.length === 1 ? { songTitle: songTitle(doomed[0]) } : null;
+    const one = doomed.length === 1 ? { songTitle: songTitle(songOf(doomed[0])) } : null;
     offerUndo(
       one ? tr('Canción "{songTitle}" eliminada', one) : tr('{n} canciones eliminadas', { n: doomed.length }),
       IS_ANDROID ? undefined : tr('Presiona Ctrl+Z para deshacer.'),
@@ -315,6 +195,7 @@ export function useMusic(uid: string) {
         undo: () => {
           together(() => {
             cancelPurge(uid, left);
+            edit(uid, 'songs', (list) => [...list, ...doomed.filter((s) => !list.some((o) => o.id === s.id))].sort(songOrder));
             edit(uid, 'playlists', (list) => list.map((p) => {
               const was = before.find((o) => o.id === p.id)?.songIds ?? [];
               const back = was.filter((id) => gone.has(id));
@@ -324,24 +205,24 @@ export function useMusic(uid: string) {
             }));
           });
           forgetRemovedSongs(uid, gone);
-          change((now) => [...now, ...doomed.filter((s) => !now.some((o) => o.id === s.id))].sort(compareSongs));
           toast({ title: tr('Acción deshecha'), description: one ? tr('Canción "{songTitle}" restaurada.', one) : tr('{n} canciones restauradas.', { n: doomed.length }) });
         },
         commit: () => void runPurge(uid, left),
       }
     );
-  }, [uid, change]);
+  }, [uid]);
   const deleteSong = useCallback((id: string) => deleteSongs([id]), [deleteSongs]);
 
   const toggleSongFavorite = useCallback(async (id: string): Promise<void> => {
-    const song = library.current.find((s) => s.id === id);
+    const song = stored(uid, 'songs').find((s) => s.id === id);
     if (!song) return;
     const isFavorite = !song.isFavorite;
-    // Primero la lista que viaja: es la que manda. Sin sitio para ella, no hay corazón (el aviso ya salió).
-    if (!setSongFavorite(uid, song, isFavorite)) return;
-    patch(id, { isFavorite });
-    await persistSong({ ...song, isFavorite }).catch((e) => console.error('No se pudo guardar el corazón en la ficha', id, e)); // la lista lo repone al abrir
-  }, [uid, patch]);
+    // La lista que viaja y la ficha, juntas. Sin sitio, no hay corazón (el aviso ya salió).
+    together(() => {
+      setSongFavorite(uid, song, isFavorite);
+      change(uid, id, { isFavorite });
+    });
+  }, [uid]);
 
   // --- Lo que suena ---
 
@@ -357,6 +238,8 @@ export function useMusic(uid: string) {
   /** Aleatorio: lo que queda por sonar, ya barajado. No se repite ninguna hasta que suenan todas. */
   const bag = useRef<string[]>([]);
 
+  const shown = useRef(songs);
+  shown.current = songs;
   const byId = useMemo(() => new Map(songs.map((s) => [s.id, s])), [songs]);
   const pick = useCallback((ids: string[]) => ids.flatMap((id) => byId.get(id) ?? []), [byId]);
   const currentSong = (currentId && byId.get(currentId)) || null;
@@ -386,7 +269,8 @@ export function useMusic(uid: string) {
 
   const playSong = useCallback((song: Song, options?: { context?: string; queue?: Song[]; href?: string }) => {
     bag.current = [];
-    setQueueIds(options?.queue && options.queue !== library.current ? options.queue.map((s) => s.id) : null);
+    // La biblioteca entera no se apunta canción a canción: lo que llegue después también suena.
+    setQueueIds(options?.queue && options.queue !== shown.current ? options.queue.map((s) => s.id) : null);
     // Sin origen explícito la cola sale de la biblioteca: solo las playlists tienen una pantalla propia a la que volver.
     setSource({ name: options?.context || 'Música', href: options?.href || '/music' });
     setRepeatMode((mode) => (mode.mode === 'finite' ? { mode: 'off' } : mode));
@@ -431,7 +315,7 @@ export function useMusic(uid: string) {
    */
   const adoptPlayback = useCallback(
     (songId: string, playing: boolean, from?: { context: string; href: string; shuffle: boolean; repeat: RepeatMode; queue: string[] | null }): boolean => {
-      if (!library.current.some((s) => s.id === songId)) return false;
+      if (!stored(uid, 'songs').some((s) => s.id === songId)) return false;
       if (from) {
         // La cola del motor empieza en la canción que suena y da la vuelta. Sin lista (`null`), era la biblioteca entera.
         setQueueIds(from.queue && from.queue.length > 1 ? from.queue : null);
@@ -449,7 +333,7 @@ export function useMusic(uid: string) {
       setIsPlaying(playing);
       return true;
     },
-    [currentId]
+    [uid, currentId]
   );
 
   const togglePlay = useCallback(() => {

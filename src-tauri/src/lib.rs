@@ -2,6 +2,7 @@ use serde::Serialize;
 
 mod window_state;
 mod extensions;
+mod links;
 mod main_window;
 mod media_controls;
 pub mod ia_bridge;
@@ -1400,34 +1401,45 @@ fn own_file(app: &tauri::AppHandle, path: &std::path::Path) -> bool {
         .any(|dir| is_inside(dir, path))
 }
 
-/// Guarda un adjunto de nota (Word, Excel, PDF…) en la carpeta temporal y lo
-/// abre con la aplicación predeterminada del sistema, sin que el usuario
-/// tenga que descargarlo de nuevo.
+/// Abre un archivo guardado en Frame con el programa que el sistema tenga para él. Es el de verdad, no una copia: lo que la
+/// persona corrija y guarde ahí se queda. `path`: el camino que usa la página (crate `comun`, archivos.rs).
 #[tauri::command]
-fn open_note_file(file_name: String, data_base64: String) -> Result<(), String> {
-    use base64::Engine;
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(data_base64.as_bytes())
-        .map_err(|e| format!("Adjunto ilegible: {e}"))?;
-
-    let dir = std::env::temp_dir().join("frame-notes");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-
-    let safe: String = file_name
-        .chars()
-        .filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
-        .collect();
-    let name = if safe.trim().is_empty() { "archivo".to_string() } else { safe };
-    let path = dir.join(name);
-    if is_executable(&path) {
+fn open_stored_file(path: String) -> Result<(), String> {
+    let file = comun::almacen::app::archivo(&path).filter(|p| p.is_file()).ok_or("El archivo ya no está en el disco.")?;
+    if is_executable(&file) {
         return Err("Por seguridad, Frame no abre programas ni scripts adjuntos.".into());
     }
+    tauri_plugin_opener::open_path(file.to_string_lossy().to_string(), None::<&str>).map_err(|e| e.to_string())
+}
 
-    std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
-    mark_from_internet(&path);
-    tauri_plugin_opener::open_path(path.to_string_lossy().to_string(), None::<&str>)
-        .map_err(|e| e.to_string())?;
-    Ok(())
+/// Hasta la 2.0.3 un recurso se abría como una copia en la carpeta temporal, y lo que la persona corregía ahí se perdía al
+/// abrir Frame otra vez. Lo que quede de aquello pasa a Documentos\Frame\Corregidos. Devuelve cuántos.
+#[tauri::command]
+fn rescue_edited_notes(app_handle: tauri::AppHandle) -> usize {
+    let old = std::env::temp_dir().join("frame-notes");
+    let Ok(dir) = app_handle.path().document_dir().map(|d| d.join("Frame").join("Corregidos")) else { return 0 };
+    let edited = |m: &std::fs::Metadata| matches!((m.created(), m.modified()), (Ok(c), Ok(e)) if e.duration_since(c).is_ok_and(|d| d.as_secs() > 5));
+    let files: Vec<_> = std::fs::read_dir(&old).into_iter().flatten().flatten().filter(|f| f.metadata().is_ok_and(|m| m.is_file() && edited(&m))).collect();
+    let saved = files.iter().filter(|f| comun::visible::copiar(&f.path(), &dir, &f.file_name().to_string_lossy()).is_ok()).count();
+    if saved == files.len() {
+        let _ = std::fs::remove_dir_all(&old);
+    }
+    saved
+}
+
+/// Una copia en Descargas de un archivo guardado en Frame. De disco a disco: ni pasa por la página ni la congela.
+#[tauri::command]
+async fn save_stored_copy(app_handle: tauri::AppHandle, from: String, file_name: String) -> Result<String, String> {
+    let file = comun::almacen::app::archivo(&from).filter(|p| p.is_file()).ok_or("El archivo ya no está en el disco.")?;
+    let dir = app_handle.path().download_dir().or_else(|_| app_handle.path().document_dir()).map_err(|e| format!("Sin carpeta de descargas: {e}"))?;
+    let name = comun::visible::nombre_limpio(&file_name, "Archivo");
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = comun::visible::copiar(&file, &dir, &name).map_err(|e| e.to_string())?;
+        mark_from_internet(&path);
+        Ok(path.to_string_lossy().to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Escribe un archivo generado o guardado en el frontend dentro de Descargas
@@ -1526,38 +1538,21 @@ fn save_in_downloads_at(
     }
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
 
-    let safe: String = file_name
-        .chars()
-        .filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
-        .collect();
-    let safe = if safe.trim().is_empty() { fallback.to_string() } else { safe };
-    let safe = if reserved_name(&safe) { format!("_{safe}") } else { safe };
-
-    let (stem, extension) = match safe.rfind('.') {
-        Some(index) => (safe[..index].to_string(), safe[index..].to_string()),
-        None => (safe.clone(), String::new()),
-    };
+    let safe = comun::visible::nombre_limpio(file_name, fallback);
     if let Some(allowed) = allowed {
-        if !allowed.contains(&extension.to_ascii_lowercase().as_str()) {
+        let extension = safe.rfind('.').map(|i| safe[i..].to_ascii_lowercase()).unwrap_or_default();
+        if !allowed.contains(&extension.as_str()) {
             return Err("Formato de informe no admitido.".into());
         }
     }
-
-    let mut path = dir.join(&safe);
-    let mut attempt = 2;
-    while folder.is_none() && path.exists() {
-        path = dir.join(format!("{stem} ({attempt}){extension}"));
-        attempt += 1;
-        if attempt > 500 {
-            break;
+    let path = match folder {
+        Some(_) => {
+            let path = dir.join(&safe);
+            write_pack(&path, &bytes, append)?;
+            path
         }
-    }
-
-    if folder.is_some() {
-        write_pack(&path, &bytes, append)?;
-    } else {
-        write_bytes(&path, &bytes, append)?;
-    }
+        None => comun::visible::escribir(&dir, &safe, &bytes).map_err(|e| e.to_string())?,
+    };
     if mark && !append {
         mark_from_internet(&path);
     }
@@ -1783,6 +1778,17 @@ async fn music_read(path: String, max: Option<u64>) -> Result<tauri::ipc::Respon
     Ok(tauri::ipc::Response::new(bytes))
 }
 
+/// Copia una canción elegida a la carpeta de su dueño (`to`). Devuelve lo que mide.
+#[tauri::command]
+async fn music_import(path: String, to: String) -> Result<u64, String> {
+    let path = std::path::PathBuf::from(path);
+    let allowed = PICKED.lock().map_err(|e| e.to_string())?.as_ref().is_some_and(|set| set.contains(&path));
+    if !allowed {
+        return Err("Ese archivo no se eligió para importar.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || comun::almacen::app::traer(&to, &path, false)).await.map_err(|e| e.to_string())?
+}
+
 /// Terminada la importación, lo elegido deja de poder leerse.
 #[tauri::command]
 fn music_pick_release() {
@@ -1822,53 +1828,16 @@ struct SavedRecording {
     format: String,
 }
 
-/// Guarda una grabación de voz como archivo permanente, en el formato en que la
-/// grabó el motor web: M4A (AAC) donde se puede, WebM (Opus) si no. Los dos se
-/// abren con el reproductor de Windows. Devuelve la ruta final en disco.
-///
-/// El audio llega en crudo, sin base64: con 4 h de grabación, la cadena y sus
-/// copias para el IPC duplicaban la memoria. El nombre y la extensión van en
-/// cabeceras; el nombre, como cadena JSON escapada a ASCII, que es lo único
-/// que admite una cabecera.
+/// Una copia de la grabación en Documentos\Frame\Grabaciones, donde la persona la ve. En el formato en que la grabó el motor
+/// web, que el reproductor de Windows abre: M4A (AAC) donde se puede, WebM (Opus) si no.
 #[tauri::command]
-async fn save_recording(
-    app_handle: tauri::AppHandle,
-    request: tauri::ipc::Request<'_>,
-) -> Result<SavedRecording, String> {
-    use serde::Deserialize;
-    let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok());
-    let file_name: String = header("frame-file-name")
-        .and_then(|v| serde_json::from_str(v).ok())
-        .unwrap_or_default();
-    let ext = match header("frame-ext") {
-        Some("m4a") => "m4a",
-        _ => "webm",
-    };
-    let bytes: std::borrow::Cow<[u8]> = match request.body() {
-        tauri::ipc::InvokeBody::Raw(bytes) => std::borrow::Cow::Borrowed(bytes.as_slice()),
-        // Sin el protocolo propio del IPC (respaldo por postMessage), los bytes
-        // llegan como una lista JSON de números.
-        tauri::ipc::InvokeBody::Json(value) => std::borrow::Cow::Owned(
-            Vec::<u8>::deserialize(value).map_err(|e| format!("Audio ilegible: {e}"))?,
-        ),
-    };
-
+async fn save_recording(app_handle: tauri::AppHandle, from: String, file_name: String) -> Result<SavedRecording, String> {
+    let file = comun::almacen::app::archivo(&from).filter(|p| p.is_file()).ok_or("El archivo ya no está en el disco.")?;
+    let format = if file.extension().is_some_and(|e| e == "m4a") { "m4a" } else { "webm" };
     let dir = recordings_dir(&app_handle)?;
-    let safe: String = file_name
-        .chars()
-        .filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
-        .collect();
-    let stem = if safe.trim().is_empty() { "Grabacion".to_string() } else { safe.trim().to_string() };
-
-    // Nombre único: "Nombre.m4a", "Nombre (2).m4a", …
-    let mut path = dir.join(format!("{stem}.{ext}"));
-    let mut n = 2;
-    while path.exists() {
-        path = dir.join(format!("{stem} ({n}).{ext}"));
-        n += 1;
-    }
-    std::fs::write(&path, &bytes).map_err(|e| format!("No se pudo escribir el audio: {e}"))?;
-    Ok(SavedRecording { path: path.to_string_lossy().to_string(), format: ext.to_string() })
+    let name = format!("{}.{format}", comun::visible::nombre_limpio(&file_name, "Grabacion"));
+    let path = tauri::async_runtime::spawn_blocking(move || comun::visible::copiar(&file, &dir, &name)).await.map_err(|e| e.to_string())?.map_err(|e| format!("No se pudo escribir el audio: {e}"))?;
+    Ok(SavedRecording { path: path.to_string_lossy().to_string(), format: format.into() })
 }
 
 /// Renombra el archivo de una grabación en disco cuando el usuario cambia su
@@ -2032,6 +2001,7 @@ pub fn run() {
             open_local_file,
             music_pick,
             music_read,
+            music_import,
             music_pick_release,
             extensions::ext_forget,
             extensions::ext_device_name,
@@ -2067,17 +2037,15 @@ pub fn run() {
             schedule_peek_resize,
             quit_app,
             cancel_quit,
-            open_note_file,
+            open_stored_file,
+            save_stored_copy,
+            rescue_edited_notes,
             save_recording,
             rename_recording_file,
             reveal_recording,
             delete_recording_file
         ])
         .setup(|app| {
-            // Las copias temporales de adjuntos abiertos en otras apps
-            // (`open_note_file`) no deben acumularse en el equipo: se purgan
-            // en cada arranque.
-            let _ = std::fs::remove_dir_all(std::env::temp_dir().join("frame-notes"));
             // Restos de las descargas de versiones anteriores, sin frenar el arranque.
             let cleanup = app.handle().clone();
             std::thread::spawn(move || remove_download_leftovers(&cleanup));

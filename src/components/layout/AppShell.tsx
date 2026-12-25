@@ -22,11 +22,10 @@ import { useKeepAwake } from '@/hooks/use-keep-awake';
 import { useToast } from '@/hooks/use-toast';
 import { reportError } from '@/lib/error-report';
 import { tr } from '@/lib/i18n';
-import { IMAGE_UPDATED_EVENT, getImage } from '@/lib/music-db';
-import { NATIVE_MUSIC } from '@/lib/music-store';
+import { hasFile, onFiles } from '@/data/files';
 import { IS_ANDROID } from '@/lib/platform';
 import { activeProfileId } from '@/lib/profile-scope';
-import { isRecorderBusy, subscribeRecorderBusy } from '@/lib/recordings';
+import { isRecorderBusy, subscribeRecorder } from '@/lib/recordings';
 import { nativeStore, onSaveFailure } from '@/lib/safe-storage';
 import { CLOUD_APPLIED_EVENT } from '@/lib/supabase/sync';
 import { currentTimetableImageKey } from '@/lib/timetable';
@@ -59,7 +58,7 @@ function useWatchers(userProfile: UserProfile | null) {
   const { toast } = useToast();
 
   // También al grabar: con la pantalla apagada, Android calla el micrófono.
-  const recording = useSyncExternalStore(subscribeRecorderBusy, isRecorderBusy);
+  const recording = useSyncExternalStore(subscribeRecorder, isRecorderBusy);
   useKeepAwake(isTimerActive || recording);
 
   // Quedarse sin espacio es la vía más silenciosa de perder datos: el guardado
@@ -91,6 +90,14 @@ function useWatchers(userProfile: UserProfile | null) {
     return () => onSaveFailure(null);
   }, [toast]);
 
+  // Hasta la 2.0.3 un recurso se abría como copia, y lo corregido en ella se perdía: lo que quede, a Documentos.
+  useEffect(() => {
+    if (IS_ANDROID || !isTauri()) return;
+    void invoke<number>('rescue_edited_notes')
+      .then((saved) => saved > 0 && toast({ title: tr('Por si los corregiste'), description: tr('Los archivos que abriste desde Frame con otro programa están en Documentos\\Frame\\Corregidos.'), duration: 15_000 }))
+      .catch(() => undefined);
+  }, [toast]);
+
   // Nada de cerrarse para actualizar mientras se estudia, suena música o hay una
   // grabación a medias. La grabadora se lee en el momento: su estado vive fuera
   // de React.
@@ -110,16 +117,17 @@ function useWatchers(userProfile: UserProfile | null) {
     let alive = true;
     const sync = async () => {
       const uid = activeProfileId();
-      const image = uid ? await getImage(currentTimetableImageKey(uid)).catch(() => null) : null;
-      if (!alive) return;
-      void invoke('schedule_peek_enable', { enabled: Boolean(image) }).catch(() => undefined);
+      const enabled = !!uid && (await hasFile('imagen', currentTimetableImageKey(uid)).catch(() => false));
+      if (alive) void invoke('schedule_peek_enable', { enabled }).catch(() => undefined);
     };
     void sync();
     // Otro horario elegido o borrado, uno llegado de otro dispositivo o su foto.
-    const events = ['scheduleImageUpdated', CLOUD_APPLIED_EVENT, IMAGE_UPDATED_EVENT];
+    const events = ['scheduleImageUpdated', CLOUD_APPLIED_EVENT];
     for (const name of events) window.addEventListener(name, sync);
+    const off = onFiles((change) => void ((!change || change.kind === 'imagen') && sync()));
     return () => {
       alive = false;
+      off();
       for (const name of events) window.removeEventListener(name, sync);
       void invoke('schedule_peek_enable', { enabled: false }).catch(() => undefined);
     };
@@ -264,7 +272,7 @@ export default function AppShell({ children, userProfile }: { children: ReactNod
             </div>
           </div>
           {/* En Android va siempre montado: al abrir Frame le pregunta al motor de música si siguió sonando sin ella. */}
-          {(currentSong || NATIVE_MUSIC) && <MusicPlayer />}
+          {(currentSong || IS_ANDROID) && <MusicPlayer />}
         </div>
       </div>
       <ShowPlayerButton />
