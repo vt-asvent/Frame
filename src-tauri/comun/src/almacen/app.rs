@@ -3,7 +3,7 @@
 //! Los datos viajan dentro de `index.html`, y lo que se guarda vuelve por la misma dirección de la página. Las ventanas de
 //! Frame comparten lo guardado: lo que escribe una se les dice a las demás, como hacía `localStorage`.
 
-use crate::{Almacen, Puente, RUTA};
+use super::{Almacen, Puente, RUTA};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Duration;

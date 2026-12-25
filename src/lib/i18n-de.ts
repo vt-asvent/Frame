@@ -3102,6 +3102,14 @@ const DICT: Record<string, string> = {
   "Se eliminará «{name}» con sus tareas y recursos. Puedes deshacerlo unos segundos.": "„{name}“ wird samt Aufgaben und Ressourcen gelöscht. Du kannst das einige Sekunden lang rückgängig machen.",
   "Se borran de tu biblioteca en este dispositivo y salen de tus playlists. Puedes deshacerlo durante unos segundos.": "Sie werden auf diesem Gerät aus deiner Bibliothek gelöscht und verlassen deine Playlists. Du kannst es einige Sekunden lang rückgängig machen.",
   "Deshacer": "Rückgängig",
+  "El equipo se durmió con la sesión en marcha. Este es el tiempo que llevabas.": "Der Computer ist während der Sitzung eingeschlafen. Das ist die Zeit, die du hattest.",
+  "No se pudo abrir tu música": "Deine Musik konnte nicht geöffnet werden",
+  "Tus canciones siguen en el equipo. Cierra Frame y vuelve a abrirla.": "Deine Songs sind noch auf dem Gerät. Schließe Frame und öffne es wieder.",
+  "Hábito eliminado": "Gewohnheit gelöscht",
+  "Hábito «{name}» restaurado.": "Gewohnheit „{name}“ wiederhergestellt.",
+  "¿Eliminar el hábito?": "Gewohnheit löschen?",
+  "«{name}» se eliminará con todos sus días marcados ({n}). Puedes deshacerlo unos segundos con Ctrl+Z.": "„{name}“ wird mit allen markierten Tagen ({n}) gelöscht. Du kannst es einige Sekunden lang mit Strg+Z rückgängig machen.",
+  "«{name}» se eliminará con todos sus días marcados ({n}). Puedes deshacerlo unos segundos.": "„{name}“ wird mit allen markierten Tagen ({n}) gelöscht. Du kannst es einige Sekunden lang rückgängig machen.",
 };
 
 export default DICT;

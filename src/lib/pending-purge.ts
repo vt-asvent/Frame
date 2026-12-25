@@ -2,6 +2,7 @@ import { deleteAttachment } from '@/lib/file-handles';
 import { forgetLyrics } from '@/lib/lyrics';
 import { deleteImage } from '@/lib/music-db';
 import { removeSongEverywhere } from '@/lib/music-store';
+import { safeRemove, safeWrite } from '@/lib/safe-storage';
 
 // ============================================================
 // Lo que un borrado no puede devolver: archivos, imágenes y audios.
@@ -35,12 +36,8 @@ function edit(uid: string, change: (now: string[], kind: Kind) => string[]): voi
     const list = change(now[kind] ?? [], kind);
     if (list.length > 0) next[kind] = list;
   }
-  try {
-    if (Object.keys(next).length > 0) localStorage.setItem(keyOf(uid), JSON.stringify(next));
-    else localStorage.removeItem(keyOf(uid));
-  } catch {
-    /* sin espacio: si Frame se cerrara justo ahora, sobraría un archivo */
-  }
+  if (Object.keys(next).length > 0) safeWrite(keyOf(uid), next);
+  else safeRemove(keyOf(uid));
 }
 
 export const notePurge = (uid: string, more: Leftovers): void =>

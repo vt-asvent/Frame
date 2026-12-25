@@ -10,7 +10,8 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
-import { useActiveSessionSeconds, useCourse } from '@/context/CourseContext';
+import { useActiveSessionSeconds } from '@/context/CourseContext';
+import { study } from '@/data/study-clock';
 import { useRouter } from '@/lib/navigation';
 import { formatHMS } from '@/lib/duration';
 import { finishRecorder, isRecorderBusy } from '@/lib/recordings';
@@ -28,7 +29,6 @@ import { tr } from '@/lib/i18n';
  * una segunda pulsación de la X cierra igualmente.
  */
 export default function AppCloseGuard() {
-  const { suspendActiveSession, requestFinish } = useCourse();
   const activeSessionSeconds = useActiveSessionSeconds();
   const router = useRouter();
   const [askOpen, setAskOpen] = useState(false);
@@ -78,7 +78,7 @@ export default function AppCloseGuard() {
   };
 
   const handleSuspend = () => {
-    suspendActiveSession();
+    study.suspend();
     quit();
   };
 
@@ -86,7 +86,7 @@ export default function AppCloseGuard() {
     setAskOpen(false);
     void invoke('cancel_quit').catch(() => {});
     router.push('/temporizador');
-    requestFinish();
+    study.askFinish();
   };
 
   const handleStay = () => {

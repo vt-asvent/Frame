@@ -7,6 +7,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import FinishSessionForm from './finish-session-form';
 import type { StudySession } from '@/types';
 import { useCourse } from '@/context/CourseContext';
+import { study, studied, studiedUntil } from '@/data/study-clock';
 import { useTimerTime } from '@/lib/timer-clock';
 import SessionNoteDialog from '@/components/temporizador/SessionNoteDialog';
 import FocusTimePicker from '@/components/temporizador/FocusTimePicker';
@@ -28,7 +29,7 @@ const TIME_RANGE = MAX_TIME - MIN_TIME;
 
 interface TimerDisplayProps {
   onSessionComplete: (
-    sessionData: Omit<StudySession, 'id' | 'startTime' | 'endTime' | 'duration' | 'durationSec'> & { durationSec: number }
+    sessionData: Omit<StudySession, 'id' | 'startTime' | 'endTime' | 'duration' | 'durationSec'> & { durationSec: number; endedAt: string }
   ) => boolean;
   disabled?: boolean;
 }
@@ -37,18 +38,10 @@ interface TimerDisplayProps {
 export default function TimerDisplay({ onSessionComplete, disabled = false }: TimerDisplayProps) {
   const {
     timerMode: mode,
-    setTimerMode,
-    setTimerTime,
     isTimerActive: isActive,
-    setIsTimerActive,
-    sessionStartTime,
-    setSessionStartTime,
-    resetTimerState,
+    hasSession,
+    sessionFinish,
     selectionMode,
-    autoFinishPending,
-    clearAutoFinish,
-    finishRequested,
-    clearFinishRequest,
     clearSessionNotes,
   } = useCourse();
   // El segundero va aparte del contexto: ver src/lib/timer-clock.ts.
@@ -73,77 +66,35 @@ export default function TimerDisplay({ onSessionComplete, disabled = false }: Ti
   
   const [angle, setAngle] = useState(() => timeToAngle(time));
 
-  const handleFinish = useCallback((duration: number, trigger: 'manual' | 'auto') => {
-    setIsTimerActive(false);
-    // Se registra cualquier duración: ya no hace falta estudiar un minuto.
-    if (duration > 0) {
-      setFinishedDuration(duration);
-      setFinishTrigger(trigger);
-      setIsFinishing(true);
-    } else {
-      resetTimerState();
-      setAngle(timeToAngle(0));
-    }
-  }, [setIsTimerActive, resetTimerState, timeToAngle]);
+  const reset = useCallback(() => {
+    study.reset();
+    setAngle(0);
+  }, []);
+
+  /** Se para el reloj y se abre el registro. Vale cualquier duración: no hace falta estudiar un minuto. */
+  const handleFinish = useCallback((trigger: 'manual' | 'auto') => {
+    study.pause();
+    study.finishSeen();
+    const seconds = studied();
+    if (seconds <= 0) return reset();
+    setFinishedDuration(seconds);
+    setFinishTrigger(trigger);
+    setIsFinishing(true);
+  }, [reset]);
+
+  // El reloj sigue corriendo en toda la app (data/study-clock.ts). Aquí se cierra la sesión: porque llegó a cero, quizá en
+  // otra pantalla, o porque se pidió terminarla desde Inicio o desde la vista flotante.
+  useEffect(() => {
+    if (sessionFinish) handleFinish(sessionFinish === 'auto' ? 'auto' : 'manual');
+  }, [sessionFinish, handleFinish]);
 
   const handleFinishClick = () => {
-    if (disabled) return;
-
-    let sessionDuration = 0;
-    if (mode === 'focus' && sessionStartTime > 0) {
-      sessionDuration = sessionStartTime - time;
-    } else if (mode === 'stopwatch' && time > 0) {
-      sessionDuration = time;
-    }
-    
-    handleFinish(sessionDuration, 'manual');
+    if (!disabled) handleFinish('manual');
   };
-
-  // El conteo vive en CourseContext (sigue corriendo en toda la app).
-  // Aquí solo reaccionamos a los eventos globales del temporizador:
-
-  // 1. El temporizador de enfoque llegó a cero (quizá en otra interfaz).
-  useEffect(() => {
-    if (autoFinishPending) {
-      clearAutoFinish();
-      handleFinish(sessionStartTime, 'auto');
-    }
-  }, [autoFinishPending, clearAutoFinish, handleFinish, sessionStartTime]);
-
-  // 2. El usuario pidió finalizar desde la mini tarjeta flotante.
-  useEffect(() => {
-    if (finishRequested) {
-      clearFinishRequest();
-      let sessionDuration = 0;
-      if (mode === 'focus' && sessionStartTime > 0) {
-        sessionDuration = sessionStartTime - time;
-      } else if (mode === 'stopwatch' && time > 0) {
-        sessionDuration = time;
-      }
-      handleFinish(sessionDuration, 'manual');
-    }
-  }, [finishRequested, clearFinishRequest, handleFinish, mode, sessionStartTime, time]);
-
   const handleStartPause = () => {
-    if (disabled || (mode === 'focus' && time === 0)) return;
-    
-    // Toggle active state
-    const newIsActive = !isActive;
-    setIsTimerActive(newIsActive);
-
-    // If starting for the first time, set the start time
-    if (newIsActive && sessionStartTime === 0) {
-      setSessionStartTime(mode === 'focus' ? time : 1);
-    }
-    
-    // If we are pausing, set the global pause state
-    if (!newIsActive) {
-    } else {
-      // If we are starting or resuming, unset the global pause state
-    }
+    if (!disabled) study.toggle();
   };
-  
-  
+
   const handleFormSubmit = (data: {
     perception: number;
     subjects: string[];
@@ -155,6 +106,8 @@ export default function TimerDisplay({ onSessionComplete, disabled = false }: Ti
       durationSec: Math.max(0, Math.round(finishedDuration)), // finishedDuration ya está en segundos
       sessionType: mode === 'focus' ? 'Temporizador' : 'Cronómetro',
       mode: selectionMode,
+      // Cuándo se dejó de estudiar, no cuándo se registra: la sesión es del día en que ocurrió.
+      endedAt: studiedUntil(),
       ...data
     });
     // No cabía: el formulario sigue abierto con lo escrito (el aviso ya salió).
@@ -163,8 +116,7 @@ export default function TimerDisplay({ onSessionComplete, disabled = false }: Ti
     // Reset state after submitting
     setIsFinishing(false);
     setFinishedDuration(0);
-    resetTimerState();
-    setAngle(timeToAngle(0));
+    reset();
   }
 
   const handleFormCancel = () => {
@@ -183,8 +135,7 @@ export default function TimerDisplay({ onSessionComplete, disabled = false }: Ti
     clearSessionNotes();
     setIsFinishing(false);
     setFinishedDuration(0);
-    resetTimerState();
-    setAngle(timeToAngle(0));
+    reset();
     toast({
       title: tr('Sesión descartada'),
       description: tr('No se ha registrado tiempo de estudio ni avance de tareas.'),
@@ -193,13 +144,9 @@ export default function TimerDisplay({ onSessionComplete, disabled = false }: Ti
 
 
   const handleModeChange = (newMode: 'focus' | 'stopwatch') => {
-    if (sessionStartTime !== 0) return;
-
-    setTimerMode(newMode);
-    const initialTime = 0;
-    resetTimerState();
-    setTimerTime(initialTime);
-    setAngle(timeToAngle(initialTime));
+    if (hasSession) return;
+    study.choose(newMode);
+    setAngle(0);
   };
 
   // Pasada la hora, el dial enseña dos filas: las horas arriba y mm:ss debajo.
@@ -209,13 +156,13 @@ export default function TimerDisplay({ onSessionComplete, disabled = false }: Ti
 
   /** Minutos exactos del temporizador (0–360), sin atarse al múltiplo de 5. */
   const setExactMinutes = (minutes: number) => {
-    if (mode !== 'focus' || sessionStartTime !== 0 || disabled) return;
+    if (mode !== 'focus' || hasSession || disabled) return;
     const safe = Number.isFinite(minutes) ? Math.round(minutes) : 0;
-    setTimerTime(Math.max(MIN_TIME, Math.min(safe * 60, MAX_TIME)));
+    study.choose('focus', Math.max(MIN_TIME, Math.min(safe * 60, MAX_TIME)));
   };
 
   const handleMouseMove = useCallback((e: MouseEvent | TouchEvent) => {
-    if (!isDragging.current || !circleRef.current || isActive || mode !== 'focus') return;
+    if (!isDragging.current || !circleRef.current || hasSession || mode !== 'focus') return;
     
     const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
     const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY;
@@ -239,9 +186,9 @@ export default function TimerDisplay({ onSessionComplete, disabled = false }: Ti
     const newTime = MIN_TIME + nearestStep * STEP;
 
     const clampedTime = Math.max(MIN_TIME, Math.min(newTime, MAX_TIME));
-    setTimerTime(clampedTime);
+    study.choose('focus', clampedTime);
 
-  }, [isActive, mode, setTimerTime]);
+  }, [hasSession, mode]);
 
   const handleMouseUp = useCallback(() => {
     isDragging.current = false;
@@ -252,7 +199,7 @@ export default function TimerDisplay({ onSessionComplete, disabled = false }: Ti
   }, [handleMouseMove]);
 
   const handleMouseDown = (e: React.MouseEvent | React.TouchEvent) => {
-    if (mode !== 'focus' || isActive || disabled) return;
+    if (mode !== 'focus' || hasSession || disabled) return;
     e.preventDefault();
     isDragging.current = true;
     lastAngleRef.current = angle;
@@ -271,7 +218,7 @@ export default function TimerDisplay({ onSessionComplete, disabled = false }: Ti
   const progressAngle = timeToAngle(time);
   
   const getButtonText = () => {
-    if (!isActive && sessionStartTime > 0) {
+    if (!isActive && hasSession) {
       return tr('Reanudar');
     }
     if (isActive) {
@@ -282,8 +229,8 @@ export default function TimerDisplay({ onSessionComplete, disabled = false }: Ti
   
   const [isNoteOpen, setNoteOpen] = useState(false);
   const [isPickerOpen, setPickerOpen] = useState(false);
-  const modeButtonsDisabled = sessionStartTime !== 0;
-  const finishButtonDisabled = sessionStartTime === 0;
+  const modeButtonsDisabled = hasSession;
+  const finishButtonDisabled = !hasSession;
 
   return (
     <div className="flex flex-col items-center gap-8">
@@ -323,13 +270,13 @@ export default function TimerDisplay({ onSessionComplete, disabled = false }: Ti
             title={tr('Anotar avance')}
             aria-label={tr('Anotar avance')}
             onClick={() => setNoteOpen(true)}
-            disabled={sessionStartTime === 0}
+            disabled={!hasSession}
             className="text-primary hover:text-primary"
           >
             <NotebookPen className="h-4 w-4" />
           </Button>
         ) : (
-          <FloatingTimerMenu onNote={() => setNoteOpen(true)} canNote={sessionStartTime !== 0} />
+          <FloatingTimerMenu onNote={() => setNoteOpen(true)} canNote={hasSession} />
         )}
       </div>
 
@@ -337,7 +284,7 @@ export default function TimerDisplay({ onSessionComplete, disabled = false }: Ti
       <SessionNoteDialog
         open={isNoteOpen}
         onOpenChange={setNoteOpen}
-        elapsedSec={mode === 'focus' && sessionStartTime > 0 ? sessionStartTime - time : time}
+        elapsedSec={studied()}
       />
 
       <div
@@ -378,7 +325,7 @@ export default function TimerDisplay({ onSessionComplete, disabled = false }: Ti
         {/* El número del centro. Antes de empezar, pulsarlo abre el selector
             de duración exacta; el dial sigue arrastrándose de 5 en 5. */}
         {(() => {
-          const editable = mode === 'focus' && sessionStartTime === 0 && !disabled;
+          const editable = mode === 'focus' && !hasSession && !disabled;
           const face = (
             <>
               {dialHours > 0 && (
@@ -414,7 +361,7 @@ export default function TimerDisplay({ onSessionComplete, disabled = false }: Ti
           );
         })()}
 
-         {mode === 'focus' && sessionStartTime === 0 && (
+         {mode === 'focus' && !hasSession && (
           <div
             onMouseDown={handleMouseDown}
             onTouchStart={handleMouseDown}
@@ -439,7 +386,7 @@ export default function TimerDisplay({ onSessionComplete, disabled = false }: Ti
 
       <div className="flex gap-4">
         <Button size="lg" onClick={handleStartPause} className="text-xs w-28" disabled={disabled || (mode === 'focus' && time === 0)}>
-          {isActive ? <Pause className="mr-2 h-5 w-5" /> : (sessionStartTime > 0 ? <RefreshCcw className="mr-2 h-5 w-5" /> : <Play className="mr-2 h-5 w-5" />)}
+          {isActive ? <Pause className="mr-2 h-5 w-5" /> : (hasSession ? <RefreshCcw className="mr-2 h-5 w-5" /> : <Play className="mr-2 h-5 w-5" />)}
           {getButtonText()}
         </Button>
         <Button

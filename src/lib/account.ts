@@ -101,11 +101,11 @@ export async function wipeLocalAccountData(uid?: string): Promise<void> {
       const doomed: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i) ?? '';
-        // `<clave>_<id>`, su copia, `<clave>_<id>_<algo>` y, en las extensiones, `…:<id>`.
-        if ([...mine].some((id) => key.endsWith(`_${id}`) || key.endsWith(`_${id}__bak`) || key.includes(`_${id}_`) || key.endsWith(`:${id}`))) doomed.push(key);
+        // `<clave>_<id>`, `<clave>_<id>_<algo>` y, en las extensiones, `…:<id>`.
+        if ([...mine].some((id) => key.endsWith(`_${id}`) || key.includes(`_${id}_`) || key.endsWith(`:${id}`))) doomed.push(key);
       }
-      // El perfil abierto era el suyo: también sus copias, que llevan correo y nombres.
-      doomed.push('userProfile', 'userProfile__bak', 'userProfile__corrupt', 'aether-auth');
+      // El perfil abierto era el suyo.
+      doomed.push('userProfile', 'userProfile__corrupt', 'aether-auth');
       doomed.forEach((key) => localStorage.removeItem(key));
       // Y su carpeta, con las copias de estos días.
       for (const id of mine) nativeStore()?.olvidar(id);

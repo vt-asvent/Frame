@@ -52,7 +52,6 @@ function legacyOwner(fallback: string): string {
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i) ?? '';
-      if (key.endsWith('__bak')) continue;
       const match = DATA_KEYS.exec(key);
       if (!match) continue;
       const uid = resolveProfile(match[2]);
@@ -110,7 +109,7 @@ function idsOf(collection: string, uid: string): Set<string> {
 const PROFILE_ID = '\\d{12}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 let profileKeys: RegExp | null = null;
 /** El perfil de una clave que solo escribe un perfil que existe: todo lo que viaja, y el índice de su
- *  música. Las copias `__bak` no cuentan: pasaban por otra persona (24-dic-2026). */
+ *  música. */
 const profileOf = (key: string): string | undefined =>
   (profileKeys ??= new RegExp(`^(?:${[...SCOPED_KEYS, 'songKeys'].join('|')})_(${PROFILE_ID})$`, 'i')).exec(key)?.[1];
 
@@ -215,7 +214,7 @@ export function ownerForUnownedSongs(fallback: string): (song: Song) => string {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i) ?? '';
       const match = /^playlists_(.+)$/.exec(key);
-      if (!match || key.endsWith('__bak')) continue;
+      if (!match) continue;
       const uid = resolveProfile(match[1]);
       const playlists = JSON.parse(localStorage.getItem(key) ?? '[]') as { songIds?: unknown }[];
       for (const playlist of Array.isArray(playlists) ? playlists : []) {

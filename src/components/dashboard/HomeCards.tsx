@@ -12,6 +12,7 @@ import { useRouter } from '@/lib/navigation';
 import { useStoredImage } from '@/hooks/use-stored-image';
 import { useTodayKey } from '@/hooks/use-today';
 import { useTimerTime } from '@/lib/timer-clock';
+import { study } from '@/data/study-clock';
 import { formatHMS, formatMinutes, sessionSeconds } from '@/lib/duration';
 import { localDayKey } from '@/lib/dates';
 import { easedMask } from '@/lib/eased-fade';
@@ -33,24 +34,13 @@ import type { Song, Task } from '@/types';
 const POMODORO_MINUTES = 25;
 
 export function QuickStudyCard({ className }: { className?: string }) {
-  const {
-    timerMode,
-    setTimerMode,
-    setTimerTime,
-    isTimerActive,
-    setIsTimerActive,
-    sessionStartTime,
-    setSessionStartTime,
-    autoFinishPending,
-    requestFinish,
-    userProfile,
-    studySessions,
-  } = useCourse();
+  const { timerMode, isTimerActive, hasSession: inProgress, sessionGoal, sessionFinish, userProfile, studySessions } = useCourse();
+  /** El temporizador llegó a cero y falta registrarla. */
+  const ended = sessionFinish === 'auto';
   const time = useTimerTime();
   const router = useRouter();
   const todayKey = useTodayKey();
 
-  const inProgress = sessionStartTime > 0;
   const focus = timerMode === 'focus';
 
   // Lo estudiado hoy y ayer.
@@ -69,34 +59,30 @@ export function QuickStudyCard({ className }: { className?: string }) {
   /** El temporizador de 25 minutos o el cronómetro, con el mismo motor de Estudio. */
   const start = (mode: 'focus' | 'stopwatch') => {
     if (!userProfile || inProgress) return;
-    const seconds = mode === 'focus' ? POMODORO_MINUTES * 60 : 0;
-    setTimerMode(mode);
-    setTimerTime(seconds);
-    // El cronómetro marca su comienzo con 1 (como en Estudio).
-    setSessionStartTime(mode === 'focus' ? seconds : 1);
-    setIsTimerActive(true);
+    study.choose(mode, POMODORO_MINUTES * 60);
+    study.start();
   };
 
   /** Terminar: Estudio abre el registro de la sesión (como su botón «Finalizar»). */
   const finish = () => {
-    requestFinish();
+    study.askFinish();
     router.push('/temporizador');
   };
 
   const openStudy = () => router.push('/temporizador');
 
-  const focusRunning = (inProgress && focus) || autoFinishPending;
+  const focusRunning = inProgress && focus;
   const watchRunning = inProgress && !focus;
-  const focusClock = autoFinishPending ? formatHMS(0) : focusRunning ? formatHMS(time) : formatHMS(POMODORO_MINUTES * 60);
+  const focusClock = focusRunning ? formatHMS(time) : formatHMS(POMODORO_MINUTES * 60);
   const watchClock = watchRunning ? formatHMS(time) : formatHMS(0);
   // Lo que falta del pomodoro; el cronómetro da una vuelta por minuto.
-  const focusRing = focusRunning && !autoFinishPending && sessionStartTime > 0 ? Math.min(1, Math.max(0, time / sessionStartTime)) : 0;
+  const focusRing = focusRunning && sessionGoal > 0 ? Math.min(1, Math.max(0, time / sessionGoal)) : 0;
   const watchRing = watchRunning ? (time % 60) / 60 : 0;
 
   const controls = (mode: 'focus' | 'stopwatch') => {
     const running = mode === 'focus' ? focusRunning : watchRunning;
     // Los botones no pasan de su mitad: el texto se recorta antes de pisar la línea o la otra mitad.
-    if (mode === 'focus' && autoFinishPending) {
+    if (mode === 'focus' && ended) {
       return (
         <Button size="sm" onClick={openStudy} className="h-8 max-w-full shrink-0 rounded-full px-3" title={tr('Registrar la sesión')}>
           <CheckCircle2 className="mr-1.5 h-4 w-4 shrink-0" />
@@ -113,7 +99,7 @@ export function QuickStudyCard({ className }: { className?: string }) {
             variant="fantasma"
             size="icon"
             className="h-8 w-8 shrink-0 rounded-full"
-            onClick={() => setIsTimerActive(!isTimerActive)}
+            onClick={study.toggle}
             disabled={spent}
             aria-label={isTimerActive ? tr('Pausar') : tr('Reanudar')}
             title={isTimerActive ? tr('Pausar') : tr('Reanudar')}
@@ -128,7 +114,7 @@ export function QuickStudyCard({ className }: { className?: string }) {
       );
     }
     return (
-      <Button size="sm" onClick={() => start(mode)} disabled={!userProfile || inProgress || autoFinishPending} className="h-8 max-w-full shrink-0 rounded-full px-4">
+      <Button size="sm" onClick={() => start(mode)} disabled={!userProfile || inProgress} className="h-8 max-w-full shrink-0 rounded-full px-4">
         <Play className="mr-1.5 h-4 w-4 shrink-0" />
         <span className="truncate">{tr('Empezar')}</span>
       </Button>

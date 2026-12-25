@@ -33,6 +33,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "almacen"
+version = "1.0.0"
+dependencies = [
+ "serde_json",
+ "tauri",
+]
+
+[[package]]
 name = "android_system_properties"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1127,6 +1135,7 @@ dependencies = [
 name = "frame"
 version = "2.0.3"
 dependencies = [
+ "almacen",
  "base64 0.22.1",
  "minisign-verify",
  "reqwest",

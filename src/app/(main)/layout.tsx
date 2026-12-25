@@ -9,6 +9,7 @@ import PageLoader from '@/components/layout/PageLoader';
 import { Toaster } from '@/components/ui/toaster';
 import InterruptedSessionManager from '@/components/auth/InterruptedSessionManager';
 import { clearRecoverableSession, readRecoverableSession } from '@/lib/session-recovery';
+import { SESSION_CUT_EVENT, study } from '@/data/study-clock';
 import { flushEvents, hookTelemetryFlushOnOnline, pruneTelemetryStamps, trackDaily, trackEvent } from '@/lib/telemetry';
 import { usePathname } from '@/lib/navigation';
 import { APP_VERSION } from '@/lib/version';
@@ -61,23 +62,33 @@ import { tr, useLang } from '@/lib/i18n';
 import { GUEST_NAME, usernameLabel } from '@/lib/enum-labels';
 import { disconnectGoogle } from '@/lib/google/auth';
 
-function MainApp({ children, userProfile }: { children: ReactNode; userProfile: UserProfile | null }) {
+function MainApp({ children, userProfile }: { children: ReactNode; userProfile: UserProfile }) {
+  const uid = userProfile.id;
   const lang = useLang();
   const [interruptedSession, setInterruptedSession] = useState<InterruptedSession | null>(null);
   const [isCheckingSession, setIsCheckingSession] = useState(true);
 
   useEffect(() => {
-    if (userProfile) {
-      // Una sola comprobación al arrancar. Mira TODAS las huellas que pudo
-      // dejar una sesión perdida, no solo la del cierre limpio.
-      setInterruptedSession(readRecoverableSession(userProfile.id));
-    }
-    setIsCheckingSession(false);
-    // Por id, no por objeto: es una comprobación de ARRANQUE. Editar el nombre o
-    // el avatar crea un perfil nuevo con el mismo id y reabría el rescate sobre
-    // la sesión viva, leyendo su propio latido como si fuera una sesión perdida.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userProfile?.id]);
+    let alive = true;
+    const unbind = study.bind(uid);
+    // Una sola comprobación al arrancar, por id y no por objeto: editar el nombre crea un perfil nuevo con el mismo id y
+    // reabriría el rescate sobre la sesión viva.
+    void (async () => {
+      const left = readRecoverableSession(uid);
+      const going = left ? await study.carryOn(left) : false;
+      if (!alive) return;
+      setInterruptedSession(going ? null : left);
+      setIsCheckingSession(false);
+    })();
+    // El equipo se durmió con una en marcha: se ofrece lo mismo que si Frame se hubiera cerrado.
+    const onCut = () => setInterruptedSession(readRecoverableSession(uid));
+    window.addEventListener(SESSION_CUT_EVENT, onCut);
+    return () => {
+      alive = false;
+      unbind();
+      window.removeEventListener(SESSION_CUT_EVENT, onCut);
+    };
+  }, [uid]);
 
   // Uso: una apertura al día por estudiante y una marca por pantalla al día.
   // Es lo que permite saber cuántos usan Frame CADA día y qué abren; nunca
@@ -142,7 +153,7 @@ function MainApp({ children, userProfile }: { children: ReactNode; userProfile: 
   }, [syncUid]);
 
   const handleSessionHandled = () => {
-    if (userProfile) clearRecoverableSession(userProfile.id);
+    clearRecoverableSession(uid);
     setInterruptedSession(null);
   };
 
@@ -212,18 +223,9 @@ function AppController({ children }: { children: React.ReactNode }) {
     const loadProfile = (): UserProfile | null => {
       let loaded: UserProfile | null = null;
       try {
-        let storedProfileRaw = localStorage.getItem('userProfile');
+        const storedProfileRaw = localStorage.getItem('userProfile');
         if (storedProfileRaw) {
-          try {
-            JSON.parse(storedProfileRaw);
-          } catch {
-            // Quedó truncado (cierre a medias): vale la última copia buena.
-            const backup = localStorage.getItem('userProfile__bak');
-            if (backup) storedProfileRaw = backup;
-          }
-        }
-        if (storedProfileRaw) {
-          let profile: UserProfile = JSON.parse(storedProfileRaw);
+          const profile: UserProfile = JSON.parse(storedProfileRaw);
 
           // --- ID Validation and Regeneration ---
           // Dos formas válidas de id: los 12 dígitos de un perfil local y el UUID
@@ -250,11 +252,6 @@ function AppController({ children }: { children: React.ReactNode }) {
           // --- End CreatedAt Back-fill ---
 
           if (profile.username) {
-            try {
-              localStorage.setItem('userProfile__bak', JSON.stringify(profile));
-            } catch {
-              /* sin espacio para la copia: el perfil principal sigue valiendo */
-            }
             // Camino sin red de una cuenta: sin esto, el SIGNED_IN que supabase-js
             // repite al recuperar el foco disparaba una rehidratación completa.
             if (!profile.isGuest) hydratedUid = profile.id;

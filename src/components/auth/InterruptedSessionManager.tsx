@@ -26,6 +26,7 @@ import { SessionSubjectPicker } from '@/components/temporizador/SubjectPickCard'
 import SessionNotesList, { SessionNotesHeading } from '@/components/temporizador/SessionNotesList';
 import EchoWord from '@/components/shared/EchoWord';
 import { useCourse } from '@/context/CourseContext';
+import { study } from '@/data/study-clock';
 import { cn } from '@/lib/utils';
 import { formatHMS } from '@/lib/duration';
 import { isRichNoteEmpty } from '@/lib/rich-note';
@@ -66,6 +67,7 @@ interface InterruptedSessionManagerProps {
 const EXPLANATION: Record<NonNullable<InterruptedSession['origin']> | 'default', string> = {
   get suspend() { return tr('Aparcaste esta sesión al cerrar Frame. Sigue tal cual la dejaste.'); },
   get live() { return tr('Frame se cerró con la sesión en marcha. Este es el tiempo guardado hasta el último segundo.'); },
+  get asleep() { return tr('El equipo se durmió con la sesión en marcha. Este es el tiempo que llevabas.'); },
   get unload() { return tr('La última vez cerraste Frame sin registrar tu sesión de estudio.'); },
   get notes() { return tr('Quedaron anotaciones de una sesión sin registrar. El tiempo sale de la última: duró al menos eso.'); },
   get default() { return tr('La última vez culminaste tu sesión de estudio sin registrarla.'); },
@@ -78,7 +80,6 @@ export default function InterruptedSessionManager({ session, onDone }: Interrupt
     clearSessionNotes,
     courses,
     sessionNotes,
-    resumeInterruptedSession,
     advancedMode,
   } = useCourse();
   const router = useRouter();
@@ -123,7 +124,7 @@ export default function InterruptedSessionManager({ session, onDone }: Interrupt
   };
 
   const handleResume = () => {
-    resumeInterruptedSession(session);
+    study.resume(session);
     close();
     router.push('/temporizador');
   };

@@ -111,6 +111,7 @@
   function tocar(clave) {
     sucias.add(clave);
     orden = null;
+    if (api.alCambiar) api.alCambiar(clave);
     if (pendiente && !fallo) return;
     clearTimeout(pendiente);
     pendiente = 0;
@@ -181,8 +182,10 @@
     for (var i = 0; i < real.length; i++) {
       var k = real.key(i);
       var v = real.getItem(k);
-      // La copia de reserva de cada lista ya no hace falta (las hay de siete días), salvo que la lista esté rota.
-      if (/__bak$/.test(k) && legible(real.getItem(k.slice(0, -5)))) continue;
+      // Cada lista llevaba al lado su última versión buena: si la lista está rota, vale esa. Ya no hace falta más.
+      if (/__bak$/.test(k) && real.getItem(k.slice(0, -5)) !== null) continue;
+      var copia = legible(v) ? null : real.getItem(k + '__bak');
+      if (legible(copia)) v = copia;
       if (v.toWellFormed) v = v.toWellFormed();
       (cajas[cajaDe(k)] = cajas[cajaDe(k)] || {})[k] = v;
       vivo.set(k, v);
@@ -228,7 +231,9 @@
     });
   }
 
-  window.__almacen = {
+  var api = (window.__almacen = {
+    /** La app lo pone: se llama con cada nombre que cambia, lo escriba quien lo escriba. */
+    alCambiar: null,
     /** Guarda ya. `true` solo si todo está en el disco. */
     confirmar: function () { return !guardar(); },
     /** '' o por qué lo último no se guardó: 'espacio' o 'disco'. */
@@ -238,5 +243,5 @@
     /** La carpeta de una persona, entera, con sus copias. Después de quitar sus nombres. */
     olvidar: function (persona) { return !guardar() && pedir('olvidar', persona) === '0'; },
     llega: llega,
-  };
+  });
 })();

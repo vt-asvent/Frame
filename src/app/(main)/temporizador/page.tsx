@@ -1,10 +1,10 @@
 import { IS_ANDROID } from '@/lib/platform';
 import TimerDisplay from '@/components/temporizador/timer-display';
 import { useTodayKey } from '@/hooks/use-today';
-import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from 'react';
+import { useLayoutEffect, useRef, useState, useMemo } from 'react';
 import { getStudyVideoPlayer } from '@/lib/study-video-player';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import type { StudySession, DailyPerformance, StudyGoals } from '@/types';
+import type { StudySession } from '@/types';
 import { Progress } from '@/components/ui/progress';
 import { Separator } from '@/components/ui/separator';
 import GradesCalendar from '@/components/temporizador/GradesCalendar';
@@ -19,19 +19,11 @@ import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useCourse } from '@/context/CourseContext';
 import { sessionSeconds, formatHMS } from '@/lib/duration';
-import { addDays, isBefore, parseISO, startOfToday, format, isSameDay, isToday } from 'date-fns';
+import { focusByDay, goalOf, gradeDay } from '@/data/grades';
+import { localDayKey } from '@/lib/dates';
 
 
 import { tr } from '@/lib/i18n';
-
-const getGradeForScore = (score: number): DailyPerformance['grade'] => {
-    if (score >= 18) return 'AD';
-    if (score >= 14) return 'A';
-    if (score >= 11) return 'B';
-    return 'C';
-}
-
-const dayKeys: (keyof StudyGoals)[] = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 
 /** Última altura medida de la pila de la derecha: si se vuelve a Enfoque con un
  *  vídeo puesto, el recuadro de vídeos nace ya con la medida correcta. */
@@ -46,7 +38,6 @@ export default function TimerPage() {
     deleteStudySession,
     applySessionProgressToTasks,
     dailyPerformances,
-    updateDailyPerformance,
     studyGoals,
     selectionMode,
     advancedMode,
@@ -54,7 +45,6 @@ export default function TimerPage() {
     deleteSessionNote,
   } = useCourse();
 
-  const [dailyStudySeconds, setDailyStudySeconds] = useState(0);
   /** Alto de una tarjeta de «Métricas de hoy» (su imagen guarda la proporción
    *  elegida en Asignaturas): el recuadro se ajusta para que una fila quepa
    *  entera. */
@@ -71,8 +61,6 @@ export default function TimerPage() {
     observer.observe(first);
     return () => observer.disconnect();
   });
-  const [recentSessions, setRecentSessions] = useState<StudySession[]>([]);
-  const [todayPerformance, setTodayPerformance] = useState<DailyPerformance | null>(null);
   /** Cara visible de la tarjeta: las métricas del día o los vídeos de estudio.
    *  Son dos, así que ambas flechas alternan. */
   // Si al volver a Enfoque hay un vídeo puesto, se entra directamente a él.
@@ -129,145 +117,29 @@ export default function TimerPage() {
   // Día vivo: con la app abierta de noche, la barra seguía sumando a la meta de
   // ayer y la nota en vivo se publicaba con la fecha anterior.
   const today = useTodayKey();
-  const dayOfWeek = new Date().getDay(); // 0:Sun, 1:Mon, ..., 6:Sat
-
-  const totalGoalMinutes = useMemo(() => {
-    const todayKey = dayKeys[dayOfWeek];
-    return studyGoals[todayKey] || 0;
-  }, [dayOfWeek, studyGoals]);
+  const totalGoalMinutes = goalOf(studyGoals, new Date());
 
 
-  const calculateAndSaveDailyPerformance = useCallback(async () => {
-    if (selectionMode !== 'rendimiento' || !userProfile || !studySessions || studySessions.length === 0 || !dailyPerformances) return;
+  /** Las de hoy, la última primero. Se enseñan todas, se estudiaran en el modo que se estudiaran; puntúan las que llevan enfoque. */
+  const recentSessions = useMemo(
+    () => studySessions.filter((s) => localDayKey(s.startTime) === today).sort((a, b) => b.startTime.localeCompare(a.startTime)),
+    [studySessions, today]
+  );
+  const dailyStudySeconds = useMemo(() => recentSessions.reduce((acc, session) => acc + sessionSeconds(session), 0), [recentSessions]);
 
-    // Find the earliest date a study session was recorded to set a sensible floor.
-    const sortedSessions = [...studySessions].sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
-
-    // Se recorre desde la PRIMERA sesión (no desde el último registro) para
-    // rellenar también los huecos: al eliminar una sesión se invalida la
-    // calificación de ese día y hay que recalcularla aunque sea antigua.
-    // Los días que ya tienen registro se saltan, así que es idempotente.
-    let dayToCalculate = parseISO(sortedSessions[0].startTime);
-
-    // Loop through each day from the start date up to yesterday.
-    while (isBefore(dayToCalculate, startOfToday())) {
-      const dateStr = format(dayToCalculate, 'yyyy-MM-dd');
-
-      // Check if performance for this day is already calculated (safety check)
-      const perfExists = dailyPerformances.find(p => p.id === dateStr);
-      if (perfExists) {
-        dayToCalculate = addDays(dayToCalculate, 1);
-        continue;
-      }
-
-      // Filter sessions for the current day in the loop
-      const sessionsForDay = studySessions.filter(s => {
-        // Solo las sesiones con enfoque puntúan, igual que en el cálculo de hoy:
-        // las del modo «tiempo» guardan enfoque 0 y hundían la nota del día.
-        if (s.mode === 'tiempo' || !(s.perception > 0)) return false;
-        try {
-            return isSameDay(parseISO(s.startTime), dayToCalculate);
-        } catch {
-            return false;
-        }
-      });
-
-      if (sessionsForDay.length > 0) {
-        let totalMinutes = 0;
-        let totalPerception = 0;
-        const uniqueSubjects = new Set<string>();
-
-        sessionsForDay.forEach(session => {
-           totalMinutes += sessionSeconds(session) / 60;
-           totalPerception += session.perception;
-           session.subjects?.forEach(sub => uniqueSubjects.add(sub));
-        });
-
-        const pAvg = totalPerception / sessionsForDay.length;
-
-        const dayOfWeek = dayToCalculate.getDay();
-        const dayKey = dayKeys[dayOfWeek];
-        const tObj = studyGoals[dayKey] || 0;
-
-        if (tObj > 0) { // Only calculate if a goal was set for that day
-            const rDiarioRaw = pAvg * (totalMinutes / tObj);
-            const rDiario = Math.min(20, rDiarioRaw);
-            const grade = getGradeForScore(rDiario);
-
-            const performanceData: DailyPerformance = {
-              id: dateStr,
-              date: dateStr,
-              score: rDiario,
-              grade,
-              subjects: Array.from(uniqueSubjects),
-            };
-
-            updateDailyPerformance(performanceData);
-        }
-      }
-      dayToCalculate = addDays(dayToCalculate, 1);
-    }
-  }, [userProfile, studySessions, dailyPerformances, updateDailyPerformance, studyGoals, selectionMode]);
-
-  useEffect(() => {
-    // Run once on mount to check if past performance needs calculation
-    calculateAndSaveDailyPerformance();
-  }, [calculateAndSaveDailyPerformance]);
-
-
-  useEffect(() => {
-    if (!userProfile || !studySessions) return;
-
-    const todaysSessionsAll = studySessions
-      .filter(s => {
-          try {
-              return isToday(parseISO(s.startTime));
-          } catch {
-              return false;
-          }
-      })
-      .sort((a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime());
-
-    // If in 'rendimiento' mode, only show sessions created in that mode.
-    const sessionsForDisplay = selectionMode === 'rendimiento'
-        ? todaysSessionsAll.filter(s => s.mode === 'rendimiento')
-        : todaysSessionsAll;
-
-    setRecentSessions(sessionsForDisplay);
-    setDailyStudySeconds(sessionsForDisplay.reduce((acc, session) => acc + sessionSeconds(session), 0));
-
-  }, [userProfile, studySessions, today, selectionMode]);
-
-  // La calificación de HOY se calcula en vivo: el registro persistido solo
-  // cubre días ya cerrados (updateDailyPerformance ignora el día en curso).
-  useEffect(() => {
-    if (selectionMode !== 'rendimiento' || recentSessions.length === 0 || totalGoalMinutes === 0) {
-      setTodayPerformance(null);
-      return;
-    }
-    const totalMinutes = recentSessions.reduce((acc, s) => acc + sessionSeconds(s) / 60, 0);
-    const pAvg = recentSessions.reduce((acc, s) => acc + s.perception, 0) / recentSessions.length;
-    const score = Math.min(20, pAvg * (totalMinutes / totalGoalMinutes));
-    setTodayPerformance({
-      id: today,
-      date: today,
-      score,
-      grade: getGradeForScore(score),
-      subjects: [...new Set(recentSessions.flatMap(s => s.subjects ?? []))],
-    });
-  }, [recentSessions, totalGoalMinutes, today, selectionMode]);
-
-  const allPerformances = useMemo(() => {
-    const map = new Map<string, DailyPerformance>();
-    (dailyPerformances ?? []).forEach(p => map.set(p.id, p));
-    if (todayPerformance) map.set(todayPerformance.id, todayPerformance);
-    return Array.from(map.values());
-  }, [dailyPerformances, todayPerformance]);
-
+  // La nota de HOY sale en vivo: solo se guarda la de los días cerrados.
+  const todayPerformance = useMemo(
+    () => (selectionMode === 'rendimiento' ? gradeDay(today, focusByDay(recentSessions).get(today), totalGoalMinutes) : null),
+    [selectionMode, today, recentSessions, totalGoalMinutes]
+  );
+  const allPerformances = useMemo(
+    () => (todayPerformance ? [...dailyPerformances.filter((p) => p.id !== today), todayPerformance] : dailyPerformances),
+    [dailyPerformances, today, todayPerformance]
+  );
 
   /** false: no quedó guardada. */
   const handleSessionComplete = (
-    sessionData: Omit<StudySession, 'id' | 'startTime' | 'endTime' | 'duration' | 'durationSec'> & { durationSec: number }
+    sessionData: Omit<StudySession, 'id' | 'startTime' | 'endTime' | 'duration' | 'durationSec'> & { durationSec: number; endedAt: string }
   ): boolean => {
     if (!userProfile || sessionData.durationSec <= 0) return true;
     if (!addStudySession(sessionData)) return false;

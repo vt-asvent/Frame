@@ -1,0 +1,7 @@
+//! Lo que comparten Frame para Windows y para Android por debajo de la interfaz.
+//!
+//! Cada app pone lo suyo (ventanas y bandeja en una; servicios y permisos en la otra); lo que hacen igual está aquí una
+//! sola vez, y se prueba sin ninguna de las dos.
+
+pub mod almacen;
+pub mod reloj;

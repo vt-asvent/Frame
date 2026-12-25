@@ -3102,6 +3102,14 @@ const DICT: Record<string, string> = {
   "Se eliminará «{name}» con sus tareas y recursos. Puedes deshacerlo unos segundos.": "Serão excluídos “{name}”, suas tarefas e seus recursos. Você pode desfazer por alguns segundos.",
   "Se borran de tu biblioteca en este dispositivo y salen de tus playlists. Puedes deshacerlo durante unos segundos.": "São excluídas da sua biblioteca neste dispositivo e saem das suas playlists. Você pode desfazer por alguns segundos.",
   "Deshacer": "Desfazer",
+  "El equipo se durmió con la sesión en marcha. Este es el tiempo que llevabas.": "O computador entrou em suspensão com a sessão em andamento. Este é o tempo que você tinha.",
+  "No se pudo abrir tu música": "Não foi possível abrir sua música",
+  "Tus canciones siguen en el equipo. Cierra Frame y vuelve a abrirla.": "Suas músicas continuam no dispositivo. Feche o Frame e abra de novo.",
+  "Hábito eliminado": "Hábito excluído",
+  "Hábito «{name}» restaurado.": "Hábito “{name}” restaurado.",
+  "¿Eliminar el hábito?": "Excluir o hábito?",
+  "«{name}» se eliminará con todos sus días marcados ({n}). Puedes deshacerlo unos segundos con Ctrl+Z.": "“{name}” será excluído com todos os seus dias marcados ({n}). Você pode desfazer por alguns segundos com Ctrl+Z.",
+  "«{name}» se eliminará con todos sus días marcados ({n}). Puedes deshacerlo unos segundos.": "“{name}” será excluído com todos os seus dias marcados ({n}). Você pode desfazer por alguns segundos.",
 };
 
 export default DICT;

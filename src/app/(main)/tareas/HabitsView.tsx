@@ -8,6 +8,17 @@ import { isScheduled } from '@/lib/habit-schedule';
 import { markHabitDay } from '@/lib/habit-days';
 import { HABIT_PHASES, phaseLabel, phaseRank, phaseStarted, usesPhases } from '@/lib/habit-phases';
 import { Button } from '@/components/ui/button';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { IS_ANDROID } from '@/lib/platform';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Plus, Trash2, Pencil, Archive, RefreshCcw, ArchiveRestore } from 'lucide-react';
@@ -49,6 +60,7 @@ function HabitRowCells({ habit, isEditing, index, weekDates, weekOffset, isStrea
 }) {
   const { habits, updateHabit, deleteHabit } = useCourse();
   const [name, setName] = useState(habit.name);
+  const [confirming, setConfirming] = useState(false);
   // Los anillos admiten cinco hábitos por fase: una fase llena no acepta más.
   const fullPhases = useMemo(
     () =>
@@ -178,6 +190,21 @@ function HabitRowCells({ habit, isEditing, index, weekDates, weekOffset, isStrea
 
   return (
     <Fragment>
+      {/* Un toque en la papelera se llevaba años de marcas sin preguntar. */}
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{tr('¿Eliminar el hábito?')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {tr(IS_ANDROID ? '«{name}» se eliminará con todos sus días marcados ({n}). Puedes deshacerlo unos segundos.' : '«{name}» se eliminará con todos sus días marcados ({n}). Puedes deshacerlo unos segundos con Ctrl+Z.', { name: habit.name, n: habit.completedOn.length })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{tr('Cancelar')}</AlertDialogCancel>
+            <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => deleteHabit(habit.id)}>{tr('Eliminar')}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {/* Index Cell */}
       <div className="h-[52px] border-r border-b flex items-center justify-center text-sm text-muted-foreground">
         {showArchived ? (
@@ -189,7 +216,7 @@ function HabitRowCells({ habit, isEditing, index, weekDates, weekOffset, isStrea
             <Archive className="h-4 w-4" />
           </Button>
         ) : isEditing ? (
-          <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => deleteHabit(habit.id)}>
+          <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={tr('Eliminar')} title={tr('Eliminar')} onClick={() => (habit.completedOn.length > 0 ? setConfirming(true) : deleteHabit(habit.id))}>
             <Trash2 className="h-4 w-4" />
           </Button>
         ) : (

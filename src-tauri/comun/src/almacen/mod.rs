@@ -17,7 +17,7 @@
 //! Dos cajas no son de nadie: `equipo` (el tema, quién entró por última vez) y `llaves` (la sesión), que no guarda ni
 //! historia ni copias: una sesión cerrada no puede seguir en un archivo de hace tres días.
 //!
-//! Este crate no sabe qué guarda: son nombres y textos. De quién es cada uno lo dice su nombre (`tareas_<id>`), y lo
+//! El almacén no sabe qué guarda: son nombres y textos. De quién es cada uno lo dice su nombre (`tareas_<id>`), y lo
 //! reparte el puente de la página (puente.js).
 
 #[cfg(feature = "app")]

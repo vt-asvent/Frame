@@ -15,13 +15,13 @@ import type { StudySession } from '@/types';
 // ============================================================
 
 export function isSessionEditable(
-  session: Pick<StudySession, 'startTime'> & Partial<Pick<StudySession, 'endTime'>>
+  session: Pick<StudySession, 'startTime'> & Partial<Pick<StudySession, 'endTime' | 'registeredAt'>>
 ): boolean {
   try {
     // Una sesión de 23:00 a 00:30 EMPEZÓ ayer pero se acaba de registrar: es
-    // de hoy a efectos de corregirla. Basta con que empiece o termine hoy.
-    if (isToday(parseISO(session.startTime))) return true;
-    return !!session.endTime && isToday(parseISO(session.endTime));
+    // de hoy a efectos de corregirla. Basta con que empiece, termine o se
+    // registrara hoy.
+    return [session.startTime, session.endTime, session.registeredAt].some((at) => !!at && isToday(parseISO(at)));
   } catch {
     // Fecha ilegible: se trata como registro cerrado, nunca como editable.
     return false;

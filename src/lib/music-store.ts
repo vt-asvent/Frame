@@ -1,5 +1,6 @@
 import type { Song } from '@/types';
-import { addSongFileToDB, deleteSongFileFromDB, deleteSongMetadata, getSongFileFromDB, saveSongMetadata } from '@/lib/music-db';
+import { addSongFileToDB, deleteSongFileFromDB, deleteSongMetadata, getSongFileFromDB, listSongFileIds, saveSongMetadata } from '@/lib/music-db';
+import { safeRead, safeRemove, safeWrite } from '@/lib/safe-storage';
 
 // Dónde vive el audio de las canciones. En Windows, en la base de Frame
 // (music-db.ts). En Android, en su carpeta propia: el sistema puede vaciar el
@@ -13,6 +14,20 @@ export const persistSong = (song: Song): Promise<void> => saveSongMetadata(song)
 export async function removeSongEverywhere(id: string): Promise<void> {
   await deleteSongMetadata(id);
   await deleteSongFileFromDB(id);
+}
+
+const LOOSE_KEY = 'songOrphans';
+/**
+ * Audios sin ficha de nadie (`known`: las fichas de todos los perfiles): restos de una importación cortada, que ocuparían
+ * para siempre sin verse. Se borran la SEGUNDA vez que se encuentran al abrir: la primera, alguien podría estar guardándolos.
+ */
+export async function sweepOrphanAudio(known: ReadonlySet<string>): Promise<void> {
+  const loose = [...(await listSongFileIds())].filter((id) => !known.has(id));
+  const seen = new Set(safeRead<string[]>(LOOSE_KEY, []));
+  for (const id of loose) if (seen.has(id)) await deleteSongFileFromDB(id);
+  const fresh = loose.filter((id) => !seen.has(id));
+  if (fresh.length > 0) safeWrite(LOOSE_KEY, fresh);
+  else safeRemove(LOOSE_KEY);
 }
 
 /** Lo que Android guarda aparte de esta base; aquí no hay nada más. */

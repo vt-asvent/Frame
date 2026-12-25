@@ -1,4 +1,5 @@
 import type { Song } from '@/types';
+import { safeWrite } from '@/lib/safe-storage';
 import { songKey } from '@/lib/song-keys';
 
 // ============================================================
@@ -42,22 +43,17 @@ export function readFavoriteKeys(uid: string): Set<string> {
   }
 }
 
-function writeFavoriteKeys(uid: string, keys: Set<string>): void {
-  try {
-    localStorage.setItem(listKey(uid), JSON.stringify([...keys].sort().map((id): FavoriteEntry => ({ id }))));
-  } catch {
-    /* sin espacio: el corazón vale en este dispositivo */
-  }
-}
+const writeFavoriteKeys = (uid: string, keys: Set<string>): boolean =>
+  safeWrite(listKey(uid), [...keys].sort().map((id): FavoriteEntry => ({ id })));
 
-/** Marca o quita el corazón de una canción en la lista que viaja. */
-export function setSongFavorite(uid: string, song: Pick<Song, 'title' | 'artist' | 'fileName'>, favorite: boolean): void {
+/** Marca o quita el corazón de una canción en la lista que viaja. `false`: no quedó guardado. */
+export function setSongFavorite(uid: string, song: Pick<Song, 'title' | 'artist' | 'fileName'>, favorite: boolean): boolean {
   const keys = readFavoriteKeys(uid);
   const key = songKey(song);
-  if (keys.has(key) === favorite) return;
+  if (keys.has(key) === favorite) return true;
   if (favorite) keys.add(key);
   else keys.delete(key);
-  writeFavoriteKeys(uid, keys);
+  return writeFavoriteKeys(uid, keys);
 }
 
 /**

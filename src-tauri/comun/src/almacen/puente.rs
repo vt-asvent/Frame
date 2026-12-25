@@ -4,7 +4,7 @@
 //! marco, y lo que está en otra dirección lo puede pedir cualquiera que esté en la página. Escribir pide una llave al azar,
 //! nueva en cada arranque, que solo se puede leer desde la propia página.
 
-use crate::{Almacen, Falla};
+use super::{Almacen, Falla};
 use std::sync::Arc;
 
 /// Donde la página de Windows manda lo que guarda. (La de Android usa un objeto de Kotlin: su motor no enseña el cuerpo de

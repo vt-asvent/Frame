@@ -1,5 +1,5 @@
 import { subDays } from 'date-fns';
-import { GOAL_DAY_KEYS, gradeForScore } from '@/lib/academic-metrics';
+import { focusByDay, goalOf, gradeDay } from '@/data/grades';
 import { localDayKey } from '@/lib/dates';
 import type { DailyPerformance, StreakGoal, StudyGoals, StudySession } from '@/types';
 
@@ -32,28 +32,18 @@ export function streakJudge({ now, streakGoal, studySessions, dailyPerformances,
   const todayKey = localDayKey(now);
   const perfMap = new Map(dailyPerformances.map((p) => [p.date, p]));
   const minutesByDay = new Map<string, number>();
-  const todayPerf: StudySession[] = [];
   for (const session of studySessions) {
     const key = localDayKey(session.startTime);
     if (!key) continue;
     minutesByDay.set(key, (minutesByDay.get(key) || 0) + session.duration);
-    if (key === todayKey && session.mode === 'rendimiento') todayPerf.push(session);
   }
 
   // Hoy aún no tiene nota guardada: se calcula en vivo con sus sesiones.
-  let todayMet = false;
-  const target = studyGoals?.[GOAL_DAY_KEYS[now.getDay()]] || 0;
-  if (todayPerf.length > 0 && target > 0) {
-    const totalMinutes = todayPerf.reduce((acc, s) => acc + s.duration, 0);
-    const pAvg = todayPerf.reduce((acc, s) => acc + s.perception, 0) / todayPerf.length;
-    const grade = gradeForScore(Math.min(20, pAvg * (totalMinutes / target)));
-    todayMet = GRADE_VALUE[grade] >= GRADE_VALUE[streakGoal.grade];
-  }
+  const live = gradeDay(todayKey, focusByDay(studySessions).get(todayKey), goalOf(studyGoals, now));
 
   return (key) => {
     if (streakGoal.mode === 'tiempo') return (minutesByDay.get(key) || 0) >= streakGoal.minutes;
-    if (key === todayKey) return todayMet;
-    const perf = perfMap.get(key);
+    const perf = key === todayKey ? live : perfMap.get(key);
     return Boolean(perf && GRADE_VALUE[perf.grade] >= GRADE_VALUE[streakGoal.grade]);
   };
 }

@@ -1029,6 +1029,11 @@ async fn open_mini_timer(
 /// evento nativo no se estrangula. Los despertares de más son inofensivos: la
 /// interfaz solo recalcula el reloj.
 #[tauri::command]
+fn steady_clock() -> u64 {
+    comun::reloj::desde_encendido()
+}
+
+#[tauri::command]
 fn schedule_wake(app: tauri::AppHandle, ms: u64) {
     let ms = ms.min(24 * 60 * 60 * 1000);
     std::thread::spawn(move || {
@@ -2049,6 +2054,7 @@ pub fn run() {
             media_controls::media_controls_set,
             media_controls::media_controls_clear,
             open_mini_timer,
+            steady_clock,
             schedule_wake,
             close_mini_timer,
             focus_main_window,
@@ -2078,7 +2084,7 @@ pub fn run() {
             // La identidad va antes que cualquier ventana. La principal se crea
             // aquí, y no desde tauri.conf.json, por los ajustes de su motor web.
             media_controls::declare_identity(&app.config().identifier);
-            almacen::app::abrir(app.path().app_local_data_dir()?.join("datos"));
+            comun::almacen::app::abrir(app.path().app_local_data_dir()?.join("datos"));
             let window = main_window::create(app)?;
 
             // Réplica de la regla de Electron: tamaño mínimo = 50% del área
@@ -2147,7 +2153,7 @@ pub fn run() {
         .expect("error while running Frame")
         .run(|_, event| {
             if let tauri::RunEvent::Exit = event {
-                almacen::app::al_plato();
+                comun::almacen::app::al_plato();
             }
         });
 }

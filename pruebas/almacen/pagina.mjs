@@ -40,7 +40,7 @@ try {
   mirar('la primera línea de la app ya ve lo que había', (await p.ev('alPrincipio')) === 'oscuro');
   const trasMudar = await p.ev('({ ...localStorage })');
   mirar('está todo, con emojis', trasMudar[`tareas_${ANA}`] === '[{"n":"Leer 😀 «cap. 3»"}]' && trasMudar.notas_123456789012 === 'del invitado' && trasMudar.suelto === 'a\ufffdb');
-  mirar('la copia de reserva solo viene si la lista estaba rota', !(`tareas_${ANA}__bak` in trasMudar) && trasMudar[`rota_${ANA}__bak`] === '[1]');
+  mirar('una lista rota se rehace de su copia, y las copias no se mudan', trasMudar[`rota_${ANA}`] === '[1]' && !Object.keys(trasMudar).some((k) => k.endsWith('__bak')));
   mirar('cada cosa en la carpeta de su dueño', JSON.stringify(readdirSync(datos).sort()) === JSON.stringify([ANA, '123456789012', 'candado', 'equipo', 'llaves', 'mudado'].sort()), readdirSync(datos).join(' '));
   mirar('la sesión, solo en su sitio', JSON.stringify(enElDisco('la-llave')) === JSON.stringify([path.join('llaves', 'foto')]), enElDisco('la-llave').join(' '));
 
@@ -55,7 +55,7 @@ try {
     const L = [...'aáñ😀漢"\\\\\\n'].concat('{"id":"tarea-', '","hecha":true}'); const t = (n) => { let s = ''; for (let i = 0; i < n; i++) s += L[azar(L.length)]; return s; };
     const k = (i) => 'lista' + i + '_${ANA}'; window.modelo = {}; for (let i = 0; i < 4; i++) localStorage.setItem(k(i), (modelo[k(i)] = t(60000)));
     const t0 = performance.now(); let mal = 0;
-    for (let v = 0; v < 600; v++) { const c = k(azar(4)); const s = modelo[c]; const i = azar(s.length); const f = azar(20) ? s.slice(0, i) + t(azar(9)) + s.slice(i + azar(9)) : t(300); modelo[c] = f.toWellFormed(); localStorage.setItem(c, f); if (!__almacen.confirmar()) mal++; }
+    for (let v = 0; v < 600; v++) { const c = k(azar(4)); const s = modelo[c]; const i = azar(s.length); const f = azar(200) ? s.slice(0, i) + t(azar(9)) + s.slice(i + azar(9)) : t(60000); modelo[c] = f.toWellFormed(); localStorage.setItem(c, f); if (!__almacen.confirmar()) mal++; }
     return { ms: (performance.now() - t0) / 600, mal }; })()`);
   mirar('600 cambios en listas de 60 000 letras, cada uno confirmado', azar.mal === 0, `${azar.ms.toFixed(2)} ms cada uno`);
   const modelo = await p.ev('modelo');

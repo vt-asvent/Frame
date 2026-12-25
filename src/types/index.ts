@@ -255,6 +255,8 @@ export interface StudySession {
   notes?: string;
   /** Avances anotados MIENTRAS duraba la sesión, con su hora. */
   progressNotes?: SessionNote[];
+  /** Cuándo se registró (ISO): la de anoche registrada esta mañana aún se puede corregir hoy. */
+  registeredAt?: string;
 }
 
 /**
@@ -363,6 +365,10 @@ export interface DailyPerformance {
   score: number; // Final score (0-20)
   grade: 'C' | 'B' | 'A' | 'AD'; // Letter grade
   subjects: string[]; // Unique subjects studied during the day
+  /** La meta de ese día (minutos) cuando se cerró. */
+  goal?: number;
+  /** Huella de las sesiones de las que salió (data/grades.ts): si cambian, se vuelve a calcular. */
+  of?: string;
 }
 
 export interface StudyGoals {
@@ -400,12 +406,15 @@ export interface InterruptedSession {
    *   'unload'  — red de seguridad del cierre del webview, sin reloj.
    *   'notes'   — no quedó rastro de la sesión, solo sus anotaciones; el
    *               tiempo se deduce del minuto de la última.
+   *   'asleep'  — el equipo se durmió con la sesión en marcha.
    */
-  origin?: 'suspend' | 'live' | 'unload' | 'notes';
+  origin?: 'suspend' | 'live' | 'unload' | 'notes' | 'asleep';
   /** Último instante (ISO) en que se supo algo de la sesión. */
   updatedAt?: string;
   /** El reloj corría cuando se perdió (frente a estar en pausa). */
   wasRunning?: boolean;
+  /** Si corría, cuándo empezó (descontadas las pausas): ms desde que se encendió el equipo, y la hora que era. */
+  since?: { boot: number; wall: number };
 }
     
 export type RepeatMode =

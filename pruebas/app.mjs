@@ -1,0 +1,70 @@
+// Frame de verdad, sin ventana: su interfaz compilada, en Edge, sobre el almacén de Rust escribiendo en una carpeta
+// temporal (src-tauri/comun/examples/servir.rs). Se puede matar el programa en cualquier momento y volver a abrirlo.
+//
+//   DIST=<dist de Windows o de Android>   SERVIR=<servir.exe>
+//   (cargo build --release --example servir, en src-tauri/comun)
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { abrirNavegador, espera } from './navegador.mjs';
+
+const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const DIST = process.env.DIST ?? path.join(raiz, 'dist');
+const SERVIR = process.env.SERVIR ?? path.join(raiz, 'src-tauri/comun/target/release/examples', `servir${process.platform === 'win32' ? '.exe' : ''}`);
+export const YO = '123456789012';
+export { espera };
+
+export const tarea = (id, name, mas = {}) => ({
+  id, courseId: 'c1', name, description: '', dueDate: null, priority: 'Media', kind: 'Tarea', difficulty: 'Media', progress: 0, order: 0, courseName: 'Historia',
+  reminderEnabled: false, ...mas,
+});
+
+/** Lo que hay al empezar: un invitado con estos datos (`{ tasks: [...] }`) y estas claves sueltas. */
+const semilla = (datos, claves) => {
+  const todo = { appLanguage: 'es', userProfile: JSON.stringify({ id: YO, username: 'Prueba', isGuest: true, createdAt: '2026-08-01T12:00:00.000Z' }), ...claves };
+  for (const [nombre, valor] of Object.entries(datos)) todo[`${nombre}_${YO}`] = JSON.stringify(valor);
+  return `if (!localStorage.getItem('sembrado')) { const c = ${JSON.stringify({ ...todo, sembrado: '1' })}; for (const k in c) localStorage.setItem(k, c[k]); }`;
+};
+
+export async function abrirApp(datos = {}, { claves = {}, args = [], ancho, alto, antes = '' } = {}) {
+  const carpeta = mkdtempSync(path.join(os.tmpdir(), 'frame-prueba-'));
+  const nav = await abrirNavegador({ args, ancho, alto });
+  let programa = null;
+  let puerto = 0;
+  const arrancar = async () => {
+    programa = spawn(SERVIR, [DIST, carpeta, String(puerto)], { stdio: ['ignore', 'pipe', 'ignore'] });
+    puerto = await new Promise((ok, mal) => { programa.stdout.once('data', (d) => ok(+String(d))); programa.once('error', mal); });
+  };
+  await arrancar();
+  const guion = `${semilla(datos, claves)}\n${antes}`;
+  const p = await nav.pagina(`http://127.0.0.1:${puerto}/`, { antes: guion });
+  const app = {
+    ...p, carpeta, puerto: () => puerto,
+    /** Lo guardado de esta persona. */
+    lee: (nombre) => p.ev(`JSON.parse(localStorage.getItem('${nombre}_${YO}'))`),
+    /** Lo que dice el DISCO, no la página. */
+    enElDisco: (texto) => readdirSync(carpeta, { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile() && e.name !== 'candado').some((e) => readFileSync(path.join(e.parentPath, e.name), 'utf8').includes(texto)),
+    listo: async () => { await p.hasta(`!!document.querySelector('header button')`); await espera(900); },
+    /** El programa muere aquí y ahora (un corte, un cierre forzado) y se vuelve a abrir. */
+    matarYabrir: async () => { programa.kill('SIGKILL'); await espera(250); await arrancar(); await p.ir(`http://127.0.0.1:${puerto}/`); await app.listo(); },
+    /** A partir de ahora (o ya no) el disco no admite nada: `espacio` o `disco`. */
+    romperDisco: (como) => fetch(`http://127.0.0.1:${puerto}/__falla?${como}`),
+    /** Va a una pantalla sin recargar. */
+    ve: async (ruta) => { await p.ev(`location.hash = '#${ruta}'`); await espera(900); },
+    fin: async () => { await nav.cerrar(); programa.kill('SIGKILL'); await espera(200); for (let i = 0; i < 8 && existsSync(carpeta); i++) try { rmSync(carpeta, { recursive: true, force: true }); } catch { await espera(300); } },
+  };
+  await app.listo();
+  return app;
+}
+
+// --- Contar lo que pasa ---
+
+let fallos = 0;
+export const mirar = (que, bien, detalle = '') => {
+  console.log(`${bien ? '  bien ' : '✗ MAL  '} ${que}${detalle && !bien ? ` — ${detalle}` : ''}`);
+  if (!bien) fallos++;
+};
+export const terminar = () => { console.log(fallos ? `\n${fallos} cosa(s) mal` : '\nTodo en su sitio'); process.exit(fallos ? 1 : 0); };

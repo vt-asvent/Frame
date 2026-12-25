@@ -51,7 +51,6 @@ export default function MusicPlayer() {
         playingContext,
         playingContextHref,
         toggleSongFavorite,
-        hasInteracted,
         isPlayerVisible,
         setPlayerVisible,
         playbackHistory,
@@ -153,7 +152,7 @@ export default function MusicPlayer() {
     useEffect(() => {
         const audio = audioRef.current;
         if (audio && audioSrc) {
-            if (isPlaying && hasInteracted) {
+            if (isPlaying) {
                 audio.play().catch(e => {
                     if (e.name !== 'AbortError') {
                         console.error("Audio play failed:", e)
@@ -163,7 +162,7 @@ export default function MusicPlayer() {
                 audio.pause();
             }
         }
-    }, [isPlaying, audioSrc, hasInteracted]);
+    }, [isPlaying, audioSrc]);
     
     useEffect(() => {
         const audio = audioRef.current;
@@ -429,7 +428,7 @@ export default function MusicPlayer() {
                 artist: isJunkTag(song.artist) || song.artist === UNKNOWN_ARTIST ? '' : song.artist.trim(),
                 album: isJunkTag(song.album) ? '' : song.album.trim(),
                 cover: song.picture,
-                playing: isPlaying && hasInteracted,
+                playing: isPlaying,
                 position: () => own()?.currentTime ?? 0,
                 duration: () => own()?.duration || song.duration || 0,
                 shuffle: isShuffle,
@@ -445,7 +444,7 @@ export default function MusicPlayer() {
                 repeat: (on) => controlsRef.current?.repeat?.(on),
             }
         );
-    }, [currentSong, isPlaying, hasInteracted, isShuffle, isRepeating, hasMoreSongs]);
+    }, [currentSong, isPlaying, isShuffle, isRepeating, hasMoreSongs]);
     useEffect(() => () => nowPlaying.release(MUSIC), []);
     const refreshControls = () => nowPlaying.refresh(MUSIC);
 

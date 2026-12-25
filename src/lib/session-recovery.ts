@@ -1,103 +1,49 @@
+import { safeRead } from '@/lib/safe-storage';
 import type { InterruptedSession, SessionNote } from '@/types';
 
 // ============================================================
-// Rescate de una sesión de estudio que se perdió.
+// Lo que quedó de una sesión de estudio que no se llegó a registrar.
 //
-// El problema real: hasta ahora la sesión en curso solo existía en memoria y
-// se guardaba en el último suspiro del webview (`beforeunload`). Ese suspiro
-// NO llega cuando la app se cierra de golpe —una actualización que reinicia
-// Frame, un cierre forzado, un corte de luz—, así que el tiempo estudiado se
-// evaporaba y las anotaciones se quedaban huérfanas: visibles, sin sesión a
-// la que pertenecer y sin forma de registrarlas.
-//
-// La solución es no depender de ningún aviso de cierre: mientras la sesión
-// vive, se deja un LATIDO en disco cada segundo. Pase lo que pase, al abrir
-// Frame hay una foto de la sesión con menos de un segundo de antigüedad.
-//
-// Este módulo es el que lee esas huellas al arrancar, en orden de calidad:
-//
-//   1. Suspensión deliberada  — el usuario aparcó la sesión. Trae el reloj.
-//   2. Latido de la sesión viva — la app murió; trae el reloj hasta el
-//      último segundo conocido. NUNCA cuenta el tiempo que la app estuvo
-//      cerrada: nadie puede saber si se siguió estudiando.
-//   3. Red de seguridad del cierre — registros antiguos, sin reloj.
-//   4. Solo anotaciones — ni siquiera hubo latido (sesión anterior a esta
-//      versión). El minuto de la última anotación da un suelo honesto de
-//      cuánto duró: se ofrece ese tiempo, nunca uno inventado.
-//
-// Vive fuera de CourseContext porque el arranque de la app lo consulta
-// ANTES de montar el proveedor, para decidir si abre el rescate.
+// Mientras hay sesión, su estado queda en el disco cada segundo
+// (data/study-clock.ts): no se depende de ningún aviso de cierre, que no llega
+// cuando Frame se actualiza, se la mata o se va la luz. Al abrir se mira aquí si
+// quedó algo y se ofrece retomarla, registrarla o tirarla.
 // ============================================================
 
 export const activeSessionKey = (uid: string) => `activeSession_${uid}`;
-const interruptedSessionKey = (uid: string) => `interruptedSession_${uid}`;
-const sessionNotesKey = (uid: string) => `sessionNotes_${uid}`;
+/** Hasta la 2.0.3, la que se dejaba a propósito y la que se cerraba iban aparte. */
+const oldKey = (uid: string) => `interruptedSession_${uid}`;
 
-const readJson = <T,>(key: string): T | null => {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : null;
-  } catch {
-    return null;
-  }
-};
+const when = (session: InterruptedSession): number => Date.parse(session.suspendedAt ?? session.updatedAt ?? '') || 0;
 
-/** Anotaciones de la sesión en curso, ordenadas como se escribieron. */
-function readSessionNotes(uid: string): SessionNote[] {
-  const notes = readJson<SessionNote[]>(sessionNotesKey(uid));
-  return Array.isArray(notes) ? notes : [];
-}
-
-/**
- * Lo que se puede rescatar al abrir la app, o `null` si no hay nada que
- * rescatar. El resultado ya viene normalizado: quien lo consume no necesita
- * saber de qué huella salió, solo mirar `origin` para elegir las palabras.
- */
+/** Lo que se puede rescatar, o `null`. `origin` dice de dónde salió: solo cambia las palabras. */
 export function readRecoverableSession(uid: string): InterruptedSession | null {
-  const live = readJson<InterruptedSession>(activeSessionKey(uid));
-  const legacy = readJson<InterruptedSession>(interruptedSessionKey(uid));
+  const last = safeRead<InterruptedSession | null>(activeSessionKey(uid), null);
+  const old = safeRead<InterruptedSession | null>(oldKey(uid), null);
+  // La más reciente: una suspensión vieja que sobreviviera no puede tapar la sesión de hoy.
+  const [found] = [
+    ...(last ? [{ ...last, origin: last.origin ?? ('live' as const) }] : []),
+    ...(old ? [{ ...old, origin: old.suspendedAt ? ('suspend' as const) : ('unload' as const) }] : []),
+  ]
+    .filter((session) => (session.duration ?? 0) > 0)
+    .sort((a, b) => when(b) - when(a));
+  if (found) return found;
 
-  // 1. Suspensión deliberada: es la mejor huella y la única que el usuario
-  //    dejó a propósito, así que manda sobre el latido.
-  if (legacy?.suspendedAt && (legacy.duration ?? 0) > 0) {
-    return { ...legacy, origin: 'suspend' };
-  }
-
-  // 2. Latido de la sesión viva.
-  if (live && (live.duration ?? 0) > 0) {
-    return { ...live, origin: 'live' };
-  }
-
-  // 3. Red de seguridad del cierre del webview (registros de versiones
-  //    anteriores: traen el tiempo pero no el reloj).
-  if (legacy && (legacy.duration ?? 0) > 0) {
-    return { ...legacy, origin: 'unload' };
-  }
-
-  // 4. Ni rastro de la sesión, pero sus anotaciones siguen ahí. Sin esto
-  //    quedan atascadas para siempre: ni se registran ni se pueden quitar.
-  const notes = readSessionNotes(uid);
-  if (notes.length > 0) {
-    const floor = notes.reduce((max, note) => Math.max(max, note.elapsedSec ?? 0), 0);
-    const last = notes[notes.length - 1];
-    return {
-      duration: Math.max(1, Math.round(floor)),
-      selectionMode: readJson<'rendimiento' | 'tiempo'>(`selectionMode_${uid}`) ?? 'rendimiento',
-      timerMode: 'stopwatch',
-      origin: 'notes',
-      updatedAt: last?.at,
-    };
-  }
-
-  return null;
+  // Ni rastro de la sesión, pero sus anotaciones siguen ahí: sin esto no se podrían registrar ni quitar. El minuto de la
+  // última da un suelo honesto de cuánto duró; nunca un tiempo inventado.
+  const notes = safeRead<SessionNote[]>(`sessionNotes_${uid}`, []);
+  if (!Array.isArray(notes) || notes.length === 0) return null;
+  return {
+    duration: Math.max(1, Math.round(Math.max(...notes.map((note) => note.elapsedSec ?? 0)))),
+    selectionMode: safeRead<'rendimiento' | 'tiempo'>(`selectionMode_${uid}`, 'rendimiento'),
+    timerMode: 'stopwatch',
+    origin: 'notes',
+    updatedAt: notes[notes.length - 1]?.at,
+  };
 }
 
-/** Borra TODAS las huellas: la sesión ya se registró, se retomó o se tiró. */
-export function clearRecoverableSession(uid: string) {
-  try {
-    localStorage.removeItem(activeSessionKey(uid));
-    localStorage.removeItem(interruptedSessionKey(uid));
-  } catch {
-    /* almacenamiento no disponible: no hay nada que limpiar */
-  }
+/** Borra todo rastro: la sesión ya se registró, se retomó o se tiró. */
+export function clearRecoverableSession(uid: string): void {
+  localStorage.removeItem(activeSessionKey(uid));
+  localStorage.removeItem(oldKey(uid));
 }

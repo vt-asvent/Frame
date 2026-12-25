@@ -3102,6 +3102,14 @@ const DICT: Record<string, string> = {
   "Se eliminará «{name}» con sus tareas y recursos. Puedes deshacerlo unos segundos.": "「{name}」とそのタスク・リソースを削除します。数秒間は元に戻せます。",
   "Se borran de tu biblioteca en este dispositivo y salen de tus playlists. Puedes deshacerlo durante unos segundos.": "この端末のライブラリから削除され、プレイリストからも外れます。数秒間は元に戻せます。",
   "Deshacer": "元に戻す",
+  "El equipo se durmió con la sesión en marcha. Este es el tiempo que llevabas.": "セッション中にパソコンがスリープしました。これがそれまでの時間です。",
+  "No se pudo abrir tu música": "音楽を開けませんでした",
+  "Tus canciones siguen en el equipo. Cierra Frame y vuelve a abrirla.": "曲はこの端末に残っています。Frame を閉じて、もう一度開いてください。",
+  "Hábito eliminado": "習慣を削除しました",
+  "Hábito «{name}» restaurado.": "習慣「{name}」を元に戻しました。",
+  "¿Eliminar el hábito?": "習慣を削除しますか？",
+  "«{name}» se eliminará con todos sus días marcados ({n}). Puedes deshacerlo unos segundos con Ctrl+Z.": "「{name}」は記録した日（{n}日）ごと削除されます。数秒間は Ctrl+Z で元に戻せます。",
+  "«{name}» se eliminará con todos sus días marcados ({n}). Puedes deshacerlo unos segundos.": "「{name}」は記録した日（{n}日）ごと削除されます。数秒間は元に戻せます。",
 };
 
 export default DICT;

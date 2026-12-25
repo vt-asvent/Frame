@@ -156,7 +156,7 @@ function mergeRemainingKeys(guestId: string, accountUid: string): number {
   const keys: string[] = [];
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
-    if (key && key.endsWith(suffix) && !key.endsWith('__bak')) keys.push(key);
+    if (key && key.endsWith(suffix)) keys.push(key);
   }
   for (const key of keys) {
     const base = key.slice(0, -suffix.length);

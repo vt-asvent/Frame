@@ -3104,6 +3104,14 @@ const EN: Record<string, string> = {
   "Se eliminará «{name}» con sus tareas y recursos. Puedes deshacerlo unos segundos.": "“{name}” will be deleted along with its tasks and resources. You can undo it for a few seconds.",
   "Se borran de tu biblioteca en este dispositivo y salen de tus playlists. Puedes deshacerlo durante unos segundos.": "They are deleted from your library on this device and leave your playlists. You can undo it for a few seconds.",
   "Deshacer": "Undo",
+  "El equipo se durmió con la sesión en marcha. Este es el tiempo que llevabas.": "The computer went to sleep with the session running. This is the time you had.",
+  "No se pudo abrir tu música": "Your music couldn’t be opened",
+  "Tus canciones siguen en el equipo. Cierra Frame y vuelve a abrirla.": "Your songs are still on this device. Close Frame and open it again.",
+  "Hábito eliminado": "Habit deleted",
+  "Hábito «{name}» restaurado.": "Habit “{name}” restored.",
+  "¿Eliminar el hábito?": "Delete the habit?",
+  "«{name}» se eliminará con todos sus días marcados ({n}). Puedes deshacerlo unos segundos con Ctrl+Z.": "“{name}” will be deleted along with all its marked days ({n}). You can undo it for a few seconds with Ctrl+Z.",
+  "«{name}» se eliminará con todos sus días marcados ({n}). Puedes deshacerlo unos segundos.": "“{name}” will be deleted along with all its marked days ({n}). You can undo it for a few seconds.",
 };
 
 export default EN;

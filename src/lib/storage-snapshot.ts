@@ -1,4 +1,5 @@
 import { toCloudSongIds, toLocalSongIds } from '@/lib/song-keys';
+import { safeWrite, together } from '@/lib/safe-storage';
 
 // Claves de estado de negocio sincronizables (sufijo `_<uid>`).
 // Excluye música (archivos en IndexedDB) e imágenes; solo se respalda el estado de negocio.
@@ -97,17 +98,6 @@ const read = (key: string): unknown => {
   }
 };
 
-/** Devuelve false si no se pudo escribir (cuota llena, almacenamiento vetado). */
-const write = (key: string, value: unknown): boolean => {
-  if (typeof window === 'undefined' || value === undefined) return true;
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 /**
  * Forma «de nube» de una clave: lo que viaja. Cambia en las playlists, cuyas
  * canciones viajan por su clave (song-keys.ts) y no por el id de este
@@ -176,10 +166,9 @@ interface ApplyResult {
 }
 
 /**
- * Vuelca un estado fusionado en localStorage, tocando SOLO las claves cuyo
- * contenido cambia. Reescribir lo idéntico no es inocuo: cada escritura es un
- * bloqueo del hilo principal y, sobre todo, `changed` es lo que decide si la
- * interfaz viva tiene que recargarse desde disco.
+ * Guarda un estado fusionado, tocando SOLO las claves cuyo contenido cambia:
+ * `changed` decide si hay que avisar a la interfaz. Entra entero o no entra: con
+ * medio estado aplicado, lo que falta parecería borrado aquí.
  */
 /** Escrituras que llegan de la nube (no son cambios del usuario: no se re-suben). */
 let applyingRemote = 0;
@@ -196,21 +185,16 @@ export function applyLocalData(uid: string, snapshot: LocalSnapshot | null | und
 
 function applyLocalDataInner(uid: string, snapshot: LocalSnapshot | null | undefined): ApplyResult {
   if (!snapshot || typeof snapshot !== 'object') return { ok: false, changed: false };
-  let ok = true;
   let changed = false;
-
-  const put = (storageKey: string, value: unknown) => {
-    if (value === undefined) return;
-    const next = JSON.stringify(value);
-    if (window.localStorage.getItem(storageKey) === next) return;
-    changed = true;
-    if (!write(storageKey, value)) ok = false;
-  };
-
-  // Lo que no esté en SCOPED_KEYS (una clave retirada, o la de una versión
-  // más nueva) no se escribe: se ignora.
-  for (const key of SCOPED_KEYS) {
-    if (key in snapshot) put(`${key}_${uid}`, toLocalForm(uid, key, snapshot[key]));
-  }
-  return { ok, changed };
+  const ok = together(() => {
+    // Lo que no esté en SCOPED_KEYS (una clave retirada, o la de una versión más nueva) no se escribe: se ignora.
+    for (const key of SCOPED_KEYS) {
+      const value = key in snapshot ? toLocalForm(uid, key, snapshot[key]) : undefined;
+      const storageKey = `${key}_${uid}`;
+      if (value === undefined || window.localStorage.getItem(storageKey) === JSON.stringify(value)) continue;
+      changed = true;
+      safeWrite(storageKey, value);
+    }
+  }, false);
+  return { ok, changed: ok && changed };
 }

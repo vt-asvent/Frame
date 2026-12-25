@@ -1,10 +1,11 @@
 //! La interfaz de Frame con el almacén de verdad, sin Frame: para probarla en un navegador.
 //!
-//!   cargo run --example servir -- <dist> <carpeta de datos>      → escribe el puerto
+//!   cargo run --example servir -- <dist> <carpeta de datos> [puerto]      → escribe el puerto
 //!
 //! `?ventana=2` en la dirección hace de ventana auxiliar. Lo que guarda una llega a las demás por `/__otras`, como en Frame.
+//! `/__falla?espacio` hace de disco lleno (`disco`, de disco que no deja escribir; vacío, de uno sano).
 
-use almacen::{Almacen, Puente, RUTA};
+use comun::almacen::{Almacen, Puente, RUTA};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -13,13 +14,15 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 type Lotes = Arc<(Mutex<Vec<(String, String)>>, Condvar)>;
+/// Lo que contesta un disco averiado.
+static FALLA: Mutex<String> = Mutex::new(String::new());
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let (dist, datos) = (PathBuf::from(&args[1]), PathBuf::from(&args[2]));
     let puente = Arc::new(Puente::con_llave(Almacen::abrir(datos), "llave-de-pruebas".into()));
     let lotes: Lotes = Arc::default();
-    let puerta = TcpListener::bind("127.0.0.1:0").unwrap();
+    let puerta = TcpListener::bind(("127.0.0.1", args.get(3).and_then(|p| p.parse().ok()).unwrap_or(0))).unwrap();
     println!("{}", puerta.local_addr().unwrap().port());
     for quien in puerta.incoming().flatten() {
         let (dist, puente, lotes) = (dist.clone(), puente.clone(), lotes.clone());
@@ -49,12 +52,16 @@ fn atender(mut quien: TcpStream, dist: PathBuf, puente: &Puente, lotes: &Lotes) 
         let (camino, resto) = ruta.split_once('?').unwrap_or((&ruta, ""));
         let (estado, tipo, bytes) = if let Some(orden) = camino.strip_prefix(RUTA) {
             let cuerpo = String::from_utf8(cuerpo).ok()?;
-            let r = puente.pedir(cabeceras.get("x-frame-llave").map_or("", String::as_str), orden, &cuerpo);
+            let falla = FALLA.lock().unwrap().clone();
+            let r = if falla.is_empty() || orden != "guardar" { puente.pedir(cabeceras.get("x-frame-llave").map_or("", String::as_str), orden, &cuerpo) } else { falla };
             if orden == "guardar" && r.parse::<u64>().is_ok() {
                 lotes.0.lock().unwrap().push((r.clone(), cuerpo));
                 lotes.1.notify_all();
             }
             (200, "text/plain", r.into_bytes())
+        } else if camino == "/__falla" {
+            *FALLA.lock().unwrap() = resto.to_string();
+            (200, "text/plain", Vec::new())
         } else if camino == "/__otras" {
             // Lo que ha guardado cualquiera desde el que se pide. Espera hasta 20 s a que haya algo.
             let desde: usize = resto.parse().unwrap_or(0);

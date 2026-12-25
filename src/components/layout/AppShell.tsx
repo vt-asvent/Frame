@@ -39,8 +39,6 @@ import type { UserProfile } from '@/types';
 // barra de música, y lo que vigila mientras la app está en marcha.
 // ============================================================
 
-// Solo en el navegador (desarrollo): fuera del paquete de arranque de la app.
-const MiniTimerCard = lazy(() => import('@/components/temporizador/MiniTimerCard'));
 // El recuadro de actualizar se usa de vez en cuando: se carga la primera vez que
 // se abre y se queda montado, para conservar su animación de cierre.
 const UpdateDialog = lazy(() => import('@/components/layout/UpdateDialog'));
@@ -270,14 +268,6 @@ export default function AppShell({ children, userProfile }: { children: ReactNod
         </div>
       </div>
       <ShowPlayerButton />
-
-      {/* En la app de escritorio la vista flotante es una VENTANA NATIVA (MiniTimerWindow); esta tarjeta solo se usa
-          en el navegador (desarrollo). */}
-      {!IS_ANDROID && !isTauri() && (
-        <Suspense fallback={null}>
-          <MiniTimerCard />
-        </Suspense>
-      )}
 
       {/* Recuadro de actualización: lo abren el testigo junto al perfil y la campana. */}
       <UpdateOnDemand />

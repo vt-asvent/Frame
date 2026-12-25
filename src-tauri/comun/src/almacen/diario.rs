@@ -1,6 +1,6 @@
 //! Una caja en el disco: su foto, su diario y sus copias.
 
-use crate::Mapa;
+use super::Mapa;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File, OpenOptions};

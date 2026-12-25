@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tauri::{Manager, Runtime, WebviewWindow, WebviewWindowBuilder};
 
-/// Las ventanas que enseñan la interfaz de Frame y comparten lo guardado (crate `almacen`).
+/// Las ventanas que enseñan la interfaz de Frame y comparten lo guardado (crate `comun`).
 const OWN: &[&str] = &["main", "minitimer", "schedulepeek"];
 
 /// Apaga la sesión multimedia del motor web.
@@ -73,7 +73,7 @@ pub fn frame_window<'a, R: Runtime, M: Manager<R>>(
     app: &tauri::AppHandle<R>,
     label: &'static str,
 ) -> WebviewWindowBuilder<'a, R, M> {
-    almacen::app::con_datos(tune(builder), app, label, OWN)
+    comun::almacen::app::con_datos(tune(builder), app, label, OWN)
 }
 
 /// Crea la ventana principal de tauri.conf.json (`"create": false`).
