@@ -420,6 +420,66 @@ fn en_lotes(bytes: &[u8]) -> Vec<Vec<u8>> {
     lotes
 }
 
+/// Con un lote roto en medio, a la lista le falta lo de después; las cuentas de la sincronización tienen que quedarse en el
+/// mismo momento. Si dijeran que aquello estaba, parecería que la persona lo borró, y se borraría de la nube.
+#[test]
+fn las_cuentas_no_van_por_delante_de_las_listas() {
+    let c = Carpeta::nueva();
+    let a = Almacen::abrir(&c.0);
+    let (lista, base, notas) = (format!("tasks_{ANA}"), format!("lastSyncedSnapshot_{ANA}"), format!("notes_{ANA}"));
+    let larga = |n: usize| (0..n).map(|i| format!("tarea número {i};")).collect::<String>();
+    guarda(&a, json!({ ANA: [[lista, larga(60)], [notas, "una nota"]] })).unwrap();
+    guarda(&a, json!({ ANA: [[base, "había 60"]] })).unwrap();
+    for n in 61..=70 {
+        guarda(&a, json!({ ANA: [parche(&lista, &larga(n - 1), &larga(n))] })).unwrap();
+    }
+    guarda(&a, json!({ ANA: [[base, "había 70"]] })).unwrap();
+    guarda(&a, json!({ ANA: [[notas, "otra nota"]] })).unwrap();
+    drop(a);
+    let diario = c.caja(ANA).join("diario");
+    let entero = fs::read(&diario).unwrap();
+    let lotes = en_lotes(&entero);
+    // Se estropea cada uno de los lotes de la lista, de uno en uno.
+    for roto in 2..12 {
+        let mut bytes = entero.clone();
+        let desde: usize = lotes[..roto].iter().map(Vec::len).sum();
+        bytes[desde + 20] ^= 0x40;
+        fs::write(&diario, &bytes).unwrap();
+        let todo = Almacen::abrir(&c.0).leer();
+        assert_eq!(todo.mapa[&lista], larga(60 + roto - 2), "lote {roto}");
+        assert_eq!(todo.mapa[&base], "había 60", "lote {roto}");
+        assert_eq!(todo.mapa[&notas], "otra nota", "lo que no depende del daño llega hasta el final");
+        assert_eq!(todo.avisos.len(), 1);
+    }
+}
+
+/// Otro programa tiene cogido un archivo: no se empieza como si estuviera vacío, ni se escribe nada encima.
+#[cfg(windows)]
+#[test]
+fn lo_que_no_se_deja_leer_no_esta_vacio() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let c = Carpeta::nueva();
+    let a = Almacen::abrir(&c.0);
+    guarda(&a, json!({ ANA: [["songs", "trescientas canciones"]], LUIS: [["t", "de Luis"]] })).unwrap();
+    a.copia_del_dia();
+    guarda(&a, json!({ ANA: [["tareas", "cuarenta"]] })).unwrap();
+    drop(a);
+    for archivo in ["foto", "diario"] {
+        let cogido = OpenOptions::new().read(true).share_mode(0).open(c.caja(ANA).join(archivo)).unwrap();
+        let p = Puente::con_llave(Almacen::abrir(&c.0), "k".into());
+        let todo = p.almacen().leer();
+        assert_eq!((todo.sin_leer.as_slice(), todo.mapa.len()), ([ANA.to_string()].as_slice(), 1), "{archivo}");
+        assert_eq!(guarda(p.almacen(), json!({ ANA: [["songs", "[]"]] })), Err(Falla::Disco));
+        assert!(guarda(p.almacen(), json!({ LUIS: [["t", "de Luis, hoy"]] })).is_ok());
+        assert_eq!(p.pedir("k", "releer", ""), "0");
+        drop(cogido);
+        assert_eq!(p.pedir("k", "releer", ""), "1");
+        let todo = p.almacen().leer();
+        assert_eq!((todo.sin_leer.len(), todo.mapa["songs"].as_str(), todo.mapa["tareas"].as_str()), (0, "trescientas canciones", "cuarenta"));
+        assert!(guarda(p.almacen(), json!({ ANA: [["songs", "trescientas canciones"]] })).is_ok());
+    }
+}
+
 /// Lo más importante de todo: pase lo que pase con los archivos, cada texto que se lee es uno que la persona tuvo. Se quitan
 /// lotes de en medio, se estropean y se borran fotos, al azar; una lista nunca sale mezclada, y si falta algo se dice.
 #[test]

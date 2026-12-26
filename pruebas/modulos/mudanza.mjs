@@ -176,4 +176,73 @@ zona('Se volvió un tiempo a la 2.0.3 y otra vez a esta');
   app = await abrir();
   mirar('una sola vez', window.__almacen.deAntes === null);
 }
+{
+  // Una cuenta: vuelve a la 2.0.3 una semana. Unas cosas las subió aquella versión y otras no.
+  equipoNuevo();
+  disco.estrenado = false;
+  sembrar(MUSICA, { recording_files: [{ id: 'g1', blob: audio('una', 'audio/webm') }] });
+  const viejas = [{ id: 't1', name: 'Vieja' }, { id: 't2', name: 'La que se borrará' }, { id: 't3', name: 'Otra' }];
+  for (const [k, v] of Object.entries({ deviceDataScoped: '1', userProfile: `{"id":"${ANA}"}`, ...listas(ANA, { tasks: viejas, recordings: [{ id: 'g1' }] }) })) motor.setItem(k, v);
+  let app = await abrir();
+  await app.entrar(ANA);
+  app.antes.noteMovedRows();
+  app.guardado.edit(ANA, 'tasks', (l) => l.filter((t) => t.id !== 't2').map((t) => (t.id === 't1' ? { ...t, name: 'Corregida aquí' } : t)));
+  const subida = { id: 't5', name: 'Hecha allí y subida' };
+  const { recordPrint } = await app.de('lib/sync-merge');
+  motor.setItem('deviceDataScoped', '1');
+  motor.setItem(`tasks_${ANA}`, JSON.stringify([viejas[0], viejas[1], { ...viejas[2], name: 'Cambiada allí' }, { id: 't4', name: 'Hecha allí sin red' }, subida]));
+  motor.setItem(`lastSyncedSnapshot_${ANA}`, JSON.stringify({ v: 3, collections: { tasks: { t5: recordPrint(subida) } }, scalars: {} }));
+  sembrar(MUSICA, { recording_files: [{ id: 'g2', blob: audio('la clase de esa semana', 'audio/webm') }] });
+  app = await abrir();
+  app.antes.recoverOldVersionWork();
+  await app.entrar(ANA);
+  const nombres = () => app.guardado.stored(ANA, 'tasks').map((t) => t.name).join('|');
+  mirar('de una cuenta también vuelve lo que no llegó a subir', nombres() === 'Corregida aquí|Cambiada allí|Hecha allí sin red', nombres());
+  mirar('la ficha de una grabación llega más tarde de la nube, y su audio está', !app.archivos.allMoved(ANA) && (await app.archivos.hasFile('grabacion', 'g2', ANA)));
+  app.guardado.edit(ANA, 'recordings', (l) => [...l, { id: 'g2' }]);
+  await app.entrar(ANA);
+  mirar('y pasa a su sitio', disco.de(ANA).join() === 'grabacion/g1.weba,grabacion/g2.weba', disco.de(ANA));
+  sembrar(MUSICA, { recording_files: [{ id: 'g3', blob: audio('nadie sabe de quién', 'audio/webm') }] });
+  localStorage.removeItem(`filesLate_${ANA}`);
+  localStorage.setItem(`filesMoved_${ANA}`, String(Date.now() - 40 * DIA));
+  app = await abrir();
+  await app.entrar(ANA);
+  await espera(30);
+  mirar('lo que no tiene ficha no se tira al mes', enBase(MUSICA, 'recording_files').includes('g3'), hayBases());
+}
+{
+  // Un invitado borra cosas aquí, abre un minuto la versión de antes y vuelve.
+  equipoNuevo();
+  disco.estrenado = false;
+  for (const [k, v] of Object.entries({ deviceDataScoped: '1', userProfile: `{"id":"${INVITADO}"}`, ...listas(INVITADO, { tasks: [{ id: 't1', name: 'Borrada aquí' }, { id: 't2', name: 'Sigue' }], courses: [{ id: 'c1', name: 'Borrada' }] }) })) motor.setItem(k, v);
+  let app = await abrir();
+  await app.entrar(INVITADO);
+  app.antes.noteMovedRows();
+  app.guardado.edit(INVITADO, 'tasks', (l) => l.filter((t) => t.id !== 't1'));
+  app.guardado.edit(INVITADO, 'courses', () => []);
+  motor.setItem('deviceDataScoped', '1');
+  app = await abrir();
+  app.antes.recoverOldVersionWork();
+  mirar('lo que borró no vuelve', app.guardado.stored(INVITADO, 'tasks').map((t) => t.id).join() === 't2' && app.guardado.stored(INVITADO, 'courses').length === 0, app.guardado.stored(INVITADO, 'tasks'));
+  // Y pasó a una cuenta; la versión de antes no lo sabe y sigue abriendo al invitado.
+  await app.invitado.mergeGuestIntoAccount({ id: INVITADO }, ANA);
+  motor.setItem('deviceDataScoped', '1');
+  motor.setItem(`tasks_${INVITADO}`, JSON.stringify([{ id: 't1', name: 'Borrada aquí' }, { id: 't2', name: 'Sigue' }, { id: 't9', name: 'Hecha allí' }]));
+  app = await abrir();
+  app.antes.recoverOldVersionWork();
+  mirar('lo de un invitado que ya es una cuenta, a su cuenta', app.guardado.stored(ANA, 'tasks').map((t) => t.id).join() === 't2,t9', app.guardado.stored(ANA, 'tasks'));
+}
+
+zona('Con poco sitio, abrir un documento de antes');
+{
+  equipoNuevo();
+  sembrar(MUSICA, { app_images: [{ key: 'noteFile_n1', dataUrl: dataUrl('application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'un ensayo') }] });
+  disco.mapa = { userProfile: `{"id":"${ANA}"}`, ...listas(ANA, { notes: [{ id: 'n1', kind: 'file', fileName: 'Ensayo.docx' }] }) };
+  disco.libre = 150 * MB;
+  const app = await abrir();
+  await app.entrar(ANA);
+  mirar('la mudanza espera a tener sitio', disco.de(ANA).length === 0 && !!(await app.archivos.readFile('documento', 'n1', ANA, 'Ensayo.docx')));
+  mirar('pero si la persona lo abre, se trae ese', (await app.archivos.bringPath('documento', 'n1', ANA, 'Ensayo.docx')) === `${ANA}/documento/n1/Ensayo.docx`, disco.de(ANA));
+}
+
 terminar();

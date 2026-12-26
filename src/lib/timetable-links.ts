@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { safeWrite } from '@/lib/safe-storage';
 import { CLOUD_APPLIED_EVENT } from '@/lib/sync-merge';
 import { courseForSubject, normalize, type TimetableClass } from '@/lib/timetable';
 
@@ -58,13 +59,9 @@ function read(uid: string | null | undefined): ReadonlyMap<string, string> {
 }
 
 function write(uid: string, map: ReadonlyMap<string, string>): void {
-  try {
-    // Ordenadas: el mismo conjunto se escribe igual en todos los dispositivos.
-    const list: SubjectLink[] = [...map].sort(([a], [b]) => a.localeCompare(b)).map(([id, courseId]) => ({ id, courseId }));
-    localStorage.setItem(linksKey(uid), JSON.stringify(list));
-  } catch {
-    /* el equipo sin espacio: el vínculo vale hasta cerrar */
-  }
+  // Ordenadas: el mismo conjunto se escribe igual en todos los dispositivos.
+  const list: SubjectLink[] = [...map].sort(([a], [b]) => a.localeCompare(b)).map(([id, courseId]) => ({ id, courseId }));
+  safeWrite(linksKey(uid), list);
   listeners.forEach((fn) => fn());
 }
 

@@ -490,7 +490,6 @@ const DICT: Record<string, string> = {
   "Corregir esta sesión": "Исправить это занятие",
   "Corregir sesión": "Исправить занятие",
   "Correo": "Почта",
-  "Correo o contraseña incorrectos.": "Неверная почта или пароль.",
   "Corrige el enfoque, las asignaturas y la anotación de una sesión de hoy.": "Исправь фокус, предметы и пометку сегодняшнего занятия.",
   "Cortar": "Вырезать",
   "cosa tuya": "твоё личное",
@@ -1028,7 +1027,6 @@ const DICT: Record<string, string> = {
   "La asignatura con más tiempo fue {name}, con {hm} ({p} % del total)": "Больше всего времени ушло на {name}: {hm} ({p} % от общего)",
   "La calificación diaria se calcula sobre 20 a partir de la valoración de enfoque de cada sesión y del tiempo frente a la meta del día. La media del periodo es {p} sobre {graded} {p2}.": "Оценка за день считается по 20-балльной шкале из оценки фокуса каждого занятия и времени относительно цели дня. Средняя за период — {p} из 20 за {graded} {p2}.",
   "La contraseña debe tener al menos {MIN_PASSWORD} caracteres.": "Пароль должен содержать не менее {MIN_PASSWORD} символов.",
-  "La contraseña debe tener al menos 6 caracteres.": "Пароль должен содержать не менее 6 символов.",
   "la cortaría": "прервёт её",
   "La descarga dejó de recibir datos": "Загрузка перестала получать данные",
   "La encuentras en Tareas → Archivadas. Ctrl+Z para deshacer.": "Она в разделе «Задачи» → «Архив». Ctrl+Z — отменить.",
@@ -3108,6 +3106,15 @@ const DICT: Record<string, string> = {
   "Frame se cerró con la sesión en marcha y siguió contando. Elige el tiempo que estudiaste.": "Frame закрылась во время сессии, а время продолжало идти. Выбери, сколько ты занимался.",
   "Seguí estudiando: {time}": "Занятие продолжалось: {time}",
   "Lo dejé al cerrarse Frame: {time}": "До закрытия Frame: {time}",
+  "Hay cambios sin guardar": "Есть несохранённые изменения",
+  "El disco está lleno o no deja escribir. Si cierras Frame ahora, lo último se pierde.": "Диск заполнен или не даёт записывать. Если закрыть Frame сейчас, последние изменения пропадут.",
+  "Cerrar de todos modos": "Всё равно закрыть",
+  "Otro programa (quizá el antivirus) está usando los datos de Frame. Se abrirá sola en cuanto termine.": "Другая программа (возможно, антивирус) использует данные Frame. Frame откроется сама, как только та закончит.",
+  "Abre Frame para seguir recibiendo los recordatorios de tus tareas.": "Открой Frame, чтобы и дальше получать напоминания о своих задачах.",
+  "Usar otra cuenta": "Войти в другой аккаунт",
+  "Elige con cuál seguir, o empieza uno nuevo (los anteriores no se borran).": "Выбери, с каким продолжить, или начни новый (прежние не удаляются).",
+  "Correo o contraseña incorrectos. Si creaste tu cuenta con Google, entra con «Continuar con Google».": "Неверная почта или пароль. Если аккаунт создан через Google, нажми «Продолжить с Google».",
+  "No se pudo subir el último respaldo: {n} cambios están solo en este equipo. No se borran; subirán cuando vuelvas a entrar aquí con tu cuenta.": "Не удалось отправить последнюю копию: изменений только на этом устройстве — {n}. Они не удаляются и отправятся, когда ты снова войдёшь здесь в свой аккаунт.",
 };
 
 export default DICT;

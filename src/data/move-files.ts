@@ -1,10 +1,10 @@
 import { idle } from '@/lib/cover-shrink';
-import { adoptFile, allMoved, fileOf, markMoved, passFiles, roomFor, saveFile, type FileKind } from '@/data/files';
+import { adoptFile, allMoved, fileOf, markMoved, passFiles, roomFor, saveFile, stillLate, type FileKind } from '@/data/files';
 import { dropOldStores, oldDrop, oldDropRows, oldDropSong, oldIds, oldRead, oldRows, oldSongs, oldStoresExist } from '@/data/old-files';
 import { edit, keyOf, stored } from '@/data/stored';
 import { freeName, sameSong, songOrder } from '@/lib/library-rules';
 import { adoptOldListening, type DayRecord } from '@/lib/listening';
-import { platformSongs } from '@/lib/old-music';
+import { platformSongs, wipePlatformMusic } from '@/lib/old-music';
 import { attachmentsOf, guestsOf, imageOwnership, ownerForUnownedSongs, profilesOnDevice } from '@/lib/profile-scope';
 import { adoptOldDrafts, wipeOldDrafts } from '@/lib/recording-draft';
 import { nativeStore, safeRead, safeRemove, safeWrite, together } from '@/lib/safe-storage';
@@ -208,7 +208,8 @@ async function moveAll(uid: string, alive: () => boolean): Promise<void> {
   await step('descargas', () => moveIndex(uid));
   await moveSongs(uid, step);
   // Con algo sin pasar no se cierra: se vuelve a intentar al abrir, y hasta entonces se sigue buscando en la base.
-  if (whole) markMoved(uid);
+  // Tampoco recién vuelto de una versión anterior: la ficha de algo que se hizo allí puede llegar más tarde de la nube.
+  if (whole && !stillLate(uid)) markMoved(uid);
 }
 
 /** Lo que pesa de los invitados que esta cuenta absorbió. Lo que no se deje (un documento abierto en Word), la próxima vez. */
@@ -235,6 +236,15 @@ async function neededByOthers(mine: Set<string>): Promise<Set<string>> {
   return needed;
 }
 
+/** Lo que no se puede volver a conseguir y nadie sabe de quién es: está en la base y no en la carpeta de nadie. (Al borrar
+ *  algo, se borra también de la base.) Se queda ahí, por si su ficha aparece. */
+async function unclaimed(): Promise<boolean> {
+  const people = [...profilesOnDevice()];
+  for (const kind of ['grabacion', 'documento'] as const)
+    for (const id of await oldIds(kind)) if (!people.some((who) => fileOf(kind, id, who))) return true;
+  return false;
+}
+
 /** Pasado un mes, la copia que la base conservaba. Si ya nadie del equipo la necesita, la base entera. */
 async function clearOld(uid: string): Promise<void> {
   const old = (who: string) => {
@@ -242,7 +252,11 @@ async function clearOld(uid: string): Promise<void> {
     return since > 0 && Date.now() - since >= KEEP_OLD_MS;
   };
   if (!old(uid) || !(await oldStoresExist())) return;
-  if ([...profilesOnDevice()].every(old)) return dropOldStores();
+  if ([...profilesOnDevice()].every(old) && !(await unclaimed())) {
+    // En Android, también lo que quedara en su carpeta de antes: los audios de las repetidas, y los que no tenían ficha.
+    await wipePlatformMusic(null).catch((error) => console.error('Queda música en la carpeta de antes', error));
+    return dropOldStores();
+  }
   const needed = await neededByOthers(mineOf(uid));
   for (const [kind, id] of await oldThings(uid)) if (fileOf(kind, id, uid) && !needed.has(`${kind}/${id}`)) await oldDrop(kind, id);
 }

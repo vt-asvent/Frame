@@ -30,6 +30,11 @@ export function useMiniTimer(addSessionNote: Planner['addSessionNote']) {
     void (miniTimerView === 'hidden' ? invoke('close_mini_timer') : invoke('open_mini_timer', { compact: miniTimerView === 'compact' })).catch(() => undefined);
   }, [miniTimerView]);
 
+  // Al salir de la cuenta, la ventana también: sin nadie que la atienda, sus botones no hacen nada.
+  useEffect(() => () => {
+    if (isTauri() && !IS_ANDROID) void invoke('close_mini_timer').catch(() => undefined);
+  }, []);
+
   // El estado, a la flotante, cada segundo. `anchorAt` dice CUÁNDO era exacto ese tiempo: desde ahí lleva su propio segundero.
   const send = useCallback(() => {
     if (!isTauri() || IS_ANDROID || miniTimerView === 'hidden') return;

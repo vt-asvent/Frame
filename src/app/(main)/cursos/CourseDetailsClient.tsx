@@ -70,7 +70,7 @@ import { TaskCard } from '@/components/tasks/TaskCard';
 import { CompletedTaskCard, minutesByTask } from '@/components/tasks/CompletedTasksView';
 import TaskComposer, { type TaskDraft } from '@/components/tasks/TaskComposer';
 import { useCourse } from '@/context/CourseContext';
-import { readFile, storedPath, useFileUrl } from '@/data/files';
+import { bringPath, readFile, storedPath, useFileUrl } from '@/data/files';
 import { useStoredImage } from '@/data/images';
 import WaveBackdrop from '@/components/courses/WaveBackdrop';
 import NameDriftBackdrop from '@/components/courses/NameDriftBackdrop';
@@ -131,7 +131,7 @@ function NoteFileAttachment({ note }: { note: Note }) {
 
   // Word o Excel abren el archivo que guarda Frame, no una copia: lo que la persona corrija y guarde ahí, se queda.
   const handleOpenWithSystem = async () => {
-    const path = storedPath('documento', note.id, null, note.fileName);
+    const path = await bringPath('documento', note.id, null, note.fileName);
     if (path && isTauri()) {
       await invoke('open_stored_file', { path }).catch((e) => toast({ variant: 'destructive', title: tr('Abrir archivo'), description: errorText(e) }));
     } else if (url) window.open(url, '_blank');

@@ -77,7 +77,7 @@ impl Puente {
         let todo = self.almacen.leer();
         let avisos: Vec<_> = todo.avisos.iter().map(|a| serde_json::json!({ "caja": a.caja, "de": a.de })).collect();
         let datos = serde_json::json!({
-            "llave": self.llave, "mudar": mudar, "viejo": self.almacen.queda_lo_viejo(), "n": todo.n, "mapa": todo.mapa, "avisos": avisos,
+            "llave": self.llave, "mudar": mudar, "viejo": self.almacen.queda_lo_viejo(), "n": todo.n, "mapa": todo.mapa, "avisos": avisos, "sinLeer": todo.sin_leer,
             "archivos": self.almacen.archivos(), "nombre": nombre_max(self.almacen.raiz()), "raiz": if cfg!(target_os = "android") { self.almacen.raiz().to_string_lossy() } else { "".into() },
         });
         inyectar(html, &datos.to_string())
@@ -92,6 +92,7 @@ impl Puente {
             "guardar" => self.almacen.guardar(cuerpo),
             "aligerar" => self.almacen.aligerar(cuerpo),
             "mudar" if !self.almacen.estrenado() => self.almacen.mudar(cuerpo).map(|()| 0),
+            "releer" => return if self.almacen.se_deja_leer() { "1" } else { "0" }.into(),
             "olvidar" => self.almacen.olvidar(cuerpo).map(|()| 0),
             "vaciar" => self.almacen.vaciar().map(|()| 0),
             "archivo" => self.archivo(cuerpo),

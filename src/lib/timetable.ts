@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { deleteImage, saveImage } from '@/data/images';
 import { scheduleImageKey } from '@/lib/profile-scope';
+import { safeWrite } from '@/lib/safe-storage';
 import { CLOUD_APPLIED_EVENT, hasTombstone } from '@/lib/sync-merge';
 import { intlLocale } from '@/lib/i18n';
 
@@ -266,7 +267,7 @@ export function readTimetables(uid: string): Timetable[] {
  */
 function writeTimetables(uid: string, list: Timetable[]): void {
   const stored = new Map(storedList(uid).map((raw) => [JSON.stringify(sanitize(raw)), raw] as const));
-  localStorage.setItem(listKey(uid), JSON.stringify(list.map((item) => stored.get(JSON.stringify(item)) ?? item)));
+  safeWrite(listKey(uid), list.map((item) => stored.get(JSON.stringify(item)) ?? item));
   changed();
 }
 

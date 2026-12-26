@@ -282,8 +282,9 @@ function compactBase(data: LocalSnapshot): SyncBase {
 }
 
 /** Lee la foto de referencia; convierte al vuelo la del formato antiguo. */
-function readBase(uid: string): SyncBase | null {
-  const raw = readJson<unknown>(baseKey(uid), null);
+const readBase = (uid: string): SyncBase | null => asBase(readJson<unknown>(baseKey(uid), null));
+
+function asBase(raw: unknown): SyncBase | null {
   if (!raw || typeof raw !== 'object') return null;
   const candidate = raw as Partial<SyncBase>;
   if (candidate.v === 3 && candidate.collections && candidate.scalars) return candidate as SyncBase;
@@ -787,6 +788,15 @@ export function pendingChanges(uid: string, data: LocalSnapshot): PendingChange[
 /** Huellas de la última sincronización (para calcular qué cambió desde entonces). */
 export function syncedPrints(uid: string): SyncBase | null {
   return readBase(uid);
+}
+
+/** Las mismas, de una foto de referencia que se guardó en otro sitio (old-version.ts). */
+export function syncedPrintsIn(text: string | null): SyncBase | null {
+  try {
+    return asBase(JSON.parse(text ?? 'null'));
+  } catch {
+    return null;
+  }
 }
 
 /** Huella de un registro o valor, la misma que usa la foto de referencia. */

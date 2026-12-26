@@ -23,6 +23,8 @@ export function crearDisco() {
     mapa: {}, archivos: new Map(), n: 0, estrenado: true, viejo: false,
     /** Bytes libres. Lo que se escribe se resta, y si no cabe contesta «espacio». */
     libre: Infinity,
+    /** De quién no se dejan leer los datos. */
+    sinLeer: [],
     /** (orden, cuerpo) → lo que contesta un disco averiado, o nada. */
     falla: null,
   };
@@ -104,6 +106,7 @@ export function crearDisco() {
       }
       return '1';
     },
+    releer: () => (d.sinLeer.length ? '0' : '1'),
     lista: (persona) => JSON.stringify(lista(persona)),
     libre: () => (d.libre === Infinity ? '' : String(d.libre)),
     olvidar: (persona) => (olvidar(persona), '0'),
@@ -114,7 +117,7 @@ export function crearDisco() {
   d.pedir = (_llave, orden, cuerpo) => d.falla?.(orden, cuerpo) ?? ordenes[orden]?.(cuerpo) ?? 'lote';
   /** Lo que Rust pone en la página al abrirla. */
   d.datos = (llave = 'x') => JSON.stringify({
-    llave, mudar: !d.estrenado, viejo: d.viejo, n: d.n, mapa: d.mapa, avisos: [], nombre: 74,
+    llave, mudar: !d.estrenado, viejo: d.viejo, n: d.n, mapa: d.mapa, avisos: [], sinLeer: d.sinLeer, nombre: 74,
     archivos: Object.fromEntries([...new Set([...d.archivos.keys()].map((c) => partir(c).persona))].map((p) => [p, lista(p)])),
   });
   d.fetch = async (direccion) => {

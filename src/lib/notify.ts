@@ -25,6 +25,12 @@ function playChime() {
   }
 }
 
+/** El timbre de Frame, para lo que ya avisa el sistema: con Frame delante suena aunque el teléfono esté en silencio. */
+export function chimeIfSeen(): void {
+  const prefs = getNotificationPrefs();
+  if (document.visibilityState === 'visible' && prefs.enabled && prefs.sound) playChime();
+}
+
 export async function ensureNotificationPermission(): Promise<boolean> {
   if (isTauri()) {
     if (await isPermissionGranted()) return true;

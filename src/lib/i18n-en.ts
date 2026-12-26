@@ -492,7 +492,6 @@ const EN: Record<string, string> = {
   "Corregir esta sesión": "Correct this session",
   "Corregir sesión": "Correct session",
   "Correo": "Email",
-  "Correo o contraseña incorrectos.": "Wrong email or password.",
   "Corrige el enfoque, las asignaturas y la anotación de una sesión de hoy.": "Correct the focus, subjects and note of a session from today.",
   "Cortar": "Cut",
   "cosa tuya": "something of your own",
@@ -1030,7 +1029,6 @@ const EN: Record<string, string> = {
   "La asignatura con más tiempo fue {name}, con {hm} ({p} % del total)": "The subject with the most time was {name}, with {hm} ({p} % of the total)",
   "La calificación diaria se calcula sobre 20 a partir de la valoración de enfoque de cada sesión y del tiempo frente a la meta del día. La media del periodo es {p} sobre {graded} {p2}.": "The daily grade is calculated out of 20 from each session’s focus rating and from the time against the day’s goal. The period’s average is {p} out of 20 over {graded} {p2}.",
   "La contraseña debe tener al menos {MIN_PASSWORD} caracteres.": "The password must be at least {MIN_PASSWORD} characters long.",
-  "La contraseña debe tener al menos 6 caracteres.": "The password must be at least 6 characters long.",
   "la cortaría": "would cut it off",
   "La descarga dejó de recibir datos": "The download stopped receiving data",
   "La encuentras en Tareas → Archivadas. Ctrl+Z para deshacer.": "You’ll find it in Tasks → Archived. Ctrl+Z to undo.",
@@ -3110,6 +3108,15 @@ const EN: Record<string, string> = {
   "Frame se cerró con la sesión en marcha y siguió contando. Elige el tiempo que estudiaste.": "Frame closed while the session was running, and it kept counting. Choose how long you studied.",
   "Seguí estudiando: {time}": "I kept studying: {time}",
   "Lo dejé al cerrarse Frame: {time}": "I stopped when Frame closed: {time}",
+  "Hay cambios sin guardar": "There are unsaved changes",
+  "El disco está lleno o no deja escribir. Si cierras Frame ahora, lo último se pierde.": "The disk is full or won’t allow writing. If you close Frame now, your latest changes are lost.",
+  "Cerrar de todos modos": "Close anyway",
+  "Otro programa (quizá el antivirus) está usando los datos de Frame. Se abrirá sola en cuanto termine.": "Another program (maybe the antivirus) is using Frame’s data. Frame will open on its own as soon as it’s done.",
+  "Abre Frame para seguir recibiendo los recordatorios de tus tareas.": "Open Frame to keep getting your task reminders.",
+  "Usar otra cuenta": "Use another account",
+  "Elige con cuál seguir, o empieza uno nuevo (los anteriores no se borran).": "Choose which one to continue with, or start a new one (the previous ones aren’t deleted).",
+  "Correo o contraseña incorrectos. Si creaste tu cuenta con Google, entra con «Continuar con Google».": "Wrong email or password. If you created your account with Google, use “Continue with Google”.",
+  "No se pudo subir el último respaldo: {n} cambios están solo en este equipo. No se borran; subirán cuando vuelvas a entrar aquí con tu cuenta.": "The last backup couldn’t be uploaded: {n} changes exist only on this computer. They aren’t deleted; they’ll upload when you sign in here again with your account.",
 };
 
 export default EN;

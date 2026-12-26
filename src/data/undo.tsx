@@ -21,7 +21,7 @@ export interface Undoable {
 /** Lo que se puede deshacer. */
 const UNDO_MS = 7000;
 
-let last: { action: Undoable; timer: ReturnType<typeof setTimeout> } | null = null;
+let last: { action: Undoable; timer: ReturnType<typeof setTimeout>; title: string } | null = null;
 
 /** Lo último ya no se puede deshacer: lo irreversible se hace ahora. */
 export function settleUndo(): void {
@@ -39,18 +39,20 @@ export function settleUndo(): void {
 /** Deshace lo último (o, con `action`, eso si sigue siendo lo último). */
 export function undoLast(action?: Undoable): boolean {
   if (!last || (action && last.action !== action)) return false;
-  const { action: it, timer } = last;
+  const { action: it, timer, title } = last;
   clearTimeout(timer);
   last = null;
   if (it.undo()) return true;
-  last = { action: it, timer: setTimeout(settleUndo, UNDO_MS) };
+  // Sigue pudiéndose. En Android el botón se fue con el aviso: otra vez, y con el motivo.
+  if (IS_ANDROID) offerUndo(title, tr('El disco no dejó escribir y lo último no se guardó. Vuelve a intentarlo.'), it);
+  else last = { action: it, timer: setTimeout(settleUndo, UNDO_MS), title };
   return false;
 }
 
 /** Avisa de lo que se acaba de quitar y deja deshacerlo. */
 export function offerUndo(title: string, description: string | undefined, action: Undoable): void {
   settleUndo();
-  last = { action, timer: setTimeout(settleUndo, UNDO_MS) };
+  last = { action, timer: setTimeout(settleUndo, UNDO_MS), title };
   toast({
     title,
     description,

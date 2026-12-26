@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { tr } from '@/lib/i18n';
-import { notify } from '@/lib/notify';
+import { chimeIfSeen, notify } from '@/lib/notify';
 import { IS_ANDROID } from '@/lib/platform';
 import { sessionEndsIn, systemSaysSessionEnd } from '@/lib/reminder-voice';
+import { nativeStore } from '@/lib/safe-storage';
 import { activeSessionKey, clearRecoverableSession } from '@/lib/session-recovery';
 import { sinceBoot, steady, steadyDrifted, syncSteady } from '@/lib/steady-clock';
 import { timerClock } from '@/lib/timer-clock';
@@ -92,12 +93,14 @@ function record(): InterruptedSession {
   };
 }
 
+/** Lo que lleva, al disco: cada segundo, y sin avisar si no cabe. `true` solo si quedó escrito. */
 function keep(session: InterruptedSession): boolean {
+  const key = activeSessionKey(uid);
   try {
-    localStorage.setItem(activeSessionKey(uid), JSON.stringify(session));
-    return true;
+    localStorage.setItem(key, JSON.stringify(session));
+    return nativeStore()?.confirmar([key]) ?? true;
   } catch {
-    return false; // sin almacenamiento: se intenta al segundo siguiente
+    return false;
   }
 }
 
@@ -147,8 +150,10 @@ function finished(): void {
   set({ running: false, finish: 'auto' });
   show();
   beat();
-  // En Android lo dice él, a su hora y aunque Frame no esté delante (lib/reminder-voice.ts).
-  if (!systemSaysSessionEnd()) void notify({ text: () => ({ title: tr('Sesión terminada'), body: tr('Tu sesión de estudio ha terminado.') }), kind: 'sesion', route: '/temporizador' });
+  // En Android lo dice él, a su hora y aunque Frame no esté delante (lib/reminder-voice.ts). Al volver, ya está dicho.
+  if (IS_ANDROID && Date.now() - endedAt > 5000) return;
+  if (systemSaysSessionEnd()) chimeIfSeen();
+  else void notify({ text: () => ({ title: tr('Sesión terminada'), body: tr('Tu sesión de estudio ha terminado.') }), kind: 'sesion', route: '/temporizador' });
 }
 
 function halt(): void {
@@ -186,7 +191,10 @@ export const study = {
   bind(person: string): () => void {
     uid = person;
     void syncSteady();
-    const sync = () => { if (state.running) void tick(); };
+    const sync = () => {
+      if (state.running) void tick();
+      else if (steadyDrifted()) void syncSteady();
+    };
     const onVisible = () => { if (document.visibilityState === 'visible') sync(); };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', sync);
@@ -217,7 +225,9 @@ export const study = {
 
   start(): void {
     if (state.running || (state.mode === 'focus' && state.goal - studied() <= 0)) return;
-    run();
+    // Si el teléfono durmió desde la última vez, este reloj va atrasado: primero en hora, o esas horas contarían como estudio.
+    if (!steadyDrifted()) return run();
+    void syncSteady().then(() => { if (!state.running) run(); });
   },
   pause(): void {
     if (state.running && !slept()) stopAt(studiedMs(), Date.now());
@@ -253,7 +263,7 @@ export const study = {
   resume(session: InterruptedSession): void {
     halt();
     done = Math.max(0, session.duration * 1000);
-    stoppedAt = Date.parse(session.suspendedAt ?? session.updatedAt ?? '') || Date.now();
+    stoppedAt = Date.parse(session.updatedAt ?? session.suspendedAt ?? '') || Date.now(); // cuándo se paró, no cuándo se cerró Frame
     set({ mode: session.timerMode, goal: session.timerMode === 'focus' ? (session.sessionStartTime ?? session.duration) : 0, open: true, running: false, finish: null });
     show();
     if (uid) clearRecoverableSession(uid);
@@ -268,14 +278,19 @@ export const study = {
    * hace más, solo la persona sabe si siguió estudiando: se ofrece con las dos cuentas.
    */
   async takeUp(session: InterruptedSession): Promise<InterruptedSession | null> {
-    if (!IS_ANDROID || !session.wasRunning || !session.since) return session;
+    /** Se ofrece: su final ya no lo tiene que decir Android. Si se retoma, se encarga otra vez. */
+    const offer = (it: InterruptedSession): InterruptedSession => {
+      sessionEndsIn(null);
+      return it;
+    };
+    if (!IS_ANDROID || !session.wasRunning || !session.since) return offer(session);
     await syncSteady();
     const now = sinceBoot(steady());
-    if (now === null) return session;
+    if (now === null) return offer(session);
     const passed = now - session.since.boot;
     const away = passed - session.duration * 1000;
-    if (away < -NAP_MS || Math.abs(Date.now() - session.since.wall - passed) > NAP_MS) return session;
-    if (session.timerMode === 'stopwatch' && away > TOO_LONG_MS) return session;
+    if (away < -NAP_MS || Math.abs(Date.now() - session.since.wall - passed) > NAP_MS) return offer(session);
+    if (session.timerMode === 'stopwatch' && away > TOO_LONG_MS) return offer(session);
     const goal = session.timerMode === 'focus' ? (session.sessionStartTime ?? 0) * 1000 : Infinity;
     if (away <= JUST_NOW_MS) {
       set({ mode: session.timerMode, goal: session.timerMode === 'focus' ? goal / 1000 : 0 });
@@ -285,13 +300,13 @@ export const study = {
       return null;
     }
     const whole = Math.min(passed, goal);
-    return {
+    return offer({
       ...session,
       duration: Math.floor(whole / 1000),
       updatedAt: new Date(Date.now() - (passed - whole)).toISOString(),
       origin: 'away',
       closed: { duration: session.duration, at: session.updatedAt },
-    };
+    });
   },
 };
 

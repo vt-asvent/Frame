@@ -89,11 +89,22 @@ impl Cambio {
     }
 }
 
+/// Las cuentas de la sincronización: qué tenía la nube la última vez. Son lo único que el almacén distingue de lo demás,
+/// porque comparadas con listas de otro momento mienten: lo que a una lista le falte por un daño parecería borrado por la
+/// persona, y se borraría de la nube y de sus otros equipos.
+fn es_cuenta(clave: &str) -> bool {
+    ["lastSyncedSnapshot_", "syncMeta_", "syncEdits_", "syncCursor_", "syncForeign_"].iter().any(|c| clave.starts_with(c))
+}
+
 /// Todos los cambios, en orden. `false`: de alguna clave no se pudo llegar al final, y queda con lo último que era bueno.
-fn rehacer(mapa: &mut Mapa, lotes: &[Lote]) -> bool {
+/// `hueco`: antes de qué lote faltan otros. Cada lista llega hasta donde puede; las cuentas, hasta ahí: así dicen la verdad
+/// de las que se quedaron atrás, y la nube repone lo que les falta.
+fn rehacer(mapa: &mut Mapa, lotes: &[Lote], hueco: usize) -> bool {
     let mut por_clave: BTreeMap<&str, Vec<&Value>> = BTreeMap::new();
-    for c in lotes.iter().flat_map(|l| l.cambios.as_array().into_iter().flatten()) {
-        por_clave.entry(Cambio::clave(c)).or_default().push(c);
+    for (i, c) in lotes.iter().enumerate().flat_map(|(i, l)| l.cambios.as_array().into_iter().flatten().map(move |c| (i, c))) {
+        if i < hueco || !es_cuenta(Cambio::clave(c)) {
+            por_clave.entry(Cambio::clave(c)).or_default().push(c);
+        }
     }
     let mut todas = true;
     for (clave, cambios) in por_clave {
@@ -149,10 +160,14 @@ fn crc32(bytes: &[u8]) -> u32 {
 /// Un antivirus o una copia de seguridad que está mirando un archivo lo suelta enseguida: se vuelve a probar un momento.
 /// (32 y 33 son los de Windows para «lo tiene otro», que la biblioteca no traduce a ninguna clase.)
 pub fn con_paciencia<T>(hacer: impl Fn() -> io::Result<T>) -> io::Result<T> {
+    insistir(10, hacer)
+}
+
+fn insistir<T>(veces: u32, hacer: impl Fn() -> io::Result<T>) -> io::Result<T> {
     let mut intentos = 0;
     loop {
         match hacer() {
-            Err(e) if intentos < 10 && (e.kind() == io::ErrorKind::PermissionDenied || cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33))) => {
+            Err(e) if intentos < veces && (e.kind() == io::ErrorKind::PermissionDenied || cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33))) => {
                 intentos += 1;
                 std::thread::sleep(Duration::from_millis(25));
             }
@@ -161,16 +176,22 @@ pub fn con_paciencia<T>(hacer: impl Fn() -> io::Result<T>) -> io::Result<T> {
     }
 }
 
-/// Lo que hay en un archivo; nada, si no existe. Si está y no se deja leer, el error: no es lo mismo que vacío.
+/// Lo que hay en un archivo; nada, si no existe. Si está y no se deja leer, el error: no es lo mismo que vacío. Se insiste
+/// más que al escribir: sin leerlo no se puede empezar.
 fn leer(f: &Path) -> io::Result<Vec<u8>> {
-    match con_paciencia(|| fs::read(f)) {
+    match insistir(if cfg!(test) { 4 } else { 80 }, || fs::read(f)) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
         otro => otro,
     }
 }
 
-fn leer_foto(f: &Path) -> Option<Foto> {
-    let texto = String::from_utf8(leer(f).ok()?).ok()?;
+/// La foto de un archivo, si está entera.
+fn leer_foto(f: &Path) -> io::Result<Option<Foto>> {
+    Ok(entender(leer(f)?))
+}
+
+fn entender(bytes: Vec<u8>) -> Option<Foto> {
+    let texto = String::from_utf8(bytes).ok()?;
     let (cabeza, cuerpo) = texto.split_once('\n')?;
     let mut partes = cabeza.split(' ');
     let (marca, n, crc) = (partes.next()?, partes.next()?.parse().ok()?, partes.next()?);
@@ -224,14 +245,17 @@ fn leer_diario(f: &Path) -> io::Result<Diario> {
     Ok(d)
 }
 
-/// Lo que hay en la caja. Si algo no estaba bien, qué. Un diario que no se deja leer es un error: escribir detrás de lo que
-/// no se conoce sería perderlo.
+/// Lo que hay en la caja. Si algo no estaba bien, qué. Un archivo que está y no se deja leer es un error: empezar sin lo que
+/// no se conoce, y escribir detrás, sería perderlo.
 pub fn abrir(dir: &Path) -> io::Result<(Foto, Option<String>)> {
     let mut aviso = None;
     // La buena es la más nueva de las que se leen enteras. Un corte mientras se hacía otra puede haber dejado cualquiera.
-    let foto = [ANTES, NUEVA, FOTO].iter().filter_map(|f| leer_foto(&dir.join(f))).max_by_key(|f| f.n);
-    let foto = foto.or_else(|| {
-        let copia = copias(dir).into_iter().rev().find_map(|c| leer_foto(&dir.join(c.nombre())).map(|f| (c.dia, f)));
+    let mut fotos = Vec::new();
+    for f in [ANTES, NUEVA, FOTO] {
+        fotos.extend(leer_foto(&dir.join(f))?);
+    }
+    let foto = fotos.into_iter().max_by_key(|f| f.n).or_else(|| {
+        let copia = copias(dir).into_iter().rev().find_map(|c| leer_foto(&dir.join(c.nombre())).ok()?.map(|f| (c.dia, f)));
         if let Some((dia, _)) = &copia {
             aviso = Some(format!("copia del día {dia}"));
         } else if dir.join(FOTO).exists() || dir.join(ANTES).exists() {
@@ -248,8 +272,8 @@ pub fn abrir(dir: &Path) -> io::Result<(Foto, Option<String>)> {
         }
         lotes.extend(diario.lotes.into_iter().filter(|l| l.n > n));
     }
-    let falta = lotes.iter().zip(n + 1..).any(|(l, toca)| l.n != toca);
-    if !rehacer(&mut mapa, &lotes) || falta {
+    let hueco = lotes.iter().zip(n + 1..).position(|(l, toca)| l.n != toca);
+    if !rehacer(&mut mapa, &lotes, hueco.unwrap_or(usize::MAX)) || hueco.is_some() {
         aviso.get_or_insert_with(|| "el diario, con un hueco".into());
     }
     Ok((Foto { n: lotes.last().map_or(n, |l| l.n), mapa }, aviso))
@@ -271,8 +295,8 @@ pub fn para_escribir(dir: &Path) -> io::Result<Abierto> {
     // Un corte a mitad de una foto deja las piezas cambiadas de sitio (se leen bien igual): se acaba aquella antes de
     // seguir. Son cambios de nombre: no hace falta sitio. Y si no se puede, no pasa nada.
     if dir.join(NUEVA).exists() {
-        let de = |f: &str| leer_foto(&dir.join(f)).map(|f| f.n);
-        let _ = if de(NUEVA) > de(FOTO) { girar(dir) } else { fs::remove_file(dir.join(NUEVA)) };
+        let de = |f: &str| leer_foto(&dir.join(f)).map(|f| f.map(|f| f.n));
+        let _ = if de(NUEVA)? > de(FOTO)? { girar(dir) } else { fs::remove_file(dir.join(NUEVA)) };
     }
     let (foto, _) = abrir(dir)?;
     let Diario { hasta: largo, .. } = leer_diario(&dir.join(DIARIO))?;
@@ -348,7 +372,7 @@ fn revelar(dir: &Path, foto: &Foto) -> io::Result<()> {
         f.write_all(cuerpo.as_bytes())?;
         f.sync_all()?;
         drop(f);
-        if leer_foto(&tinta).as_ref() == Some(foto) { Ok(()) } else { Err(io::Error::new(io::ErrorKind::InvalidData, "la foto no se lee como se escribió")) }
+        if leer_foto(&tinta)?.as_ref() == Some(foto) { Ok(()) } else { Err(io::Error::new(io::ErrorKind::InvalidData, "la foto no se lee como se escribió")) }
     })();
     hecho.and_then(|()| mover(&tinta, &dir.join(NUEVA))).inspect_err(|_| {
         let _ = fs::remove_file(&tinta);
@@ -439,7 +463,7 @@ pub fn copia_del_dia(dir: &Path, dia: u64, cuantas: usize) -> io::Result<()> {
     if hay_copia(dir, dia) {
         return Ok(());
     }
-    let n = leer_foto(&dir.join(FOTO)).ok_or(io::ErrorKind::InvalidData)?.n;
+    let n = leer_foto(&dir.join(FOTO))?.ok_or(io::ErrorKind::InvalidData)?.n;
     // Con otro nombre hasta que esté entera: una copia cortada no puede pasar por buena.
     let provisional = dir.join(COPIA_NUEVA);
     fs::copy(dir.join(FOTO), &provisional).and_then(|_| mover(&provisional, &dir.join(Copia { n, dia }.nombre()))).inspect_err(|_| {

@@ -5,6 +5,7 @@ import { extRead, extWrite, onExtensionTeardown } from '@/lib/extensions/store';
 import { format } from 'date-fns';
 import { dateLocale, tr } from '@/lib/i18n';
 import { activeProfileId } from '@/lib/profile-scope';
+import { safeWrite } from '@/lib/safe-storage';
 import { CLOUD_APPLIED_EVENT } from '@/lib/sync-merge';
 import { AKLORE, demoOn, fold, fromCloud, rememberPass } from './source';
 
@@ -688,11 +689,7 @@ function writeStudy(update: (list: StudyRecord[]) => StudyRecord[]): boolean {
   const uid = activeProfileId();
   if (!uid) return false;
   const next = update(readStudy()).sort((a, b) => a.id.localeCompare(b.id));
-  try {
-    localStorage.setItem(studyKey(uid), JSON.stringify(next));
-  } catch {
-    return false;
-  }
+  if (!safeWrite(studyKey(uid), next)) return false;
   studyListeners.forEach((fn) => fn());
   return true;
 }

@@ -22,7 +22,13 @@ interface NativeStore {
   olvidar(uid: string): string;
   /** Todo, de todos. Contesta igual. */
   vaciar(): string;
-  /** Lo que guardaba el motor web, si después de mudarse se trabajó con una versión anterior (old-version.ts). */
+  /** De quién no se dejaron leer los datos al abrir: otro programa los tenía. Sin ellos no se empieza (main.tsx). */
+  sinLeer: string[];
+  /** ¿Se dejan leer ya? */
+  releer(): boolean;
+  /** Lo que guardaba el motor web, el mes que se conserva. */
+  viejo: Storage | null;
+  /** Lo mismo, si después de mudarse se trabajó con una versión anterior (old-version.ts). */
   deAntes: Storage | null;
   yaEsta(): void;
   /** Lo que pesa (data/files.ts): de cada persona, por clase y nombre, cuántos bytes mide y cuándo cambió. */
@@ -102,10 +108,15 @@ export function onKeyChanged(listener: (key: string) => void): () => void {
   return () => window.removeEventListener(KEY_CHANGED, hear);
 }
 
-/** Vuelve a cargar Frame. Mientras la página se va, en Windows ya no se puede escribir: antes, que cada uno guarde lo suyo. */
-export function reloadFrame(): void {
+/** Que cada uno guarde lo que tenga a medias. `true`: está todo en el disco, y Frame se puede cerrar. */
+export function settle(): boolean {
   window.dispatchEvent(new Event('pagehide'));
-  nativeStore()?.confirmar();
+  return nativeStore()?.confirmar() ?? true;
+}
+
+/** Vuelve a cargar Frame. Mientras la página se va, en Windows ya no se puede escribir: por eso, antes. */
+export function reloadFrame(): void {
+  settle();
   window.location.reload();
 }
 
