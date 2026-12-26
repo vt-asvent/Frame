@@ -15,7 +15,6 @@
 import {
   eachDayOfInterval,
   eachMonthOfInterval,
-  endOfDay,
   endOfISOWeek,
   endOfMonth,
   endOfYear,
@@ -26,6 +25,9 @@ import {
   startOfMonth,
   startOfYear,
 } from 'date-fns';
+import { goalsByDay, studySince } from '@/data/goals';
+import { deadlinesOf, deliveries } from '@/lib/academic-metrics';
+import { localDayKey } from '@/lib/dates';
 import type {
   ArchivedTask,
   Course,
@@ -47,11 +49,6 @@ const SCOPE_LABEL: Record<ReportScope, string> = {
   get mes() { return tr('Informe mensual'); },
   get anio() { return tr('Informe anual'); },
 };
-
-/** getDay() (0 = domingo) → clave de StudyGoals. */
-const GOAL_KEYS: (keyof StudyGoals)[] = [
-  'sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday',
-];
 
 const unassigned = () => tr('Sin asignatura');
 const looseSpace = () => tr('Sin colección');
@@ -103,7 +100,10 @@ interface ReportData {
   totalMinutes: number;
   sessionCount: number;
   activeDays: number;
+  /** Los que cuentan: ya vividos y desde la primera sesión. */
   periodDays: number;
+  /** «10 de noviembre de 2026», si el registro empezó después que el periodo. */
+  since: string | null;
   /** Media diaria contando SOLO los días con estudio. */
   averageActiveDay: number;
   goalMinutes: number;
@@ -119,9 +119,17 @@ interface ReportData {
 
   tasksDone: number;
   tasksOnTime: number;
+  /** De las culminadas, las que tenían fecha. */
   tasksWithDeadline: number;
+  /** Las que vencieron en el periodo y al cerrarse seguían sin entregar. */
+  tasksMissed: number;
+  /** Las que se dieron por no completadas: no puntúan, y el informe lo dice. */
+  tasksGivenUp: number;
+
   tasksDoneByCourse: { name: string; count: number; minutes: number }[];
 
+  /** El periodo ya acabó: lo pendiente es lo que quedó sin entregar al cerrarlo. */
+  closed: boolean;
   pendingTotal: number;
   pendingByCourse: { name: string; count: number; overdue: number }[];
   pendingBySpace: { name: string; count: number }[];
@@ -141,10 +149,13 @@ interface BuildInput {
   sessions: StudySession[];
   tasks: Task[];
   archivedTasks: ArchivedTask[];
+  incompleteTasks: ArchivedTask[];
   courses: Course[];
   spaces: Space[];
   performances: DailyPerformance[];
   studyGoals: StudyGoals;
+  /** El alta del perfil. */
+  createdAt?: string;
 }
 
 const safeParse = (iso?: string | null): Date | null => {
@@ -160,9 +171,7 @@ const safeParse = (iso?: string | null): Date | null => {
 export function buildReport(input: BuildInput): ReportData {
   const { scope, reference, studentName } = input;
   const { start, end } = reportRange(scope, reference);
-  /** Último día que cuenta para la meta: hoy, o el fin del periodo si ya pasó. */
-  const todayEnd = endOfDay(new Date());
-  const lastCountedDay = end < todayEnd ? end : todayEnd;
+  const [today, lastKey] = [localDayKey(new Date()), localDayKey(end)];
   const within = (d: Date) => isWithinInterval(d, { start, end });
 
   // ---------- Sesiones del periodo ----------
@@ -183,55 +192,41 @@ export function buildReport(input: BuildInput): ReportData {
     dayMinutes.set(key, (dayMinutes.get(key) ?? 0) + minutesOf(s));
   }
 
-  let byPeriod: ReportBar[];
+  // Cuentan para la meta los días ya vividos desde la primera sesión: a mitad
+  // de semana, lo que falta no se ha incumplido, y lo de antes de usar Frame
+  // tampoco. Cada día, con la meta que tenía entonces.
+  const since = studySince(input.sessions ?? [], input.createdAt);
+  const goalOf = goalsByDay(input.studyGoals, input.performances ?? []);
   let goalMinutes = 0;
   let goalDaysMet = 0;
   let goalDaysSet = 0;
-
-  if (scope === 'anio') {
-    byPeriod = eachMonthOfInterval({ start, end }).map((month) => {
-      const prefix = format(month, 'yyyy-MM');
-      let minutes = 0;
-      for (const [key, value] of dayMinutes) if (key.startsWith(prefix)) minutes += value;
-      return { label: format(month, tr('MMM'), { locale: dateLocale() }), minutes };
-    });
-    // La meta anual se suma día a día: cada día tiene la suya según el día de
-    // la semana que le tocó.
-    for (const day of eachDayOfInterval({ start, end })) {
-      if (day > lastCountedDay) break; // los días que no han llegado no son meta incumplida
-      const goal = input.studyGoals?.[GOAL_KEYS[day.getDay()]] ?? 0;
-      if (goal <= 0) continue;
+  let periodDays = 0;
+  const days = eachDayOfInterval({ start, end }).map((day) => {
+    const key = localDayKey(day);
+    const goal = key >= since ? goalOf(day) : 0;
+    const minutes = dayMinutes.get(key) ?? 0;
+    if (key >= since && key <= today) {
+      periodDays += 1;
       goalMinutes += goal;
-      goalDaysSet += 1;
-      if ((dayMinutes.get(format(day, 'yyyy-MM-dd')) ?? 0) >= goal) goalDaysMet += 1;
+      if (goal > 0) goalDaysSet += 1;
+      if (goal > 0 && minutes >= goal) goalDaysMet += 1;
     }
-  } else {
-    byPeriod = eachDayOfInterval({ start, end }).map((day) => {
-      const key = format(day, 'yyyy-MM-dd');
-      const goal = input.studyGoals?.[GOAL_KEYS[day.getDay()]] ?? 0;
-      const minutes = dayMinutes.get(key) ?? 0;
-      // Solo cuentan para la meta los días YA vividos: a mitad de semana, sumar
-      // la meta del jueves al domingo hacía salir el cumplimiento por debajo
-      // del real sin que el estudiante hubiera fallado nada. La barra del día
-      // futuro se sigue dibujando, con su marca de meta.
-      if (goal > 0 && day <= lastCountedDay) {
-        goalMinutes += goal;
-        goalDaysSet += 1;
-        if (minutes >= goal) goalDaysMet += 1;
-      }
-      return {
-        label:
-          scope === 'semana'
-            ? format(day, tr('EEEE d'), { locale: dateLocale() })
-            : format(day, tr('d EEE'), { locale: dateLocale() }),
-        minutes,
-        goal,
-      };
-    });
-  }
+    return { day, key, goal, minutes };
+  });
+  const byPeriod: ReportBar[] =
+    scope === 'anio'
+      ? eachMonthOfInterval({ start, end }).map((month) => {
+          const prefix = format(month, 'yyyy-MM');
+          const minutes = days.reduce((sum, d) => sum + (d.key.startsWith(prefix) ? d.minutes : 0), 0);
+          return { label: format(month, tr('MMM'), { locale: dateLocale() }), minutes };
+        })
+      : days.map(({ day, goal, minutes }) => ({
+          label: format(day, scope === 'semana' ? tr('EEEE d') : tr('d EEE'), { locale: dateLocale() }),
+          minutes,
+          goal,
+        }));
 
   const activeDays = [...dayMinutes.values()].filter((m) => m > 0).length;
-  const periodDays = eachDayOfInterval({ start, end }).length;
 
   const bestDayEntry = [...dayMinutes.entries()].sort((a, b) => b[1] - a[1])[0];
   const bestDay = bestDayEntry
@@ -313,33 +308,36 @@ export function buildReport(input: BuildInput): ReportData {
     return d ? within(d) : false;
   });
 
-  let tasksOnTime = 0;
-  let tasksWithDeadline = 0;
+  const { onTime, late, missed } = deliveries(deadlinesOf(input.archivedTasks ?? [], input.tasks ?? []), start, end);
   const doneByCourse = new Map<string, { count: number; minutes: number }>();
   for (const t of doneInPeriod) {
-    const entry = doneByCourse.get(t.courseName) ?? { count: 0, minutes: 0 };
+    const course = t.courseName || unassigned();
+    const entry = doneByCourse.get(course) ?? { count: 0, minutes: 0 };
     entry.count += 1;
     entry.minutes += minutesPerTask.get(t.id) ?? 0;
-    doneByCourse.set(t.courseName, entry);
-
-    const due = safeParse(t.dueDate);
-    const archived = safeParse(t.archivedAt);
-    if (!due || !archived) continue;
-    tasksWithDeadline += 1;
-    // "A tiempo" = archivada el mismo día de la fecha límite o antes.
-    if (format(archived, 'yyyy-MM-dd') <= format(due, 'yyyy-MM-dd')) tasksOnTime += 1;
+    doneByCourse.set(course, entry);
   }
 
-  // ---------- Pendientes (foto de HOY, no del periodo) ----------
-  const todayStr = format(new Date(), 'yyyy-MM-dd');
-  const pending = (input.tasks ?? []).filter((t) => (t.progress || 0) < 100);
+  // ---------- Pendientes ----------
+  // Del periodo en curso, todas las de hoy. De uno ya cerrado, las que vencían
+  // antes de su final y ese día seguían sin entregar (aunque se entregaran
+  // después): de las demás no se sabe si existían entonces.
+  const closed = lastKey < today;
+  const open = (input.tasks ?? []).filter((t) => (t.progress || 0) < 100);
+  const pending: Task[] = closed
+    ? [...open, ...(input.archivedTasks ?? []).filter((t) => localDayKey(t.archivedAt) > lastKey)].filter((t) => {
+        const due = localDayKey(t.dueDate ?? '');
+        return due && due <= lastKey;
+      })
+    : open;
   const pendingByCourseMap = new Map<string, { count: number; overdue: number }>();
   for (const t of pending) {
-    const entry = pendingByCourseMap.get(t.courseName) ?? { count: 0, overdue: 0 };
+    const course = t.courseName || unassigned();
+    const entry = pendingByCourseMap.get(course) ?? { count: 0, overdue: 0 };
     entry.count += 1;
-    const due = safeParse(t.dueDate);
-    if (due && format(due, 'yyyy-MM-dd') < todayStr) entry.overdue += 1;
-    pendingByCourseMap.set(t.courseName, entry);
+    const due = localDayKey(t.dueDate ?? '');
+    if (due && due < today) entry.overdue += 1;
+    pendingByCourseMap.set(course, entry);
   }
   const pendingBySpaceMap = new Map<string, number>();
   for (const [courseName, v] of pendingByCourseMap) {
@@ -370,8 +368,7 @@ export function buildReport(input: BuildInput): ReportData {
         .map((s) => {
           const started = safeParse(s.startTime);
           const ended = safeParse(s.endTime) ?? started;
-          // startTime y endTime guardan el instante de registro: el tramo real
-          // se deduce restando la duración.
+          // Hasta la 2.0.3, startTime era el momento de registrarla.
           const realStart = ended ? new Date(ended.getTime() - sessionSeconds(s) * 1000) : null;
           return {
             date: started ? format(started, tr('dd/MM/yyyy')) : '—',
@@ -398,6 +395,7 @@ export function buildReport(input: BuildInput): ReportData {
     sessionCount: periodSessions.length,
     activeDays,
     periodDays,
+    since: since > localDayKey(start) ? format(parseISO(`${since}T00:00:00`), tr('d \'de\' MMMM \'de\' yyyy'), { locale: dateLocale() }) : null,
     averageActiveDay: activeDays > 0 ? totalMinutes / activeDays : 0,
     goalMinutes,
     goalDaysMet,
@@ -411,12 +409,18 @@ export function buildReport(input: BuildInput): ReportData {
     bySpace,
 
     tasksDone: doneInPeriod.length,
-    tasksOnTime,
-    tasksWithDeadline,
+    tasksOnTime: onTime,
+    tasksWithDeadline: onTime + late,
+    tasksMissed: missed,
+    tasksGivenUp: (input.incompleteTasks ?? []).filter((t) => {
+      const d = safeParse(t.archivedAt);
+      return d ? within(d) : false;
+    }).length,
     tasksDoneByCourse: [...doneByCourse.entries()]
       .map(([name, v]) => ({ name, count: v.count, minutes: v.minutes }))
       .sort((a, b) => b.count - a.count),
 
+    closed,
     pendingTotal: pending.length,
     pendingByCourse: [...pendingByCourseMap.entries()]
       .map(([name, v]) => ({ name, count: v.count, overdue: v.overdue }))
@@ -469,12 +473,12 @@ function readPeriod(data: ReportData): string {
   }
   const parts: string[] = [];
   parts.push(
-    tr('Se registraron {hm} de estudio en {sessionCount} {p}, repartidas en {activeDays} de los {periodDays} días del periodo', { hm: hm(data.totalMinutes), sessionCount: data.sessionCount, p: data.sessionCount === 1 ? tr('sesión') : tr('sesiones'), activeDays: data.activeDays, periodDays: data.periodDays })
+    tr('Se registraron {hm} de estudio en {sessionCount} {p}, repartidas en {activeDays} de {periodDays} {p2}', { hm: hm(data.totalMinutes), sessionCount: data.sessionCount, p: data.sessionCount === 1 ? tr('sesión') : tr('sesiones'), activeDays: data.activeDays, periodDays: data.periodDays, p2: data.periodDays === 1 ? tr('día') : tr('días') })
   );
   if (data.goalMinutes > 0) {
     const ratio = Math.round(share(data.totalMinutes, data.goalMinutes));
     parts.push(
-      ratio >= 100 ? tr(', por encima de la meta acumulada ({ratio} %)', { ratio }) : tr(', un {ratio} % de la meta acumulada', { ratio })
+      ratio > 100 ? tr(', por encima de la meta acumulada ({ratio} %)', { ratio }) : tr(', un {ratio} % de la meta acumulada', { ratio })
     );
   }
   parts.push('. ');
@@ -491,15 +495,13 @@ function readPeriod(data: ReportData): string {
   }
   if (data.tasksDone > 0) {
     parts.push(tr('Se culminaron {tasksDone} {p}', { tasksDone: data.tasksDone, p: data.tasksDone === 1 ? tr('tarea') : tr('tareas') }));
-    if (data.tasksWithDeadline > 0) {
-      parts.push(
-        tr(', {tasksOnTime} de ellas dentro del plazo ({p} % de puntualidad)', { tasksOnTime: data.tasksOnTime, p: Math.round(share(data.tasksOnTime, data.tasksWithDeadline)) })
-      );
-    }
+    if (data.tasksWithDeadline > 0) parts.push(tr(', {tasksOnTime} de ellas dentro del plazo', { tasksOnTime: data.tasksOnTime }));
     parts.push('. ');
   }
+  if (data.tasksMissed > 0) parts.push(tr('Vencieron sin entregarse: {n}. ', { n: data.tasksMissed }));
+  if (data.tasksGivenUp > 0) parts.push(tr('Dadas por no completadas: {n}. ', { n: data.tasksGivenUp }));
   if (data.pendingTotal > 0) {
-    parts.push(tr('Quedan {pendingTotal} tareas pendientes al cierre del informe.', { pendingTotal: data.pendingTotal }));
+    parts.push(data.closed ? tr('Pendientes al cierre del periodo: {n}.', { n: data.pendingTotal }) : tr('Pendientes al cierre del informe: {n}.', { n: data.pendingTotal }));
   }
   return parts.join('').replace(/\s+\./g, '.').trim();
 }
@@ -507,9 +509,10 @@ function readPeriod(data: ReportData): string {
 /** Serie del periodo como barras, con la meta marcada sobre cada una. */
 function rhythmBars(data: ReportData): DocBlock {
   const max = Math.max(1, ...data.byPeriod.map((b) => Math.max(b.minutes, b.goal ?? 0)));
+  const goals = data.byPeriod.some((b) => b.goal);
   return {
     kind: 'bars',
-    caption: tr('Minutos por día frente a la meta'),
+    caption: data.scope === 'anio' ? tr('Minutos por mes') : goals ? tr('Minutos por día frente a la meta') : tr('Minutos por día'),
     items: data.byPeriod.map((b) => ({
       label: capitalize(b.label),
       value: b.minutes > 0 ? hm(b.minutes) : '—',
@@ -518,7 +521,7 @@ function rhythmBars(data: ReportData): DocBlock {
       note: b.goal && b.goal > 0 ? tr('meta {hm}', { hm: hm(b.goal) }) : undefined,
       tone: b.goal && b.goal > 0 && b.minutes >= b.goal ? ('ok' as DocTone) : ('accent' as DocTone),
     })),
-    legend: tr('La línea vertical sobre cada barra marca la meta de ese día; en verde, los días que la alcanzaron.'),
+    legend: goals ? tr('La línea vertical sobre cada barra marca la meta de ese día; en verde, los días que la alcanzaron.') : undefined,
   };
 }
 
@@ -603,9 +606,11 @@ function performanceBlocks(data: ReportData, options: PerformanceDocOptions = {}
   const goalNote =
     data.goalDaysSet > 0
       ? tr('{goalDaysMet} de {goalDaysSet} días con meta cumplida', { goalDaysMet: data.goalDaysMet, goalDaysSet: data.goalDaysSet })
-      : tr('sin metas configuradas');
-  const punctuality =
-    data.tasksWithDeadline > 0 ? `${Math.round(share(data.tasksOnTime, data.tasksWithDeadline))} %` : '—';
+      : data.periodDays > 0
+        ? tr('sin metas configuradas')
+        : undefined;
+  const due = data.tasksWithDeadline + data.tasksMissed;
+  const punctuality = due > 0 ? `${Math.round(share(data.tasksOnTime, due))} %` : '—';
 
   // ---------- Panorama ----------
   blocks.push({ kind: 'section', index: num(), title: tr('Panorama del periodo'), note: capitalize(data.periodLabel) });
@@ -634,7 +639,11 @@ function performanceBlocks(data: ReportData, options: PerformanceDocOptions = {}
         note: data.longest ? `${data.longest.date} · ${data.longest.subjects}` : undefined,
       },
       { label: tr('Mejor día'), value: data.bestDay ? hm(data.bestDay.minutes) : '—', note: data.bestDay?.label },
-      { label: tr('Puntualidad'), value: punctuality, note: tr('entregas dentro de plazo') },
+      {
+        label: tr('Puntualidad'),
+        value: punctuality,
+        note: data.tasksMissed > 0 ? tr('vencieron sin entregarse: {n}', { n: data.tasksMissed }) : tr('entregas dentro de plazo'),
+      },
       {
         label: tr('Calificación media'),
         value: data.gradeAverage !== null ? `${decimalText(data.gradeAverage)} / 20` : '—',
@@ -646,6 +655,9 @@ function performanceBlocks(data: ReportData, options: PerformanceDocOptions = {}
     ],
   });
   blocks.push({ kind: 'callout', title: tr('Lectura del periodo'), text: readPeriod(data) });
+  if (data.since) {
+    blocks.push({ kind: 'paragraph', text: tr('El registro empieza el {date}: los días anteriores no cuentan.', { date: data.since }), tone: 'muted' });
+  }
 
   // ---------- Ritmo ----------
   blocks.push({

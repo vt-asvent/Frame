@@ -251,6 +251,8 @@ export interface StudySession {
   /** Tareas avanzadas durante la sesión: su % de progreso sube en
    *  proporción duración de la sesión / tiempo estimado de la tarea. */
   taskIds?: string[];
+  /** El avance que les dio: si la sesión se elimina, se va con ella. */
+  taskProgress?: { id: string; from: number; to: number }[];
   /** Anotación libre de lo que se hizo en la sesión. */
   notes?: string;
   /** Avances anotados MIENTRAS duraba la sesión, con su hora. */
@@ -371,7 +373,8 @@ export interface DailyPerformance {
   of?: string;
 }
 
-export interface StudyGoals {
+/** Minutos de estudio de cada día de la semana. */
+export interface WeekGoals {
   monday: number;
   tuesday: number;
   wednesday: number;
@@ -379,6 +382,11 @@ export interface StudyGoals {
   friday: number;
   saturday: number;
   sunday: number;
+}
+
+export interface StudyGoals extends WeekGoals {
+  /** Las que hubo antes, de la más vieja a la más nueva, con el último día que valieron (data/goals.ts). */
+  before?: { until: string; goals: WeekGoals }[];
 }
 
 export interface StreakGoal {

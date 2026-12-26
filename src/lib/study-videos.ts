@@ -37,7 +37,7 @@ export function readStudyVideos(uid: string | null | undefined): StudyVideo[] {
 }
 
 export function writeStudyVideos(uid: string | null | undefined, videos: StudyVideo[]): void {
-  if (uid) safeWrite(storageKey(uid), videos.slice(0, MAX_STUDY_VIDEOS));
+  if (uid) safeWrite(storageKey(uid), videos); // el tope se mira al añadir: los de dos equipos juntos pueden pasarlo
 }
 
 /** Miniatura oficial de YouTube. Requiere internet; si falla se pinta un icono. */

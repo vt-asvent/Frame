@@ -1,5 +1,6 @@
 import { subDays } from 'date-fns';
-import { focusByDay, goalOf, gradeDay } from '@/data/grades';
+import { goalOf } from '@/data/goals';
+import { focusByDay, gradeDay } from '@/data/grades';
 import { localDayKey } from '@/lib/dates';
 import type { DailyPerformance, StreakGoal, StudyGoals, StudySession } from '@/types';
 

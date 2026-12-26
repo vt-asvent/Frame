@@ -11,7 +11,8 @@ import { useCourse } from '@/context/CourseContext';
 import EchoWord from '@/components/shared/EchoWord';
 import SessionCard from '@/components/temporizador/SessionCard';
 import { SessionDetailView } from '@/components/temporizador/SessionDetailDialog';
-import { sessionHasFocus } from '@/components/temporizador/session-info';
+import { goalsByDay } from '@/data/goals';
+import { hasFocus } from '@/data/grades';
 import {
   format,
   startOfMonth,
@@ -23,7 +24,6 @@ import {
   endOfWeek,
   parseISO,
 } from 'date-fns';
-import type { StudyGoals } from '@/types';
 import { dateLocale, tr } from '@/lib/i18n';
 import { dayShort, dayTitle } from '@/lib/day-names';
 
@@ -45,11 +45,6 @@ interface GradesCalendarProps {
   onEditSession?: (session: StudySession) => void;
 }
 
-
-/** getDay() (0 = domingo) → clave de StudyGoals. */
-const GOAL_KEYS: (keyof StudyGoals)[] = [
-  'sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday',
-];
 
 /** Par etiqueta → dato, en una línea (cifras del recuadro del día). */
 function Pair({ label, value, accent = false }: { label: string; value: React.ReactNode; accent?: boolean }) {
@@ -125,38 +120,14 @@ export default function GradesCalendar({
   const openSession = openSessionId ? detailSessions.find((s) => s.id === openSessionId) ?? null : null;
 
   /** Solo las sesiones con enfoque puntúan: es lo que usa la calificación. */
-  const focusSessions = useMemo(() => detailSessions.filter(sessionHasFocus), [detailSessions]);
+  const focusSessions = useMemo(() => detailSessions.filter(hasFocus), [detailSessions]);
   const detailFocusAvg =
     focusSessions.length > 0
       ? focusSessions.reduce((acc, s) => acc + s.perception, 0) / focusSessions.length
       : null;
 
-  /**
-   * Meta de tiempo DE AQUEL DÍA. La meta se puede cambiar en Perfil, así que
-   * la de hoy no tiene por qué ser la que regía entonces — pero es
-   * recuperable: la calificación guardada se calculó como
-   * `score = enfoqueMedio × (minutos / meta)` sobre las sesiones con enfoque,
-   * de donde la meta se despeja. Si la nota tocó el techo de 20 la división
-   * ya no es fiable y se recurre a la meta configurada hoy.
-   */
-  const detailGoal = useMemo((): { minutes: number; historic: boolean } | null => {
-    if (!detailDay) return null;
-    const current = studyGoals?.[GOAL_KEYS[detailDay.getDay()]] ?? 0;
-
-    if (detailPerf && detailPerf.score > 0 && detailPerf.score < 20 && detailFocusAvg !== null) {
-      const minutes = focusSessions.reduce((acc, s) => acc + sessionSeconds(s), 0) / 60;
-      const derived = (detailFocusAvg * minutes) / detailPerf.score;
-      if (Number.isFinite(derived) && derived > 0) {
-        return { minutes: Math.round(derived), historic: true };
-      }
-    }
-    return current > 0 ? { minutes: current, historic: false } : null;
-  }, [detailDay, detailPerf, focusSessions, detailFocusAvg, studyGoals]);
-
-  const goalPercent =
-    detailGoal && detailGoal.minutes > 0
-      ? Math.min(100, Math.round((detailSeconds / 60 / detailGoal.minutes) * 100))
-      : null;
+  const detailGoal = useMemo(() => (detailDay ? goalsByDay(studyGoals, performances)(detailDay) : 0), [detailDay, studyGoals, performances]);
+  const goalPercent = detailGoal > 0 ? Math.min(100, Math.round((detailSeconds / 60 / detailGoal) * 100)) : null;
 
   /** En qué momento del día se estudió (antes, «Dónde fue tu tiempo» en Inicio). */
   const detailDayparts = useMemo(
@@ -309,9 +280,7 @@ export default function GradesCalendar({
                     className="text-center"
                     title={
                       detailGoal
-                        ? tr('{p}% de la meta · {p2}', { p: goalPercent ?? 0, p2: detailGoal.historic
-                              ? tr('meta reconstruida a partir de la calificación de ese día')
-                              : tr('meta configurada para este día de la semana') })
+                        ? tr('{p}% de la meta · {p2}', { p: goalPercent ?? 0, p2: tr('meta configurada para este día de la semana') })
                         : tr('Este día de la semana no tiene meta')
                     }
                   >
@@ -320,7 +289,7 @@ export default function GradesCalendar({
                       <span className="mx-1.5 text-lg font-light text-muted-foreground">/</span>
                       {detailGoal ? (
                         <span className="text-base font-semibold text-foreground">
-                          {formatMinutes(detailGoal.minutes)}
+                          {formatMinutes(detailGoal)}
                         </span>
                       ) : (
                         <span className="text-xs font-medium text-muted-foreground">{tr('sin meta')}</span>

@@ -116,7 +116,7 @@ function Stat({ label, value, strong }: { label: string; value: string; strong?:
 }
 
 export default function ReportCenter({ userProfile }: { userProfile: UserProfile | null }) {
-  const { studySessions, tasks, archivedTasks, courses, spaces, dailyPerformances, studyGoals } = useCourse();
+  const { studySessions, tasks, archivedTasks, incompleteTasks, courses, spaces, dailyPerformances, studyGoals } = useCourse();
   const { run, busy } = useReportExport();
 
   const [kind, setKind] = useState<ReportKind>('performance');
@@ -158,13 +158,15 @@ export default function ReportCenter({ userProfile }: { userProfile: UserProfile
             sessions: studySessions ?? [],
             tasks: tasks ?? [],
             archivedTasks: archivedTasks ?? [],
+            incompleteTasks: incompleteTasks ?? [],
             courses: courses ?? [],
             spaces: spaces ?? [],
             performances: dailyPerformances ?? [],
             studyGoals,
+            createdAt: userProfile?.createdAt,
           })
         : null,
-    [kind, scope, reference, studentName, studySessions, tasks, archivedTasks, courses, spaces, dailyPerformances, studyGoals]
+    [kind, scope, reference, studentName, studySessions, tasks, archivedTasks, incompleteTasks, courses, spaces, dailyPerformances, studyGoals, userProfile?.createdAt]
   );
 
   const pendingInput = useMemo(

@@ -1,5 +1,5 @@
 import { startOfDay } from 'date-fns';
-import { GOAL_DAY_KEYS, gradeForScore } from '@/lib/academic-metrics';
+import { goalOf } from '@/data/goals';
 import { localDayKey } from '@/lib/dates';
 import { sessionSeconds } from '@/lib/duration';
 import type { DailyPerformance, StudyGoals, StudySession } from '@/types';
@@ -23,7 +23,8 @@ import type { DailyPerformance, StudyGoals, StudySession } from '@/types';
 /** Solo puntúan las sesiones con enfoque: las del modo Tiempo guardan 0 y hundirían la nota. */
 export const hasFocus = (s: Pick<StudySession, 'mode' | 'perception'>): boolean => s.mode !== 'tiempo' && s.perception > 0;
 
-export const goalOf = (goals: StudyGoals | null | undefined, day: Date): number => goals?.[GOAL_DAY_KEYS[day.getDay()]] || 0;
+/** La letra de una nota. */
+export const gradeForScore = (score: number): DailyPerformance['grade'] => (score >= 18 ? 'AD' : score >= 14 ? 'A' : score >= 11 ? 'B' : 'C');
 
 export interface DayStudy {
   sessions: StudySession[];

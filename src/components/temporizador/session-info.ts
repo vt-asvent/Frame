@@ -4,16 +4,16 @@ import type { Course, StudySession } from '@/types';
 import { tr } from '@/lib/i18n';
 
 // ============================================================
-// Lecturas comunes de una sesión de estudio guardada: su tramo horario, sus
-// asignaturas y si lleva enfoque. Las usan la tarjeta de sesión, su detalle
-// y el calendario de calificaciones; tres copias acabarían discrepando.
+// Lecturas comunes de una sesión de estudio guardada: su tramo horario y sus
+// asignaturas. Las usan la tarjeta de sesión y su detalle; dos copias
+// acabarían discrepando.
 // ============================================================
 
 /**
- * Tramo horario real de una sesión. `startTime` y `endTime` guardan ambos el
- * instante en que la sesión se REGISTRÓ, así que la hora de inicio se deduce
- * restando la duración. Las pausas alargan el tramo de verdad, de modo que
- * esto es el mínimo: nunca inventa tiempo que no se estudió.
+ * Tramo horario de una sesión: desde su final, lo que duró. Hasta la 2.0.3
+ * `startTime` era el momento de registrarla, no el de empezar. Las pausas
+ * alargan el tramo de verdad: esto es el mínimo, y nunca inventa tiempo que no
+ * se estudió.
  */
 export function sessionRange(session: StudySession): { start: Date; end: Date } | null {
   try {
@@ -73,9 +73,4 @@ export function sessionSubjects(session: StudySession, courses: Course[]): Sessi
     out.push({ key, name: course?.name ?? name ?? tr('Asignatura'), course });
   }
   return out;
-}
-
-/** La sesión se puntuó con enfoque (las del modo «tiempo» guardan 0). */
-export function sessionHasFocus(session: StudySession): boolean {
-  return session.mode !== 'tiempo' && session.perception > 0;
 }

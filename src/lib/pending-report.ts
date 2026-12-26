@@ -116,11 +116,9 @@ function taskNote(task: Task): string | undefined {
   const pieces: string[] = [];
   const description = (task.description ?? '').replace(/\s+/g, ' ').trim();
   if (description) {
-    pieces.push(
-      description.length > DESCRIPTION_LIMIT
-        ? `${description.slice(0, DESCRIPTION_LIMIT).trimEnd()}…`
-        : description
-    );
+    // Por letras enteras: un corte en mitad de un emoji deja medio carácter, y Word no abre el archivo.
+    const letters = [...description];
+    pieces.push(letters.length > DESCRIPTION_LIMIT ? `${letters.slice(0, DESCRIPTION_LIMIT).join('').trimEnd()}…` : description);
   }
   if ((task.progress ?? 0) > 0) pieces.push(tr('avance {p} %', { p: Math.round(task.progress) }));
   const attachments = task.attachments?.length ?? 0;
@@ -212,8 +210,8 @@ export function buildPendingReport(
   // rendimiento dentro del mismo informe general.
   // Además se normaliza lo que puede faltar en datos antiguos o en tareas
   // creadas deprisa: sin esto, una sola tarea sin prioridad tumbaba el informe.
-  const rows: PendingRow[] = (input.tasks ?? [])
-    .filter((task) => (task.progress ?? 0) < 100)
+  const open = (input.tasks ?? []).filter((task) => (task.progress ?? 0) < 100);
+  const rows: PendingRow[] = open
     .filter((task) => !input.range || inRange(safeParse(task.dueDate), input.range, today))
     .map((original) => {
     const task = {
@@ -244,6 +242,9 @@ export function buildPendingReport(
   });
 
   const blocks: DocBlock[] = [];
+  /** Lo que queda por hacer y este periodo no enseña. */
+  const outside = open.length - rows.length;
+  const outsideText = outside > 0 ? tr('Fuera de este periodo quedan por hacer: {n}.', { n: outside }) : '';
 
   // ---------- Portada ----------
   const subjectCount = new Set(rows.map((r) => r.courseName)).size;
@@ -256,7 +257,7 @@ export function buildPendingReport(
       title: tr('Informe de tareas pendientes'),
       subtitle:
         rows.length === 0
-          ? tr('Sin tareas pendientes')
+          ? outside > 0 ? tr('Sin entregas pendientes en este periodo') : tr('Sin tareas pendientes')
           : tr('{length} {p} en {subjectCount} {p2}', { length: rows.length, p: rows.length === 1 ? tr('tarea pendiente') : tr('tareas pendientes'), subjectCount, p2: subjectCount === 1 ? tr('asignatura') : tr('asignaturas') }),
       meta: [
         { label: tr('Estudiante'), value: input.studentName },
@@ -274,7 +275,9 @@ export function buildPendingReport(
     blocks.push({
       kind: 'callout',
       title: tr('Sin pendientes'),
-      text: tr('No hay ninguna tarea pendiente en este momento. Todo lo registrado está culminado.'),
+      text: outside > 0
+        ? `${tr('No hay entregas pendientes en este periodo.')} ${outsideText}`
+        : tr('No hay ninguna tarea pendiente en este momento. Todo lo registrado está culminado.'),
       tone: 'ok',
     });
     if (!options.omitCover) {
@@ -369,7 +372,7 @@ export function buildPendingReport(
         tr('{length} {p} fecha límite: sin plazo no entran en ninguna planificación.', { length: undated.length, p: undated.length === 1 ? tr('tarea no tiene') : tr('tareas no tienen') })
       );
     }
-    return pieces.join('').trim();
+    return `${pieces.join('').trim()} ${outsideText}`.trim();
   })();
   blocks.push({
     kind: 'callout',

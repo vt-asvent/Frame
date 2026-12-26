@@ -262,4 +262,38 @@ zona('Lo que se dice al guardar');
   const conArchivo = await plan.addNote('c1', 'Lectura', { kind: 'file', fileName: 'Lectura.pdf', fileMime: 'application/pdf', file: new Blob(['pdf'], { type: 'application/pdf' }) });
   mirar('un recurso con archivo tiene su archivo', !!conArchivo && (await app.archivos.hasFile('documento', conArchivo, ANA)));
 }
+zona('Una sesión y el avance de sus tareas');
+{
+  equipoNuevo();
+  disco.mapa = { userProfile: `{"id":"${ANA}"}`, ...listas(ANA, { tasks: [{ id: 't1', name: 'Ensayo', progress: 30, estimatedMinutes: 100 }, { id: 't2', name: 'Lectura', progress: 95, estimatedMinutes: 100 }, { id: 't3', name: 'Sin estimar', progress: 10 }, { id: 't4', name: 'Otra', progress: 0, estimatedMinutes: 10 }] }) };
+  const app = await abrir();
+  const { plannerFor } = await app.de('data/planner');
+  const yo = plannerFor(ANA);
+  const avances = () => app.guardado.stored(ANA, 'tasks').map((x) => x.progress).join();
+  const sesion = { durationSec: 3600, sessionType: 'Cronómetro', perception: 0, mode: 'tiempo', subjects: ['Lengua'], subjectIds: ['c1'], taskIds: ['t1', 't2', 't3'] };
+  yo.addStudySession(sesion);
+  mirar('avanzan en proporción a lo suyo, sin pasar de cien', avances() === '50,100,10,0', avances());
+  yo.deleteStudySession(app.guardado.stored(ANA, 'studySessions')[0].id);
+  mirar('al eliminarla, el avance se va con ella', avances() === '30,95,10,0' && app.guardado.stored(ANA, 'studySessions').length === 0, avances());
+  yo.addStudySession(sesion);
+  yo.updateTask('t1', { progress: 80 });
+  yo.deleteStudySession(app.guardado.stored(ANA, 'studySessions')[0].id);
+  mirar('lo que se cambió después no se toca', avances() === '80,95,10,0', avances());
+  disco.libre = 100; // no cabe la sesión: tampoco el avance
+  mirar('o todo o nada', yo.addStudySession(sesion) === false && avances() === '80,95,10,0' && app.guardado.stored(ANA, 'studySessions').length === 0, avances());
+  disco.libre = Infinity;
+}
+
+zona('Los vídeos de dos equipos');
+{
+  equipoNuevo();
+  const cuarenta = Array.from({ length: 40 }, (_, n) => ({ id: `v${n}`, title: String(n) }));
+  disco.mapa = { userProfile: `{"id":"${ANA}"}`, ...listas(ANA, { studyVideos: cuarenta }) };
+  const app = await abrir();
+  const videos = await app.de('lib/study-videos');
+  videos.writeStudyVideos(ANA, videos.readStudyVideos(ANA).filter((v) => v.id !== 'v0'));
+  mirar('quitar uno quita uno', videos.readStudyVideos(ANA).length === 39, videos.readStudyVideos(ANA).length);
+  mirar('y no se añade otro hasta que quepa', videos.addStudyVideo(ANA, { id: 'nuevo' }) === 'full');
+}
+
 terminar();

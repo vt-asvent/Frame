@@ -1,5 +1,6 @@
 import { addDays, differenceInCalendarDays, format, isValid, parseISO, startOfDay, startOfWeek, subDays } from 'date-fns';
-import { GOAL_DAY_KEYS, unassignedSubject } from '@/lib/academic-metrics';
+import { goalOf } from '@/data/goals';
+import { unassignedSubject } from '@/lib/academic-metrics';
 import { sessionSeconds } from '@/lib/duration';
 import { isScheduled } from '@/lib/habit-schedule';
 import { currentStreak } from '@/lib/streak';
@@ -184,7 +185,7 @@ export function buildHeaderPhrases(data: PhraseData): HeaderPhrase[] {
 
   // 2. Hoy.
   push('estudio-hoy', todayMin >= 1 && tr('Hoy llevas {spanLabel} de estudio', { spanLabel: spanLabel(todayMin) }));
-  const goal = data.studyGoals?.[GOAL_DAY_KEYS[now.getDay()]] ?? 0;
+  const goal = goalOf(data.studyGoals, now);
   // Sin nada estudiado hoy, la meta no es un dato: acompaña a las demás frases
   // en este puesto, pero sola no tapa el saludo (las metas vienen puestas).
   const bareGoalAt = goal > 0 && todayMin < 1 ? phrases.length : -1;

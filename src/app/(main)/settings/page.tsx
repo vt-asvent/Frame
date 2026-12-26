@@ -3,7 +3,7 @@ import Image from '@/lib/image';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { useCourse } from '@/context/CourseContext';
-import type { StudyGoals, UserProfile } from '@/types';
+import type { StudyGoals, UserProfile, WeekGoals } from '@/types';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import {
@@ -56,7 +56,7 @@ import EchoWord from '@/components/shared/EchoWord';
 import { dateLocale, LANG_NAMES, LANGS, setLang, tr, useLang } from '@/lib/i18n';
 import { usernameLabel } from '@/lib/enum-labels';
 
-const daysOfWeek: { key: keyof StudyGoals; label: string }[] = [
+const daysOfWeek: { key: keyof WeekGoals; label: string }[] = [
   { key: 'monday', get label() { return tr('Lunes'); } },
   { key: 'tuesday', get label() { return tr('Martes'); } },
   { key: 'wednesday', get label() { return tr('Miércoles'); } },
@@ -382,7 +382,7 @@ export default function SettingsPage() {
     if (userProfile) setEditedUsername(userProfile.username || '');
   }, [userProfile]);
 
-  const handleGoalChange = (day: keyof StudyGoals, value: string) => {
+  const handleGoalChange = (day: keyof WeekGoals, value: string) => {
     const minutes = parseInt(value, 10);
     if (!isNaN(minutes) && minutes >= 0) {
       setLocalGoals(prev => ({ ...prev, [day]: minutes }));

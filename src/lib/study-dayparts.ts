@@ -37,8 +37,6 @@ export function studyDayparts(sessions: StudySession[], from: number, to: number
   for (const session of sessions) {
     const seconds = session.durationSec ?? session.duration * 60;
     if (!Number.isFinite(seconds) || seconds <= 0) continue;
-    // startTime y endTime guardan el instante de REGISTRO; el tramo real se
-    // deduce restando la duración, y de ahí sale el punto medio.
     const endMs = Date.parse(session.endTime) || Date.parse(session.startTime);
     if (!Number.isFinite(endMs)) continue;
     const middle = endMs - (seconds * 1000) / 2;

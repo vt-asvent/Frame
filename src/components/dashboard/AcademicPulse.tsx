@@ -19,7 +19,9 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useCourse } from '@/context/CourseContext';
 import { cn } from '@/lib/utils';
-import { buildDayIndex, dayKey, GOAL_DAY_KEYS, gradeForScore } from '@/lib/academic-metrics';
+import { goalsByDay, studySince } from '@/data/goals';
+import { gradeForScore } from '@/data/grades';
+import { buildDayIndex, dayKey } from '@/lib/academic-metrics';
 import { formatMinutes } from '@/lib/duration';
 import { EchoTileHeader } from '@/components/shared/EchoWord';
 import { dateLocale, decimalText, tr } from '@/lib/i18n';
@@ -93,7 +95,7 @@ function DeltaBadge({ value, unit }: { value: number; unit: string }) {
 
 /** Las cifras de la semana ISO en curso (lunes a domingo) y de la anterior. */
 export function useWeekPulse(): WeekPulse {
-  const { studySessions, archivedTasks, studyGoals, dailyPerformances } = useCourse();
+  const { userProfile, studySessions, archivedTasks, studyGoals, dailyPerformances } = useCourse();
   const todayKey = useTodayKey();
 
   return useMemo(() => {
@@ -103,8 +105,10 @@ export function useWeekPulse(): WeekPulse {
     const prevStart = startOfISOWeek(subWeeks(today, 1));
     const prevEnd = endOfISOWeek(subWeeks(today, 1));
 
-    // Los hábitos no intervienen en esta franja: se pasa lista vacía.
-    const index = buildDayIndex(studySessions ?? [], archivedTasks ?? [], []);
+    // Ni los hábitos ni las entregas intervienen en esta franja: se pasan vacíos.
+    const index = buildDayIndex(studySessions ?? [], archivedTasks ?? [], [], []).days;
+    const goalOf = goalsByDay(studyGoals, dailyPerformances ?? []);
+    const since = studySince(studySessions ?? [], userProfile?.createdAt);
     const scoreByDay = new Map((dailyPerformances ?? []).map((p) => [p.date, p.score]));
 
     const sumRange = (start: Date, end: Date) => {
@@ -131,7 +135,7 @@ export function useWeekPulse(): WeekPulse {
         key,
         label: dayInitial(fromSunday(day.getDay())),
         minutes: index.get(key)?.minutes ?? 0,
-        goal: studyGoals?.[GOAL_DAY_KEYS[day.getDay()]] ?? 0,
+        goal: goalOf(day),
         score: typeof score === 'number' && Number.isFinite(score) ? score : null,
         isToday: key === dayKey(today),
         isFuture: day.getTime() > today.getTime(),
@@ -140,10 +144,11 @@ export function useWeekPulse(): WeekPulse {
 
     const scores = days.map((d) => d.score).filter((s): s is number => s !== null);
 
-    // Días ya transcurridos de la semana (hoy incluido): denominador honesto
-    // de la constancia — el domingo no cuenta como fallo si es martes.
-    const elapsedDays = days.filter((d) => !d.isFuture).length || 1;
-    const goalWeek = days.reduce((acc, d) => acc + (d.isFuture ? 0 : d.goal), 0);
+    // Los días que cuentan: ni los que no han llegado (el domingo no es un fallo
+    // si es martes) ni los de antes de la primera sesión.
+    const counted = days.filter((d) => !d.isFuture && d.key >= since);
+    const elapsedDays = counted.length || 1;
+    const goalWeek = counted.reduce((acc, d) => acc + d.goal, 0);
 
     const rangeLabel = `${format(weekStart, tr('d \'de\' MMMM'), { locale: dateLocale() })} — ${format(weekEnd, tr('d \'de\' MMMM'), { locale: dateLocale() })}`;
 
@@ -163,7 +168,7 @@ export function useWeekPulse(): WeekPulse {
     };
     // `todayKey`: la semana cambia al cambiar de día.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [studySessions, archivedTasks, studyGoals, dailyPerformances, todayKey]);
+  }, [userProfile?.createdAt, studySessions, archivedTasks, studyGoals, dailyPerformances, todayKey]);
 }
 
 /**

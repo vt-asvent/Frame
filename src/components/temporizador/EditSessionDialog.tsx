@@ -18,6 +18,7 @@ import { useCourse } from '@/context/CourseContext';
 import { cn } from '@/lib/utils';
 import { formatHMS, sessionSeconds } from '@/lib/duration';
 import { isSessionEditable } from '@/lib/session-edit';
+import { sessionSubjects } from '@/components/temporizador/session-info';
 import type { StudySession } from '@/types';
 import { dateLocale, tr } from '@/lib/i18n';
 import { sessionTypeLabel } from '@/lib/enum-labels';
@@ -34,8 +35,8 @@ import { sessionTypeLabel } from '@/lib/enum-labels';
 //     depende de la memoria de nadie; si se pudiera escribir a mano, las
 //     métricas dejarían de medir y pasarían a ser un deseo.
 //   · El AVANCE DE TAREAS que la sesión aplicó ya está sumado en cada tarea,
-//     donde se corrige con su propio control. Deshacerlo desde aquí tendría
-//     que adivinar qué parte de ese porcentaje vino de esta sesión.
+//     donde se corrige con su propio control. Al eliminar la sesión, se va con
+//     ella (data/planner.ts).
 //
 // A partir del día siguiente no se abre: ver `isSessionEditable`.
 //
@@ -75,7 +76,7 @@ export default function EditSessionDialog({
       : (session.subjects ?? [])
           .map((name) => courses.find((c) => c.name === name)?.id)
           .filter((id): id is string => Boolean(id));
-    // Una asignatura ya borrada no se puede volver a marcar: no se cuenta.
+    // Una asignatura ya borrada no se puede volver a marcar: se queda como está.
     setSelectedSubjectIds(ids.filter((id) => courses.some((c) => c.id === id)));
     // Solo al cambiar de sesión: `courses` se recrea en cada sincronización.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -88,7 +89,8 @@ export default function EditSessionDialog({
   const editable = isSessionEditable(session);
   const needsFocus = isRendimiento && perception === 0;
   // Sin asignaturas creadas no hay nada que marcar: no se bloquea el registro.
-  const needsSubject = (courses?.length ?? 0) > 0 && selectedSubjectIds.length === 0;
+  const gone = sessionSubjects(session, courses).filter((s) => !s.course);
+  const needsSubject = (courses?.length ?? 0) > 0 && selectedSubjectIds.length + gone.length === 0;
   const blocked = !editable || needsFocus || needsSubject;
 
   const save = () => {
@@ -96,8 +98,8 @@ export default function EditSessionDialog({
     const picked = courses.filter((c) => selectedSubjectIds.includes(c.id));
     const ok = updateStudySession(session.id, {
       perception,
-      subjects: picked.map((c) => c.name),
-      subjectIds: picked.map((c) => c.id),
+      subjects: [...picked.map((c) => c.name), ...gone.map((s) => s.name)],
+      subjectIds: [...picked.map((c) => c.id), ...gone.map((s) => (s.key.startsWith('name:') ? '' : s.key))],
       notes,
     });
     if (ok) onClose();

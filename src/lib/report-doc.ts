@@ -160,10 +160,10 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
-/** XML no admite los caracteres de control: Word rechaza el paquete entero. */
+/** XML no admite los caracteres de control, ni U+FFFE y U+FFFF, ni medio emoji: Word rechaza el paquete entero. */
 function escapeXml(value: string): string {
   return String(value ?? '')
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+    .replace(/[^\t\n\r\u{20}-\u{D7FF}\u{E000}-\u{FFFD}\u{10000}-\u{10FFFF}]/gu, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -597,19 +597,30 @@ const trHeight = (twips: number): string =>
 const fillPara = (): string =>
   '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="180" w:lineRule="exact"/></w:pPr></w:p>';
 
+/** Lo que ocupa la marca de la meta, en vigésimos de punto. */
+const MARK = 30;
+
 /**
- * Una barra pintada como fila de tabla: [relleno][pista].
+ * Una barra pintada como fila de tabla: [relleno][pista], con la marca de la meta donde caiga.
  * Devuelve la tabla completa, lista para incrustar en una celda.
  */
-function barTable(width: number, percent: number, color: string, track = TRACK): string {
-  const pct = clampPct(percent);
-  const filled = Math.round((width * pct) / 100);
-  const rest = Math.max(0, width - filled);
-  const cells =
-    (filled > 0 ? tableCell(filled, fillPara(), { fill: color, pad: { top: 0, left: 0, bottom: 0, right: 0 } }) : '') +
-    (rest > 0 ? tableCell(rest, fillPara(), { fill: track, pad: { top: 0, left: 0, bottom: 0, right: 0 } }) : '');
-  const widths = [filled > 0 ? filled : 0, rest > 0 ? rest : 0].filter((w) => w > 0);
-  return table(widths, `<w:tr>${trHeight(150)}${cells}</w:tr>`);
+function barTable(width: number, percent: number, color: string, target?: number): string {
+  const filled = Math.round((width * clampPct(percent)) / 100);
+  const pieces: [number, string][] = [];
+  const paint = (from: number, to: number) => {
+    const edge = Math.max(from, Math.min(to, filled));
+    pieces.push([edge - from, color], [to - edge, TRACK]);
+  };
+  if (target === undefined) paint(0, width);
+  else {
+    const mark = Math.min(width - MARK, Math.round((width * clampPct(target)) / 100));
+    paint(0, mark);
+    pieces.push([MARK, COLOR.ink]);
+    paint(mark + MARK, width);
+  }
+  const drawn = pieces.filter(([w]) => w > 0);
+  const cells = drawn.map(([w, fill]) => tableCell(w, fillPara(), { fill, pad: { top: 0, left: 0, bottom: 0, right: 0 } })).join('');
+  return table(drawn.map(([w]) => w), `<w:tr>${trHeight(150)}${cells}</w:tr>`);
 }
 
 const CAPTION_STYLE: RunStyle = { color: COLOR.muted, size: 15, bold: true };
@@ -756,7 +767,7 @@ function docxBlock(block: DocBlock): string {
             para(run(item.label, { color: COLOR.ink, size: 18 }), { after: item.note ? 10 : 0 }) +
               (item.note ? para(run(item.note, { color: COLOR.muted, size: 14 }), { after: 0 }) : ''),
             { pad: { top: 50, left: 0, bottom: 50, right: 120 }, valign: 'center' }
-          )}${tableCell(barW, barTable(inner, item.percent, COLOR[item.tone ?? 'accent']) + fillPara(), {
+          )}${tableCell(barW, barTable(inner, item.percent, COLOR[item.tone ?? 'accent'], item.target) + fillPara(), {
             pad: { top: 50, left: 0, bottom: 50, right: 160 },
             valign: 'center',
           })}${tableCell(valueW, para(run(item.value, { color: COLOR.ink, size: 18, bold: true }), { align: 'right', after: 0 }), {
@@ -1206,11 +1217,14 @@ function mdBlock(block: DocBlock): string[] {
         ),
         ...(block.caption ? [`*${block.caption}*`, ''] : []),
       ];
-    case 'stacked':
+    case 'stacked': {
+      // `percent` es el peso de cada tramo, y puede ser un recuento: aquí se dice su parte del total.
+      const total = block.items.reduce((sum, item) => sum + Math.max(0, item.percent), 0) || 1;
       return [
-        ...mdTable(['', tr('Valor'), '%'], block.items.map((item) => [item.label, item.value, `${clampPct(item.percent)} %`]), ['left', 'right', 'right']),
+        ...mdTable(['', tr('Valor'), '%'], block.items.map((item) => [item.label, item.value, `${clampPct((item.percent / total) * 100)} %`]), ['left', 'right', 'right']),
         ...(block.caption ? [`*${block.caption}*`, ''] : []),
       ];
+    }
     case 'heat':
       return [
         ...mdTable(['', ...block.dayLabels], block.rows.map((row) => [row.label, ...row.cells.map((cell) => cell.text ?? HEAT_MARK[cell.level])])),

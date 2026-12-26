@@ -7,31 +7,9 @@ import { intlLocale, tr } from '@/lib/i18n';
 // sincronización, Supabase…, unos 420 KB— que esa ventana nunca usa.
 
 // ============================================================
-// Hora oficial de Perú (America/Lima) con máxima precisión: al activarse se
-// sincroniza una vez contra un servidor de hora (corrige el desfase del
-// reloj del equipo) y de ahí avanza con el reloj local, segundo a segundo.
+// Hora de Perú (America/Lima), segundo a segundo, con el reloj del equipo.
 // ============================================================
 export const PERU_CLOCK_KEY = 'miniTimerShowPeruClock';
-let peruOffsetMs = 0; // corrección servidor − equipo (0 si no se pudo sincronizar)
-let peruOffsetSynced = false;
-
-async function syncPeruOffset() {
-  if (peruOffsetSynced || !navigator.onLine) return;
-  try {
-    const t0 = Date.now();
-    const resp = await fetch('https://worldtimeapi.org/api/timezone/America/Lima');
-    if (!resp.ok) return;
-    const data = await resp.json();
-    const t1 = Date.now();
-    // Compensa la latencia de red asumiendo ida y vuelta simétricas.
-    const serverNow = new Date(data.utc_datetime).getTime() + (t1 - t0) / 2;
-    if (!Number.isFinite(serverNow)) return;
-    peruOffsetMs = serverNow - t1;
-    peruOffsetSynced = true;
-  } catch {
-    /* sin sincronización externa se usa el reloj del sistema */
-  }
-}
 
 /** Bandera del Perú (franjas rojo-blanco-rojo), para acompañar a su hora. */
 export function PeruFlag({ className }: { className?: string }) {
@@ -48,20 +26,19 @@ export function PeruClock({ compact = false }: { compact?: boolean }) {
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    void syncPeruOffset();
     // Tick alineado al segundo para que el cambio de dígito sea exacto.
     let interval: ReturnType<typeof setInterval> | undefined;
     const align = setTimeout(() => {
       setNow(Date.now());
       interval = setInterval(() => setNow(Date.now()), 1000);
-    }, 1000 - ((Date.now() + peruOffsetMs) % 1000));
+    }, 1000 - (Date.now() % 1000));
     return () => {
       clearTimeout(align);
       if (interval) clearInterval(interval);
     };
   }, []);
 
-  const time = new Date(now + peruOffsetMs).toLocaleTimeString(intlLocale(), {
+  const time = new Date(now).toLocaleTimeString(intlLocale(), {
     timeZone: 'America/Lima',
     hour: '2-digit',
     minute: '2-digit',

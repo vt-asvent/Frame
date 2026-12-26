@@ -65,6 +65,8 @@ export default function ImageCropper({
 }: ImageCropperProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const [image, setImage] = useState<HTMLImageElement | null>(null);
+  /** El motor no la sabe abrir: una foto HEIC, un archivo dañado. */
+  const [broken, setBroken] = useState(false);
   const [available, setAvailable] = useState(0);
   const [zoom, setZoom] = useState(1);
   /** Centro del recorte, en píxeles de la imagen original. */
@@ -87,6 +89,8 @@ export default function ImageCropper({
 
   useEffect(() => {
     const img = new Image();
+    setBroken(false);
+    img.onerror = () => setBroken(true);
     img.onload = () => {
       setImage(img);
       setZoom(1);
@@ -175,6 +179,9 @@ export default function ImageCropper({
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error(tr('Sin lienzo'));
       ctx.imageSmoothingQuality = 'high';
+      // Lo transparente, blanco: en JPEG saldría negro.
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, outW, outH);
       ctx.drawImage(image, sx, sy, cropW, cropH, 0, 0, outW, outH);
       await onConfirm(canvas.toDataURL('image/jpeg', 0.9), { box: [sx / iw, sy / ih, cropW / iw, cropH / ih], out: [outW, outH] });
     } finally {
@@ -231,7 +238,11 @@ export default function ImageCropper({
             </>
           ) : (
             <div className="flex h-full items-center justify-center">
-              <LoaderCircle className="h-6 w-6 animate-spin text-primary" />
+              {broken ? (
+                <p className="px-6 text-center text-xs text-muted-foreground">{tr('No se pudo abrir esta imagen. Prueba con otra, en JPG o PNG.')}</p>
+              ) : (
+                <LoaderCircle className="h-6 w-6 animate-spin text-primary" />
+              )}
             </div>
           )}
         </div>

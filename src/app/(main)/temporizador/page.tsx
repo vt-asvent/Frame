@@ -19,7 +19,8 @@ import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useCourse } from '@/context/CourseContext';
 import { sessionSeconds, formatHMS } from '@/lib/duration';
-import { focusByDay, goalOf, gradeDay } from '@/data/grades';
+import { goalOf } from '@/data/goals';
+import { focusByDay, gradeDay } from '@/data/grades';
 import { localDayKey } from '@/lib/dates';
 
 
@@ -36,7 +37,6 @@ export default function TimerPage() {
     studySessions,
     addStudySession,
     deleteStudySession,
-    applySessionProgressToTasks,
     dailyPerformances,
     studyGoals,
     selectionMode,
@@ -142,11 +142,7 @@ export default function TimerPage() {
     sessionData: Omit<StudySession, 'id' | 'startTime' | 'endTime' | 'duration' | 'durationSec'> & { durationSec: number; endedAt: string }
   ): boolean => {
     if (!userProfile || sessionData.durationSec <= 0) return true;
-    if (!addStudySession(sessionData)) return false;
-    // El avance de las tareas seleccionadas sube en proporción directa
-    // duración de la sesión / tiempo estimado de cada tarea.
-    applySessionProgressToTasks(sessionData.taskIds ?? [], sessionData.durationSec / 60);
-    return true;
+    return addStudySession(sessionData);
   };
 
   const totalGoalSeconds = totalGoalMinutes * 60;

@@ -22,6 +22,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { useCourse } from '@/context/CourseContext';
+import { goalsByDay, studySince } from '@/data/goals';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
@@ -155,7 +156,7 @@ function MetricBar({ label, value, hint }: { label: string; value: number; hint?
     <div className="space-y-1">
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-xs text-muted-foreground">{label}</span>
-        <span className="text-xs font-semibold text-foreground">{Math.round(clamped)}%</span>
+        <span className="text-xs font-semibold text-foreground">{Math.round(value)}%</span>
       </div>
       <Progress value={clamped} className="h-1.5" />
       {hint && <p className="text-[10px] text-muted-foreground/80">{hint}</p>}
@@ -197,7 +198,7 @@ function EmptyBox({ message }: { message: string }) {
 }
 
 export default function AcademicAnalytics() {
-  const { archivedTasks, studySessions, dailyPerformances, habits, studyGoals } = useCourse();
+  const { userProfile, tasks, archivedTasks, studySessions, dailyPerformances, habits, studyGoals } = useCourse();
   const [scope, setScope] = useState<PeriodScope>('week');
   // 0 = periodo actual. Solo se navega hacia atrás: el futuro no tiene datos.
   const [offset, setOffset] = useState(0);
@@ -209,8 +210,8 @@ export default function AcademicAnalytics() {
   // Una sola pasada sobre TODO el historial: se reutiliza para el periodo
   // actual, el anterior y la tendencia. No depende del periodo elegido.
   const dayIndex: DayIndex = useMemo(
-    () => buildDayIndex(studySessions, archivedTasks, activeHabits),
-    [studySessions, archivedTasks, activeHabits]
+    () => buildDayIndex(studySessions, archivedTasks, tasks, activeHabits),
+    [studySessions, archivedTasks, tasks, activeHabits]
   );
 
   const todayKey = useTodayKey();
@@ -229,11 +230,12 @@ export default function AcademicAnalytics() {
 
   const options: MetricsOptions = useMemo(
     () => ({
-      studyGoals,
+      goalOf: goalsByDay(studyGoals, dailyPerformances),
+      since: studySince(studySessions, userProfile?.createdAt),
       activeHabits,
       performances: dailyPerformances,
     }),
-    [studyGoals, activeHabits, dailyPerformances]
+    [studyGoals, studySessions, userProfile?.createdAt, activeHabits, dailyPerformances]
   );
 
   const current = useMemo(
@@ -266,7 +268,7 @@ export default function AcademicAnalytics() {
       const row: Record<string, string | number> = { name, Tareas: 0 };
       for (const key of subjectKeys) row[key] = 0;
       for (const d of days) {
-        const bucket = dayIndex.get(dayKey(d));
+        const bucket = dayIndex.days.get(dayKey(d));
         if (!bucket) continue;
         row.Tareas = (row.Tareas as number) + bucket.tasksDone;
         for (const [subject, minutes] of Object.entries(bucket.minutesBySubject)) {
@@ -310,9 +312,9 @@ export default function AcademicAnalytics() {
       scope === 'week'
         ? periodDays
         : eachDayOfInterval({ start: startOfISOWeek(start), end: endOfISOWeek(end) });
-    const max = Math.max(1, ...days.map((d) => dayIndex.get(dayKey(d))?.minutes ?? 0));
+    const max = Math.max(1, ...days.map((d) => dayIndex.days.get(dayKey(d))?.minutes ?? 0));
     return days.map((date) => {
-      const bucket = dayIndex.get(dayKey(date));
+      const bucket = dayIndex.days.get(dayKey(date));
       const minutes = bucket?.minutes ?? 0;
       const level =
         minutes === 0
@@ -485,7 +487,7 @@ export default function AcademicAnalytics() {
             <KpiCard
               icon={Flame}
               label={tr('Constancia')}
-              value={`${current.activeDays}/${current.totalDays}`}
+              value={`${current.activeDays}/${current.elapsedDays}`}
               hint={tr('Días con estudio registrado')}
             >
               <Delta now={current.activeDays} before={previous.activeDays} scopeLabel={scopeLabel} />

@@ -356,10 +356,12 @@ function reportDoc(ctx: IaCtx, args: Args) {
             sessions: ctx.studySessions ?? [],
             tasks: ctx.tasks ?? [],
             archivedTasks: ctx.archivedTasks ?? [],
+            incompleteTasks: ctx.incompleteTasks ?? [],
             courses: ctx.courses ?? [],
             spaces: ctx.spaces ?? [],
             performances: ctx.dailyPerformances ?? [],
             studyGoals: ctx.studyGoals,
+            createdAt: ctx.userProfile?.createdAt,
           })
         )
       : buildPendingReport({ studentName, tasks: ctx.tasks ?? [], courses: ctx.courses ?? [], spaces: ctx.spaces ?? [], range: { start, end, label } });

@@ -8,7 +8,8 @@ import { imageUrl } from '@/data/images';
 import { formatDurationLabel, sessionSeconds } from '@/lib/duration';
 import { isSessionEditable } from '@/lib/session-edit';
 import { cn } from '@/lib/utils';
-import { sessionHasFocus, sessionSubjects } from '@/components/temporizador/session-info';
+import { sessionSubjects } from '@/components/temporizador/session-info';
+import { hasFocus } from '@/data/grades';
 import { useCardImageStyle } from '@/lib/card-image-height';
 import type { StudySession } from '@/types';
 import { tr } from '@/lib/i18n';
@@ -167,7 +168,7 @@ export default function SessionCard({
   const seconds = sessionSeconds(session);
   // El enfoque (1-20) es del modo Avanzado: sin él no se pinta, aunque
   // siga guardado en la sesión.
-  const hasFocus = advancedMode && sessionHasFocus(session);
+  const scored = advancedMode && hasFocus(session);
   const canEdit = Boolean(onEdit) && isSessionEditable(session);
   const names = subjects.map((subject) => subject.name);
   const label = names.length > 0 ? names.join(' · ') : tr('Sin asignatura');
@@ -235,7 +236,7 @@ export default function SessionCard({
         <span
           className={cn(
             'grid items-center px-2 py-1.5',
-            hasFocus ? 'grid-cols-[1fr_auto_1fr]' : 'grid-cols-1'
+            scored ? 'grid-cols-[1fr_auto_1fr]' : 'grid-cols-1'
           )}
         >
           <span className="block text-center">
@@ -244,7 +245,7 @@ export default function SessionCard({
             </span>
             <span className="block text-[9px] leading-tight text-muted-foreground">{tr('Tiempo')}</span>
           </span>
-          {hasFocus && (
+          {scored && (
             <>
               <span className="h-7 w-px bg-border/70" />
               <span className="block text-center">

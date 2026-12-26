@@ -76,7 +76,6 @@ const EXPLANATION: Record<NonNullable<InterruptedSession['origin']> | 'default',
 export default function InterruptedSessionManager({ session, onDone }: InterruptedSessionManagerProps) {
   const {
     addStudySession,
-    applySessionProgressToTasks,
     clearSessionNotes,
     courses,
     sessionNotes,
@@ -161,9 +160,6 @@ export default function InterruptedSessionManager({ session, onDone }: Interrupt
       endedAt: counted.updatedAt ?? counted.suspendedAt,
     });
     if (!saved) return; // no cabía: el rescate sigue abierto
-    // Igual que al cerrar una sesión en Estudio: las tareas marcadas suben en
-    // proporción duración de la sesión / tiempo estimado de cada una.
-    applySessionProgressToTasks(selectedTaskIds, studiedSeconds / 60);
     close();
   };
 

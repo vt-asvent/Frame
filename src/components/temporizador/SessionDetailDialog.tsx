@@ -18,7 +18,8 @@ import { SessionCover, useCourseImages } from '@/components/temporizador/Session
 import { useCardImageStyle } from '@/lib/card-image-height';
 import RichNoteView from '@/components/temporizador/RichNoteView';
 import SessionNotesList, { SessionNotesHeading } from '@/components/temporizador/SessionNotesList';
-import { sessionHasFocus, sessionRange, sessionSubjects } from '@/components/temporizador/session-info';
+import { sessionRange, sessionSubjects } from '@/components/temporizador/session-info';
+import { hasFocus } from '@/data/grades';
 import { useCourse } from '@/context/CourseContext';
 import { formatDurationLabel, sessionSeconds } from '@/lib/duration';
 import { isSessionEditable } from '@/lib/session-edit';
@@ -99,7 +100,7 @@ export function SessionDetailView({
 
   const seconds = sessionSeconds(session);
   const range = sessionRange(session);
-  const hasFocus = advancedMode && sessionHasFocus(session);
+  const scored = advancedMode && hasFocus(session);
   const editable = isSessionEditable(session);
 
   const subjects = useMemo(() => sessionSubjects(session, courses ?? []), [session, courses]);
@@ -216,7 +217,7 @@ export function SessionDetailView({
               <div>
                 <div className="flex items-baseline justify-between gap-2">
                   <p className="text-[11px] text-muted-foreground">{tr('Rendimiento')}</p>
-                  {hasFocus ? (
+                  {scored ? (
                     <p className="text-sm font-bold tabular-nums text-primary">
                       {session.perception}
                       <span className="text-[10px] font-semibold text-muted-foreground">/20</span>
@@ -225,7 +226,7 @@ export function SessionDetailView({
                     <p className="text-xs font-semibold text-muted-foreground">{tr('Sin calificar')}</p>
                   )}
                 </div>
-                {hasFocus && (
+                {scored && (
                   <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-secondary">
                     <div
                       className="h-full rounded-full bg-primary"

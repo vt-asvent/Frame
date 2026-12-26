@@ -1,5 +1,6 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { differenceInCalendarDays } from 'date-fns';
+import { changeGoals } from '@/data/goals';
 import { settleGrades } from '@/data/grades';
 import { nextOrder, restoreIds, restoreRecords, withOrder } from '@/data/order';
 import { edit, stored, type StoredName } from '@/data/stored';
@@ -38,6 +39,10 @@ export type EventChanges = {
 type NewSession = Omit<StudySession, 'id' | 'startTime' | 'endTime' | 'duration' | 'durationSec'> & { durationSec: number; endedAt?: string };
 type SessionEdit = Pick<StudySession, 'perception' | 'subjects' | 'subjectIds' | 'notes'>;
 
+const setProgress = (to: [id: string, progress: number][]) => (list: Task[]): Task[] => {
+  const by = new Map(to);
+  return list.map((t) => (by.has(t.id) ? { ...t, progress: by.get(t.id)! } : t));
+};
 /** Los archivos adjuntos de unas tareas o eventos. */
 const filesOf = (list: Filed[]): string[] => list.flatMap((t) => (t.attachments ?? []).filter((a) => a.kind === 'file').map((a) => a.id));
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -284,16 +289,6 @@ export function plannerFor(uid: string) {
     updateIncompleteTask: (id: string, updates: Partial<Task>): void => void edit(uid, 'incompleteTasks', change<ArchivedTask>(id, updates)),
 
     /** Reparte los minutos de una sesión entre las tareas avanzadas: 60 min sobre una estimada en 120 son un 50 % más. */
-    applySessionProgressToTasks(ids: string[], minutes: number): void {
-      if (ids.length === 0 || minutes <= 0) return;
-      const share = minutes / ids.length;
-      edit(uid, 'tasks', (list) => list.map((t) => {
-        const estimate = t.estimatedMinutes ?? 0;
-        if (!ids.includes(t.id) || estimate <= 0) return t;
-        return { ...t, progress: Math.min(100, Math.round((t.progress || 0) + (share / estimate) * 100)) };
-      }));
-    },
-
     // --- Recursos ---
 
     /** Su archivo, si lo lleva, se guarda antes que su ficha: sin él, la ficha prometería algo que no está. */
@@ -405,13 +400,21 @@ export function plannerFor(uid: string) {
       const said = endedAt ? Date.parse(endedAt) : NaN;
       const end = Number.isNaN(said) || said > Date.now() ? Date.now() : said;
       const notes = all('sessionNotes');
+      // Las tareas marcadas avanzan en proporción directa: lo que les toca de la sesión entre su tiempo estimado.
+      const marked = rest.taskIds ?? [];
+      const share = durationSec / 60 / Math.max(1, marked.length);
+      const given = all('tasks').flatMap(({ id, progress: from = 0, estimatedMinutes = 0 }) => {
+        const to = marked.includes(id) && estimatedMinutes > 0 ? Math.min(100, Math.round(from + (share / estimatedMinutes) * 100)) : from;
+        return to === from ? [] : [{ id, from, to }];
+      });
       const session: StudySession = {
-        ...rest, durationSec, duration: durationSec / 60, id: crypto.randomUUID(),
+        ...rest, durationSec, duration: durationSec / 60, id: crypto.randomUUID(), taskProgress: given.length > 0 ? given : undefined,
         startTime: new Date(end - durationSec * 1000).toISOString(), endTime: new Date(end).toISOString(), registeredAt: new Date().toISOString(),
         progressNotes: notes.length > 0 ? notes : undefined,
       };
       const saved = together(() => {
         edit(uid, 'studySessions', (list) => [...list, session]);
+        if (given.length > 0) edit(uid, 'tasks', setProgress(given.map((g) => [g.id, g.to])));
         if (notes.length > 0) edit(uid, 'sessionNotes', () => []);
       });
       if (!saved) return false;
@@ -448,7 +451,21 @@ export function plannerFor(uid: string) {
         taken(tr('Esta sesión ya no se puede eliminar'), tr('Las sesiones de días anteriores forman parte de tu registro.'));
         return;
       }
-      if (edit(uid, 'studySessions', without<StudySession>(id))) toast({ title: tr('Sesión eliminada'), description: tr('La sesión de estudio se quitó del historial.') });
+      // Con ella se va el avance que dio a sus tareas, salvo el de una que haya cambiado después.
+      const given = session.taskProgress ?? [];
+      const now = all('tasks');
+      const back = given.filter((g) => now.find((t) => t.id === g.id)?.progress === g.to);
+      const removed = together(() => {
+        edit(uid, 'studySessions', without<StudySession>(id));
+        if (back.length > 0) edit(uid, 'tasks', setProgress(back.map((g) => [g.id, g.from])));
+      });
+      if (!removed) return;
+      toast({
+        title: tr('Sesión eliminada'),
+        description: back.length < given.length
+          ? tr('La sesión de estudio se quitó del historial. El avance que dio a tus tareas se queda.')
+          : given.length > 0 ? tr('La sesión de estudio se quitó del historial, con el avance que dio a tus tareas.') : tr('La sesión de estudio se quitó del historial.'),
+      });
     },
 
     /** Pone al día las notas de los días cerrados (data/grades.ts). */
@@ -458,7 +475,7 @@ export function plannerFor(uid: string) {
       edit(uid, 'gradeSkips', () => skipped);
     },
 
-    updateStudyGoals: (goals: StudyGoals): void => void edit(uid, 'studyGoals', () => goals),
+    updateStudyGoals: (goals: StudyGoals): void => void edit(uid, 'studyGoals', (old) => changeGoals(old, goals)),
     updateStreakGoal: (updates: Partial<StreakGoal>): void => void edit(uid, 'streakGoal', (goal) => ({ ...goal, ...updates })),
     setAdvancedMode: (on: boolean): void => void edit(uid, 'advancedMode', () => on),
     setSelectionMode: (mode: 'rendimiento' | 'tiempo'): void =>

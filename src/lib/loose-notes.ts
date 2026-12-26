@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import { safeWrite } from '@/lib/safe-storage';
+import { safeReadArray, safeWrite } from '@/lib/safe-storage';
 import { CLOUD_APPLIED_EVENT } from '@/lib/supabase/sync';
 
 // ============================================================
@@ -37,17 +37,7 @@ const CHANGED_EVENT = 'frame:loose-notes-changed';
 const EMPTY: LooseNote[] = [];
 
 /** Nunca confía en lo guardado: descarta lo que no tenga forma de anotación. */
-function sanitize(raw: unknown): LooseNote[] {
-  if (!Array.isArray(raw)) return EMPTY;
-  return raw.filter(
-    (row): row is LooseNote =>
-      Boolean(row) &&
-      typeof row === 'object' &&
-      typeof (row as LooseNote).id === 'string' &&
-      typeof (row as LooseNote).content === 'string' &&
-      typeof (row as LooseNote).createdAt === 'string'
-  );
-}
+const isNote = (row: LooseNote): boolean => [row.id, row.content, row.createdAt].every((value) => typeof value === 'string');
 
 // Instantánea por clave: `useSyncExternalStore` exige devolver el MISMO array
 // mientras el texto guardado no cambie, o repintaría en bucle.
@@ -63,14 +53,7 @@ function snapshot(uid: string): LooseNote[] {
   }
   const hit = cache.get(key);
   if (hit && hit.raw === raw) return hit.notes;
-  let notes = EMPTY;
-  if (raw) {
-    try {
-      notes = sanitize(JSON.parse(raw));
-    } catch {
-      notes = EMPTY;
-    }
-  }
+  const notes = raw ? safeReadArray<LooseNote>(key).filter(isNote) : EMPTY;
   cache.set(key, { raw, notes });
   return notes;
 }
