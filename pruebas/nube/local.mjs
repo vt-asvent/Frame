@@ -13,7 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const REPO = process.env.RAIZ_FRAME ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const PG = process.env.FRAME_PG ?? 'C:/Users/gmari/Frame 2026-12/arreglo/pg17/bin';
+const PG = process.env.FRAME_PG ?? path.join(os.homedir(), 'Frame 2026-12/arreglo/pg17/bin');
 const MIGRACIONES = path.join(REPO, 'supabase/migrations');
 const ext = os.platform() === 'win32' ? '.exe' : '';
 const exe = (n) => path.join(PG, `${n}${ext}`);
