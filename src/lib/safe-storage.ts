@@ -26,6 +26,8 @@ interface NativeStore {
   sinLeer: string[];
   /** ¿Se dejan leer ya? */
   releer(): boolean;
+  /** Cuándo se estrenó este almacén (ms), si se sabe. */
+  desde?: number | null;
   /** Lo que guardaba el motor web, el mes que se conserva. */
   viejo: Storage | null;
   /** Lo mismo, si después de mudarse se trabajó con una versión anterior (old-version.ts). */

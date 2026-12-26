@@ -79,7 +79,7 @@ impl Puente {
         let todo = self.almacen.leer();
         let avisos: Vec<_> = todo.avisos.iter().map(|a| serde_json::json!({ "caja": a.caja, "de": a.de })).collect();
         let datos = serde_json::json!({
-            "tilde": "ñ", "llave": self.llave, "mudar": mudar, "viejo": self.almacen.queda_lo_viejo(), "n": todo.n, "mapa": todo.mapa, "avisos": avisos, "sinLeer": todo.sin_leer,
+            "tilde": "ñ", "llave": self.llave, "mudar": mudar, "viejo": self.almacen.queda_lo_viejo(), "desde": self.almacen.desde(), "n": todo.n, "mapa": todo.mapa, "avisos": avisos, "sinLeer": todo.sin_leer,
             "archivos": self.almacen.archivos(), "nombre": nombre_max(self.almacen.raiz()), "raiz": if cfg!(target_os = "android") { self.almacen.raiz().to_string_lossy() } else { "".into() },
         });
         inyectar(html, &datos.to_string(), &self.sello)

@@ -362,6 +362,8 @@
       window.dispatchEvent(new CustomEvent('frame:archivo', { detail: null }));
       return r === '0' ? '' : r || 'disco';
     },
+    /** Cuándo se estrenó este almacén (ms), si se sabe. */
+    desde: D.desde,
     /** Lo que guardaba el motor web, el mes que se conserva. */
     viejo: D.viejo ? real : null,
     /** Y si después de mudarse se trabajó con una versión anterior. `yaEsta`, al recogerlo. */

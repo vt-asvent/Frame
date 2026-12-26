@@ -1,6 +1,8 @@
 // Frame nunca usa sus datos leídos en otra codificación. La página los lleva dentro (megas), delante de su `<meta charset>`, y el motor
 // no la espera: hasta llegar a ella leía «MatemÃ¡tica». En un celular pasó de verdad: Frame lo tomó por cambios y lo subió (2.0.5).
 //   DIST=<dist>  SERVIR=<servir.exe>  node pruebas/tildes.mjs
+import { writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { abrirApp, espera, mirar, tarea, terminar } from './app.mjs';
 
 const NOMBRE = 'Matemática, ñandú y 日本 🎵', LARGO = `${'a'.repeat(32_000)}ñ`.repeat(60);
@@ -21,5 +23,14 @@ try {
   await app.matarYabrir();
   await bien('tras escribir y un cierre brusco');
   mirar('en el disco no hay ni una letra estropeada', app.enElDisco('Matemática') && !app.enElDisco('MatemÃ'));
+
+  // Quien trabajó con la 2.0.4 o la 2.0.5 y se quedó con las letras cambiadas: al abrir esta, vuelven a ser las suyas.
+  await app.ev(`(() => { for (const k of Object.keys(localStorage)) if (/^(courses|tasks)_/.test(k)) localStorage.setItem(k, new TextDecoder('windows-1252').decode(new TextEncoder().encode(localStorage.getItem(k)))); return window.__almacen.confirmar(); })()`);
+  await app.matarYabrir();
+  mirar('sin saber que las estrenó con ellas, no se toca nada', (await app.lee('courses'))[0].name.startsWith('MatemÃ'));
+  writeFileSync(path.join(app.carpeta, 'mudado'), String(Date.UTC(2026, 11, 26, 3)));
+  await app.matarYabrir();
+  await bien('a quien le quedaron cambiadas');
+  mirar('y se queda hecho', app.enElDisco('lettersMended') && !app.enElDisco('"MatemÃ'));
 } catch (e) { mirar('llegó al final', false, e.stack); } finally { await app.fin(); }
 terminar();

@@ -110,6 +110,12 @@ const recovered =
       }).catch((error) => console.error('Lo hecho con la versión anterior sigue allí', error))
     : null;
 
+/** Hasta la 2.0.6, publicada ese día, Frame podía leer mal su propia página: a quien la estrenó antes se le repasa lo guardado. */
+const mended =
+  !locked && windowLabel === 'main' && store?.desde && store.desde < Date.UTC(2026, 11, 26, 20, 34) && localStorage.getItem('lettersMended') === null
+    ? import('@/lib/mend-letters').then(({ mendLetters }) => mendLetters()).catch(() => undefined)
+    : null;
+
 // Fallos que React no ve (promesas sin atender, errores en manejadores): se
 // reportan con su mensaje para poder enterarse de que algo se rompe en el
 // equipo de un estudiante. Solo en la ventana principal, y con tope por
@@ -162,7 +168,7 @@ function LangRoot() {
 
 // El diccionario del idioma guardado se carga antes del primer pintado: nunca
 // se ve un parpadeo en el otro idioma.
-void Promise.all([prepareLang(), store?.deAntes ? recovered : null]).finally(() => {
+void Promise.all([prepareLang(), store?.deAntes ? recovered : null, mended]).finally(() => {
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
       {locked || missing ? <WaitingForData store={store} /> : <LangRoot />}

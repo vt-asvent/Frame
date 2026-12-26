@@ -216,11 +216,15 @@ impl Almacen {
         self.raiz.join(MUDADO).exists()
     }
 
+    /// Cuándo se estrenó. Nada, si no se sabe.
+    pub fn desde(&self) -> Option<u64> {
+        fs::read_to_string(self.raiz.join(MUDADO)).ok()?.trim().parse().ok()
+    }
+
     /// ¿Se conserva todavía lo que había en el motor web?
     pub fn queda_lo_viejo(&self) -> bool {
-        let desde = fs::read_to_string(self.raiz.join(MUDADO)).ok().and_then(|t| t.trim().parse::<u64>().ok());
         // Sin fecha no se sabe: se conserva. Con el reloj atrasado, también.
-        desde.is_none_or(|d| ahora_ms() < d.saturating_add(VIEJO_MS))
+        self.desde().is_none_or(|d| ahora_ms() < d.saturating_add(VIEJO_MS))
     }
 
     /// Las que se ven: las que su dueño eliminó ya no son de nadie.
