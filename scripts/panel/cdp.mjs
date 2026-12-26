@@ -4,14 +4,14 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 
-const EDGE = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe'].find((file) => existsSync(file));
+const EDGE = [process.env.NAVEGADOR, 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome', '/usr/bin/chromium'].find((file) => file && existsSync(file));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function launch({ profile, width = 1440, height = 900, scale = 1 } = {}) {
   profile = path.resolve(profile ?? `.edge-${Date.now()}`);
   mkdirSync(profile, { recursive: true });
   try { (await import('node:fs')).rmSync(path.join(profile, 'DevToolsActivePort'), { force: true }); } catch {}
-  if (!EDGE) throw new Error('No se encontró Microsoft Edge en este equipo.');
+  if (!EDGE) throw new Error('No hay Edge ni Chrome (di dónde está en NAVEGADOR)');
   const proc = spawn(EDGE, [
     '--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0',
     '--no-first-run', '--no-default-browser-check', '--disable-extensions',
