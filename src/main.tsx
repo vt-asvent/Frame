@@ -112,7 +112,7 @@ const recovered =
 
 /** Hasta la 2.0.6, publicada ese día, Frame podía leer mal su propia página: a quien la estrenó antes se le repasa lo guardado. */
 const mended =
-  !locked && windowLabel === 'main' && store?.desde && store.desde < Date.UTC(2026, 11, 26, 20, 34) && localStorage.getItem('lettersMended') === null
+  !locked && !isMiniTimerWindow && !isSchedulePeekWindow && store?.desde && store.desde < Date.UTC(2026, 11, 26, 20, 34) && localStorage.getItem('lettersMended') === null
     ? import('@/lib/mend-letters').then(({ mendLetters }) => mendLetters()).catch(() => undefined)
     : null;
 
