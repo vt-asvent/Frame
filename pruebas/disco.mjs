@@ -117,7 +117,7 @@ export function crearDisco() {
   d.pedir = (_llave, orden, cuerpo) => d.falla?.(orden, cuerpo) ?? ordenes[orden]?.(cuerpo) ?? 'lote';
   /** Lo que Rust pone en la página al abrirla. */
   d.datos = (llave = 'x') => JSON.stringify({
-    llave, mudar: !d.estrenado, viejo: d.viejo, n: d.n, mapa: d.mapa, avisos: [], sinLeer: d.sinLeer, nombre: 74,
+    tilde: 'ñ', llave, mudar: !d.estrenado, viejo: d.viejo, n: d.n, mapa: d.mapa, avisos: [], sinLeer: d.sinLeer, nombre: 74,
     archivos: Object.fromEntries([...new Set([...d.archivos.keys()].map((c) => partir(c).persona))].map((p) => [p, lista(p)])),
   });
   d.fetch = async (direccion) => {
@@ -135,7 +135,7 @@ export function crearDisco() {
 
 /** Pone el almacén en la página de `contexto`, que ya tiene documento y el almacén del motor web. */
 export function entrar(contexto, disco) {
-  const nodo = { textContent: disco.datos(), remove: () => undefined };
+  const nodo = { textContent: disco.datos(), getAttribute: () => 'ñ', remove: () => undefined };
   contexto.document.getElementById = (id) => (id === 'frame-almacen' ? nodo : null);
   puente.runInContext(contexto);
 }

@@ -10,6 +10,14 @@
   if (!nodo) return;
   var D = JSON.parse(nodo.textContent);
   nodo.remove();
+  // Si el motor leyó la página en otra codificación, aunque sea solo un trozo, aquí cada tilde es otra cosa, y usarla sería
+  // guardarla y subirla así. Se pide otra vez; y si no hay manera, Frame no se abre (main.tsx): los datos siguen bien en el disco.
+  if (nodo.getAttribute('data-tilde') !== '\u00f1' || D.tilde !== '\u00f1') {
+    var veces = Number(sessionStorage.getItem('leida-mal'));
+    sessionStorage.setItem('leida-mal', veces + 1);
+    if (veces < 9) location.reload();
+    return;
+  }
   var real = window.localStorage;
   var vivo = new Map();
   /** Lo que el disco ya tiene, y su huella si ya se calculó: de aquí salen los parches. */
@@ -24,7 +32,7 @@
   var pendiente = 0;
   var ultima = -Infinity;
   var orden = null;
-  var SEÑAL = 'deviceDataScoped';
+  var VIEJA = 'deviceDataScoped';
   var vuelta = false;
 
   /** De quién es cada nombre: los de una persona llevan su id (el de su cuenta, o las doce cifras de un invitado). */
@@ -273,10 +281,10 @@
     // Lo de antes se conserva un mes por si acaso, sin sus copias. Y sin una marca que las versiones de antes ponen siempre
     // al abrirse: si vuelve a estar, alguien trabajó con una de ellas después de mudarse (lib/old-version.ts).
     Object.keys(real).forEach(function (k) { if (/__bak$/.test(k)) real.removeItem(k); });
-    real.removeItem(SEÑAL);
+    real.removeItem(VIEJA);
   } else {
     Object.keys(D.mapa).forEach(function (k) { vivo.set(k, D.mapa[k]); });
-    vuelta = real.getItem(SEÑAL) !== null;
+    vuelta = real.getItem(VIEJA) !== null;
     if (!D.viejo && !vuelta && real.length) real.clear();
   }
   // La sesión, en un solo sitio.
@@ -360,7 +368,7 @@
     deAntes: vuelta ? real : null,
     yaEsta: function () {
       api.deAntes = null;
-      real.removeItem(SEÑAL);
+      real.removeItem(VIEJA);
     },
     llega: llega,
     archivos: archivos,

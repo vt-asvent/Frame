@@ -2,7 +2,7 @@
 // llegar a la nube de verdad. Sin dependencias: habla con el navegador por su protocolo de depuración.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -94,6 +94,9 @@ export async function abrirNavegador({ ancho = 1366, alto = 768, args = [], movi
   const programa = PROGRAMAS.find((p) => p && existsSync(p));
   if (!programa) throw new Error('No hay Edge ni Chrome (di dónde está en NAVEGADOR)');
   const perfil = mkdtempSync(path.join(os.tmpdir(), 'frame-navegador-'));
+  // Sin adivinar en qué está escrita una página que no lo dice, como el motor de Android: aquí tampoco puede pasar por buena.
+  mkdirSync(path.join(perfil, 'Default'));
+  writeFileSync(path.join(perfil, 'Default/Preferences'), JSON.stringify({ webkit: { webprefs: { uses_universal_detector: false } }, intl: { charset_default: 'windows-1252' } }));
   const proceso = spawn(programa, ['--headless=new', `--user-data-dir=${perfil}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
     '--mute-audio', '--disable-background-networking', '--disable-sync', '--disable-component-update', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', `--window-size=${ancho},${alto}`, ...args, 'about:blank'], { stdio: 'ignore' });
   const nota = path.join(perfil, 'DevToolsActivePort');

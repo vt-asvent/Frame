@@ -136,6 +136,7 @@ pub fn con_datos<'a, R: Runtime, M: Manager<R>>(
         // Solo la página de la ventana: un marco que la pidiera dentro de otra recibe la interfaz sin nada.
         let es_pagina = respuesta.headers().get(header::CONTENT_TYPE).is_some_and(|t| t.as_bytes().starts_with(b"text/html"));
         if es_pagina && cabecera("sec-fetch-dest").is_none_or(|d| d == "document") {
+            respuesta.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
             if let (Some(puente), Ok(html)) = (PUENTE.get(), std::str::from_utf8(respuesta.body())) {
                 let pagina = puente.pagina(html, quien == "main");
                 let politica = respuesta.headers().get(header::CONTENT_SECURITY_POLICY).and_then(|v| v.to_str().ok()).map(|v| puente.permiso(v));

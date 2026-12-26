@@ -157,7 +157,7 @@ export async function abrir() {
   g.fetch = (direccion) => disco.fetch(direccion);
   g.FrameAlmacen = { pedir: (llave, ...x) => (llave === String(vuelta) ? disco.pedir(llave, ...x) : '') };
   Object.defineProperty(g, 'localStorage', { configurable: true, writable: true, value: motor });
-  const nodo = { textContent: disco.datos(esta), remove() {} };
+  const nodo = { textContent: disco.datos(esta), getAttribute: () => 'ñ', remove() {} };
   g.document.getElementById = () => nodo;
   puente.runInThisContext();
   const de = (nombre) => import(pathToFileURL((CAPA && enCarpeta(CAPA, nombre)) || enCarpeta(SRC, nombre)).href + `?v=${vuelta}`);

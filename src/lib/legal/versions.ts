@@ -11,6 +11,6 @@
 export const TERMS_VERSION = __ANDROID__ ? '6.3' : '6.2';
 /** Desde cuándo rige: la fecha en que cambió el texto, no la de cada compilación. Es la misma que enseña la web. */
 export const TERMS_DATE = '2026-11-14';
-export const INFO_VERSION = '7.0';
+export const INFO_VERSION = '7.1';
 export const SUPPORT_VERSION = '3.5';
 export const SUPPORT_DATE = '2026-12-26';
