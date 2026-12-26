@@ -2312,7 +2312,6 @@ const EN: Record<string, string> = {
   "Ya no pueden entrar a Frame. Para volver a usarlos, conéctalos con un código nuevo.": "They can no longer get into Frame. To use them again, connect them with a new code.",
   "No se pudieron desconectar": "Couldn’t disconnect them",
   "Responde este equipo.": "This computer answers.",
-  "Ahora responde la Frame de tu celular; este equipo, si esa se cierra.": "Your phone’s Frame answers now; this computer will if that one closes.",
   "Ahora responde Frame en otro equipo; este, si esa se cierra.": "Frame on another device answers now; this one will if that one closes.",
   "Chats en la web": "Web chats",
   "claude.ai (en la web, el escritorio y el celular), ChatGPT y otros chats con conectores llegan a Frame a través de su nube, que pasa cada llamada sin guardarla. Frame tiene que estar abierta.": "claude.ai (on the web, desktop and phone), ChatGPT and other chats with connectors reach Frame through its cloud, which passes each call along without storing it. Frame has to be open.",
@@ -3141,6 +3140,8 @@ const EN: Record<string, string> = {
   "Frame no puede leer «{name}» en este equipo.": "Frame can’t read “{name}” on this device.",
   "un adjunto": "an attachment",
   "«{name}» pesa demasiado para Wire: lleva archivos de hasta 300 MB.": "“{name}” is too big for Wire: it carries files up to 300 MB.",
+  "más de la mitad del texto de «{name}»": "more than half of the text of “{name}”",
+  "la marca de «{name}» del {date}": "the check mark for “{name}” on {date}",
 };
 
 export default EN;

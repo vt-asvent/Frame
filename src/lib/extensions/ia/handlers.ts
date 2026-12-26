@@ -89,12 +89,14 @@ const readWhole = new Map<string, string>();
 const wholeKey = (env: IaEnv, kind: TextKind, id: string) => `${env.client}|${kind}|${id}`;
 
 /** Antes de reemplazar un texto: que el chat lo haya visto entero, que quepa, y que quede guardado cómo estaba. */
-function replaceText(env: IaEnv, kind: TextKind, id: string, name: string, current: string | undefined, next: string): string {
+async function replaceText(env: IaEnv, kind: TextKind, id: string, name: string, current: string | undefined, next: string): Promise<string> {
   const text = (current ?? '').trim();
   if (next.length > MAX_TEXT) fail(`No se cambió nada: el texto tiene ${next.length} caracteres y el máximo es ${MAX_TEXT}.`);
   if (text.length > SHOWN[kind] && readWhole.get(wholeKey(env, kind, id)) !== text) {
     fail(`No se cambió nada: ese texto tiene ${text.length} caracteres y lo viste recortado, o cambió después de leerlo. Léelo entero con leer_texto (tipo «${kind}», id «${id}») y envía el texto completo ya corregido.`);
   }
+  // Dejarlo en menos de la mitad es borrar, se llame como se llame: lo decide la persona.
+  if (text.length > 200 && next.length < text.length / 2 && !(await env.confirm(tr('más de la mitad del texto de «{name}»', { name: clip(name, 80) })))) fail('El usuario no lo permitió.');
   if (text && text !== next) env.keep({ at: new Date().toISOString(), client: env.client, kind, id, name: clip(name, 80), text });
   readWhole.set(wholeKey(env, kind, id), next);
   return next;
@@ -417,12 +419,15 @@ const HANDLERS: Record<string, Handler> = {
     const week = localDayKey(addDays(now, 7));
     const pending = [...ctx.tasks].sort(pendingSort);
     const dueDay = (t: Task) => (t.dueDate ? localDayKey(t.dueDate) : '');
+    // Las vencidas pueden ser cientos: las veinte últimas y cuántas hay; con listar_tareas se ven todas.
+    const overdue = pending.filter((t) => dueDay(t) && dueDay(t) < today).sort((a, b) => dueDay(b).localeCompare(dueDay(a)));
     const studied = ctx.studySessions.filter((s) => localDayKey(s.startTime) === today).reduce((sum, s) => sum + sessionMinutes(s), 0);
     return json(
       withoutEmpty({
         ahora: `${WEEKDAYS[now.getDay()]} ${format(now, 'yyyy-MM-dd HH:mm')}`,
         usuario: ctx.userProfile?.username ? usernameLabel(ctx.userProfile.username) : undefined,
-        vencidas: pending.filter((t) => dueDay(t) && dueDay(t) < today).map(taskView),
+        vencidas: overdue.slice(0, 20).map(taskView),
+        total_vencidas: overdue.length > 20 ? overdue.length : undefined,
         vencen_hoy: pending.filter((t) => dueDay(t) === today).map(taskView),
         proximos_7_dias: pending.filter((t) => dueDay(t) > today && dueDay(t) <= week).map(taskView),
         sin_fecha: pending.filter((t) => !t.dueDate).length,
@@ -482,14 +487,14 @@ const HANDLERS: Record<string, Handler> = {
     return json({ creada: true, id, asignatura: course?.name ?? 'sin asignatura (Inicio)' });
   },
 
-  editar_tarea: (args, env) => {
+  editar_tarea: async (args, env) => {
     const ctx = env.ctx();
     const task = byId(ctx.tasks, required(args, 'id'), 'ninguna tarea pendiente');
     const updates: Partial<Task> = {};
     const name = str(args, 'nombre')?.trim();
     if (name) updates.name = clip(name, 300);
     const description = str(args, 'descripcion');
-    if (description !== undefined) updates.description = replaceText(env, 'tarea', task.id, task.name, task.description, description.trim());
+    if (description !== undefined) updates.description = await replaceText(env, 'tarea', task.id, task.name, task.description, description.trim());
     const due = dueArg(args, 'fecha_limite');
     if (due !== undefined) updates.dueDate = due;
     const priority = choice(args, 'prioridad', TASK_PRIORITIES);
@@ -677,13 +682,14 @@ const HANDLERS: Record<string, Handler> = {
     return json({ editado: true, habito: habitView({ ...habit, ...updates }, new Date()) });
   },
 
-  marcar_habito: (args, env) => {
+  marcar_habito: async (args, env) => {
     const ctx = env.ctx();
     const habit = byId(ctx.habits, required(args, 'id'), 'ningún hábito');
     const day = dayArg(args, 'fecha') ?? localDayKey(new Date());
     if (day > localDayKey(new Date())) fail('No se puede marcar un día que aún no llega.');
     const done = flag(args, 'hecho') ?? true;
     const has = habit.completedOn.includes(day);
+    if (!done && has && day < localDayKey(new Date()) && !(await env.confirm(tr('la marca de «{name}» del {date}', { name: habit.name, date: day })))) fail('El usuario no lo permitió.');
     if (done !== has) {
       ctx.updateHabit(habit.id, markHabitDay(habit, day, done));
       env.notice(done ? tr('marcó «{name}» como hecho', { name: habit.name }) : tr('quitó la marca de «{name}»', { name: habit.name }));
@@ -737,7 +743,7 @@ const HANDLERS: Record<string, Handler> = {
     return json({ creado: true, id: created?.id });
   },
 
-  editar_evento: (args, env) => {
+  editar_evento: async (args, env) => {
     const ctx = env.ctx();
     const event = byId(ctx.localEvents, required(args, 'id'), 'ningún evento');
     const updates: Partial<Omit<LocalCalendarEvent, 'id'>> = {};
@@ -762,7 +768,7 @@ const HANDLERS: Record<string, Handler> = {
     const kindLabel = str(args, 'nombre_tipo')?.trim();
     if (kindLabel !== undefined) updates.kindLabel = kindLabel || undefined;
     const description = str(args, 'descripcion');
-    if (description !== undefined) updates.description = replaceText(env, 'evento', event.id, event.title, event.description, description.trim()) || undefined;
+    if (description !== undefined) updates.description = (await replaceText(env, 'evento', event.id, event.title, event.description, description.trim())) || undefined;
     const color = colorArg(args);
     if (color) updates.color = color;
     if (Object.keys(updates).length === 0) fail('No se indicó nada que cambiar.');
@@ -793,7 +799,7 @@ const HANDLERS: Record<string, Handler> = {
     });
   },
 
-  editar_sesion: (args, env) => {
+  editar_sesion: async (args, env) => {
     const ctx = env.ctx();
     const session = byId(ctx.studySessions, required(args, 'id'), 'ninguna sesión');
     if (!isSessionEditable(session)) fail('Solo se pueden corregir las sesiones de hoy.');
@@ -804,7 +810,7 @@ const HANDLERS: Record<string, Handler> = {
       perception: perception ?? session.perception,
       subjects: session.subjects,
       subjectIds: session.subjectIds,
-      notes: notes !== undefined ? replaceText(env, 'sesion', session.id, session.subjects?.join(', ') ?? '', session.notes, notes.trim()) : session.notes,
+      notes: notes !== undefined ? await replaceText(env, 'sesion', session.id, session.subjects?.join(', ') ?? '', session.notes, notes.trim()) : session.notes,
     });
     if (!ok) fail('Frame no dejó corregirla (ya está cerrada).');
     env.notice(tr('corrigió una sesión de estudio'));
@@ -865,7 +871,7 @@ const HANDLERS: Record<string, Handler> = {
     return json({ creado: true, id: created?.id });
   },
 
-  editar_recurso: (args, env) => {
+  editar_recurso: async (args, env) => {
     const ctx = env.ctx();
     const note = byId(ctx.notes, required(args, 'id'), 'ningún recurso');
     if (note.kind === 'file' && args.enlace !== undefined) fail('Un archivo no tiene enlace.');
@@ -873,7 +879,7 @@ const HANDLERS: Record<string, Handler> = {
     const content = str(args, 'texto');
     if (content !== undefined && content.trim()) {
       const name = note.fileName || note.url || richNoteToPlain(note.content ?? '').split('\n')[0];
-      updates.content = replaceText(env, 'recurso', note.id, name, note.content, content.trim());
+      updates.content = await replaceText(env, 'recurso', note.id, name, note.content, content.trim());
     }
     const link = linkArg(args);
     if (link) {

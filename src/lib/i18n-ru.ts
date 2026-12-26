@@ -2310,7 +2310,6 @@ const DICT: Record<string, string> = {
   "Ya no pueden entrar a Frame. Para volver a usarlos, conéctalos con un código nuevo.": "Они больше не могут заходить во Frame. Чтобы снова ими пользоваться, подключи их с новым кодом.",
   "No se pudieron desconectar": "Не удалось отключить",
   "Responde este equipo.": "Отвечает это устройство.",
-  "Ahora responde la Frame de tu celular; este equipo, si esa se cierra.": "Сейчас отвечает Frame на твоём телефоне; это устройство — если она закроется.",
   "Ahora responde Frame en otro equipo; este, si esa se cierra.": "Сейчас отвечает Frame на другом устройстве; это — если та закроется.",
   "Chats en la web": "Чаты в интернете",
   "claude.ai (en la web, el escritorio y el celular), ChatGPT y otros chats con conectores llegan a Frame a través de su nube, que pasa cada llamada sin guardarla. Frame tiene que estar abierta.": "claude.ai (в браузере, на компьютере и на телефоне), ChatGPT и другие чаты с коннекторами попадают во Frame через её облако, которое передаёт каждый вызов, не сохраняя его. Frame должна быть открыта.",
@@ -3139,6 +3138,8 @@ const DICT: Record<string, string> = {
   "Frame no puede leer «{name}» en este equipo.": "Frame не может прочитать «{name}» на этом устройстве.",
   "un adjunto": "вложение",
   "«{name}» pesa demasiado para Wire: lleva archivos de hasta 300 MB.": "«{name}» слишком большой для Wire: он переносит файлы до 300 МБ.",
+  "más de la mitad del texto de «{name}»": "больше половины текста «{name}»",
+  "la marca de «{name}» del {date}": "отметку «{name}» за {date}",
 };
 
 export default DICT;

@@ -38,6 +38,8 @@ interface BridgeCall {
   tool: string;
   args: unknown;
   client?: string;
+  /** Hasta cuándo espera quien llamó (ms). */
+  until?: number;
 }
 
 interface Pending {
@@ -58,6 +60,8 @@ export interface IaActivity {
 export const IA_ACTIVITY_CHANGED = 'frame-ia-activity';
 /** Por debajo de los 60 s tras los que un cliente MCP da la petición por perdida. */
 const CONFIRM_MS = 50_000;
+/** Lo que se le deja a la respuesta para llegar a tiempo. */
+const REPLY_MS = 2000;
 const MAX_LOG = 30;
 
 /** El nombre de la IA tal como lo verá el usuario. */
@@ -164,7 +168,9 @@ export default function IaRuntime() {
     return run;
   }, []);
 
-  const execute = async (tool: string, args: unknown, rawClient: string | undefined, via?: 'nube'): Promise<CloudReply> => {
+  const execute = async (tool: string, args: unknown, rawClient: string | undefined, via?: 'nube', until = Date.now() + CONFIRM_MS + REPLY_MS): Promise<CloudReply> => {
+    // Le tocó el turno cuando quien llamó ya lo daba por fallido: hacerlo ahora sería hacerlo dos veces.
+    if (Date.now() > until - REPLY_MS) return { ok: false, error: 'Frame no llegó a tiempo y no hizo nada. Inténtalo otra vez.' };
     const client = clientLabel(rawClient);
     const env: IaEnv = {
       client,
@@ -184,7 +190,7 @@ export default function IaRuntime() {
             setPending(null);
             resolve(ok);
           };
-          const timer = window.setTimeout(() => finish(false), CONFIRM_MS);
+          const timer = window.setTimeout(() => finish(false), Math.min(CONFIRM_MS, until - REPLY_MS - Date.now()));
           setPending({ client, what, resolve: finish });
           void invoke('focus_main_window').catch(() => undefined);
         }),
@@ -209,7 +215,7 @@ export default function IaRuntime() {
       if (disposed) return;
       const call = event.payload;
       void enqueue(async () => {
-        const reply = await executeRef.current(call.tool, call.args, call.client);
+        const reply = await executeRef.current(call.tool, call.args, call.client, undefined, call.until);
         await invoke('ia_bridge_reply', { id: call.id, reply }).catch(() => undefined);
       }).catch(() => undefined);
     });
@@ -222,7 +228,10 @@ export default function IaRuntime() {
   // Y las de los chats de la web, por el relé (en la misma cola).
   useEffect(() => {
     if (!on || !account || !cloudOn) return;
-    return startCloudLink((call) => enqueue(() => executeRef.current(call.tool, call.args, call.client, 'nube')));
+    return startCloudLink((call) => {
+      const until = Date.now() + CONFIRM_MS + REPLY_MS;
+      return enqueue(() => executeRef.current(call.tool, call.args, call.client, 'nube', until));
+    });
   }, [on, account, cloudOn, uid, enqueue]);
 
   return (

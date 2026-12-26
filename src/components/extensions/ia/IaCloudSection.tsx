@@ -216,9 +216,7 @@ export function IaCloudSection() {
       ? null
       : responder.id === me
         ? tr('Responde este equipo.')
-        : responder.platform === 'android'
-          ? tr('Ahora responde la Frame de tu celular; este equipo, si esa se cierra.')
-          : tr('Ahora responde Frame en otro equipo; este, si esa se cierra.');
+        : tr('Ahora responde Frame en otro equipo; este, si esa se cierra.');
 
   return (
     <section className="space-y-2.5 rounded-lg border p-3">

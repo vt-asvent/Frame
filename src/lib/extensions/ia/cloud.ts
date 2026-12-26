@@ -105,7 +105,6 @@ function setState(next: LinkState) {
   for (const watch of watchers) watch(next);
 }
 
-const platform = () => (/android/i.test(navigator.userAgent) ? 'android' : 'windows');
 
 function clip(reply: CloudReply): CloudReply {
   if (!reply.ok || reply.text.length <= MAX_REPLY) return reply;
@@ -186,7 +185,7 @@ export function startCloudLink(onCall: (call: CloudCall) => Promise<CloudReply>)
       ws.send(
         JSON.stringify({
           t: 'hello',
-          device: { id: deviceId(), name: platform() === 'android' ? 'Android' : 'Windows', platform: platform() },
+          device: { id: deviceId(), name: 'Windows', platform: 'windows' },
           version: APP_VERSION,
           tools: IA_TOOLS,
           instructions: IA_INSTRUCTIONS,

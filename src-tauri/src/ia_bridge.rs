@@ -179,9 +179,11 @@ fn serve(stream: TcpStream, dispatch: &Dispatch, token: &str) -> std::io::Result
         let id = NEXT_CALL.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::channel();
         pending().lock().unwrap().insert(id, tx);
-        let payload = json!({ "id": id, "tool": request["tool"], "args": request["args"], "client": request["client"] });
+        // Hasta cuándo hay alguien esperando: lo que llegue tarde a su turno ya no se hace (se habría dado por fallido).
+        let until = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default() + CALL_TIMEOUT;
+        let payload = json!({ "id": id, "tool": request["tool"], "args": request["args"], "client": request["client"], "until": until.as_millis() as u64 });
         let reply = match dispatch(payload) {
-            Ok(()) => rx.recv_timeout(CALL_TIMEOUT).unwrap_or_else(|_| json!({ "ok": false, "error": "Frame no respondió a tiempo." })),
+            Ok(()) => rx.recv_timeout(CALL_TIMEOUT).unwrap_or_else(|_| json!({ "ok": false, "error": "Frame no respondió a tiempo. Comprueba si se hizo antes de repetirlo." })),
             Err(e) => json!({ "ok": false, "error": e }),
         };
         pending().lock().unwrap().remove(&id);
@@ -402,15 +404,44 @@ fn load_tools(dir: &Option<PathBuf>) -> (Value, String) {
 struct Bridge {
     port: u16,
     token: String,
+    pid: u32,
+}
+
+/// ¿Sigue siendo Frame quien dejó escrito ese puerto? Al cerrarse, el archivo se queda (para poder abrirla desde la IA), y
+/// otro programa podría estar escuchando ahí.
+#[cfg(windows)]
+fn is_frame(pid: u32) -> bool {
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+    let mut buffer = [0u16; 1024];
+    let mut len = buffer.len() as u32;
+    let path = unsafe {
+        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+        let read = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &mut len);
+        let _ = CloseHandle(process);
+        if read.is_err() {
+            return false;
+        }
+        PathBuf::from(String::from_utf16_lossy(&buffer[..len as usize]))
+    };
+    path.file_name().is_some_and(|name| std::env::current_exe().ok().and_then(|me| me.file_name().map(|mine| mine.eq_ignore_ascii_case(name))).unwrap_or(false))
+}
+#[cfg(not(windows))]
+fn is_frame(_pid: u32) -> bool {
+    true
 }
 
 fn read_bridge(dir: &Option<PathBuf>) -> Option<Bridge> {
     let text = std::fs::read_to_string(dir.as_ref()?.join("bridge.json")).ok()?;
     let v: Value = serde_json::from_str(&text).ok()?;
-    Some(Bridge { port: v["port"].as_u64()? as u16, token: v["token"].as_str()?.to_string() })
+    Some(Bridge { port: v["port"].as_u64()? as u16, token: v["token"].as_str()?.to_string(), pid: v["pid"].as_u64().unwrap_or(0) as u32 })
 }
 
 fn connect(bridge: &Bridge) -> Option<TcpStream> {
+    if !is_frame(bridge.pid) {
+        return None;
+    }
     TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], bridge.port)), Duration::from_millis(1500)).ok()
 }
 
@@ -473,8 +504,15 @@ pub fn run_stdio() {
     let dir = dir_from_env();
     let stdin = std::io::stdin();
     let mut input = stdin.lock();
-    let mut out = std::io::stdout();
     let mut client = String::from("IA");
+    // Una llamada puede tardar (la confirmación en pantalla): cada una va por su lado, y el resto se contesta mientras.
+    let reply_to = |id: Value, result: Result<Value, (i64, String)>| {
+        let message = match result {
+            Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+            Err((code, message)) => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } }),
+        };
+        send(&mut std::io::stdout().lock(), &message);
+    };
 
     loop {
         let line = match read_line(&mut input) {
@@ -487,7 +525,7 @@ pub fn run_stdio() {
         let message: Value = match serde_json::from_str(&line) {
             Ok(v) => v,
             Err(_) => {
-                send(&mut out, &json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": "Parse error" } }));
+                reply_to(Value::Null, Err((-32700, "Parse error".to_string())));
                 continue;
             }
         };
@@ -512,28 +550,29 @@ pub fn run_stdio() {
             "ping" => Ok(json!({})),
             "tools/list" => Ok(json!({ "tools": load_tools(&dir).0 })),
             "tools/call" => {
-                let name = params["name"].as_str().unwrap_or("");
+                let name = params["name"].as_str().unwrap_or("").to_string();
                 let args = params.get("arguments").cloned().unwrap_or(json!({}));
+                let (dir, client) = (dir.clone(), client.clone());
+                std::thread::spawn(move || {
                 let reply = if name == "estado_de_frame" {
                     match read_bridge(&dir) {
                         Some(_) => Ok(json!({ "ok": true, "text": "Frame está lista." })),
                         None => Err(OFFLINE.to_string()),
                     }
                 } else {
-                    call_frame(&dir, name, &args, &client)
+                    call_frame(&dir, &name, &args, &client)
                 };
-                Ok(match reply {
+                reply_to(id, Ok(match reply {
                     Ok(v) if v["ok"].as_bool() == Some(true) => json!({ "content": [{ "type": "text", "text": v["text"].as_str().unwrap_or("Hecho.") }] }),
                     Ok(v) => json!({ "content": [{ "type": "text", "text": v["error"].as_str().unwrap_or("Frame no pudo hacerlo.") }], "isError": true }),
                     Err(e) => json!({ "content": [{ "type": "text", "text": e }], "isError": true }),
-                })
+                }));
+                });
+                continue;
             }
             _ => Err((-32601, "Method not found".to_string())),
         };
-        match result {
-            Ok(result) => send(&mut out, &json!({ "jsonrpc": "2.0", "id": id, "result": result })),
-            Err((code, message)) => send(&mut out, &json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })),
-        }
+        reply_to(id, result);
     }
 }
 

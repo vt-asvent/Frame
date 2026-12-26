@@ -2310,7 +2310,6 @@ const DICT: Record<string, string> = {
   "Ya no pueden entrar a Frame. Para volver a usarlos, conéctalos con un código nuevo.": "これらはもう Frame に入れません。再び使うには、新しいコードで接続してください。",
   "No se pudieron desconectar": "接続を解除できませんでした",
   "Responde este equipo.": "この端末が応答します。",
-  "Ahora responde la Frame de tu celular; este equipo, si esa se cierra.": "今はスマートフォンの Frame が応答します。それが閉じたら、この端末が応答します。",
   "Ahora responde Frame en otro equipo; este, si esa se cierra.": "今は別の端末の Frame が応答します。それが閉じたら、この端末が応答します。",
   "Chats en la web": "Web のチャット",
   "claude.ai (en la web, el escritorio y el celular), ChatGPT y otros chats con conectores llegan a Frame a través de su nube, que pasa cada llamada sin guardarla. Frame tiene que estar abierta.": "claude.ai（Web、デスクトップ、スマートフォン）、ChatGPT など、コネクタに対応したチャットは Frame のクラウド経由で Frame に届きます。クラウドは呼び出しを中継するだけで保存しません。Frame を開いておく必要があります。",
@@ -3139,6 +3138,8 @@ const DICT: Record<string, string> = {
   "Frame no puede leer «{name}» en este equipo.": "この端末で「{name}」を読み込めません。",
   "un adjunto": "添付ファイル",
   "«{name}» pesa demasiado para Wire: lleva archivos de hasta 300 MB.": "「{name}」は Wire には大きすぎます。扱えるのは 300 MB までです。",
+  "más de la mitad del texto de «{name}»": "「{name}」の文章の半分以上",
+  "la marca de «{name}» del {date}": "「{name}」の {date} のチェック",
 };
 
 export default DICT;
