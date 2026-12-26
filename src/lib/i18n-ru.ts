@@ -3140,6 +3140,9 @@ const DICT: Record<string, string> = {
   "«{name}» pesa demasiado para Wire: lleva archivos de hasta 300 MB.": "«{name}» слишком большой для Wire: он переносит файлы до 300 МБ.",
   "más de la mitad del texto de «{name}»": "больше половины текста «{name}»",
   "la marca de «{name}» del {date}": "отметку «{name}» за {date}",
+  "Desde: {date}": "С: {date}",
+  "Fechas que no se entendieron: {n} (por ejemplo, «{example}»). Esas filas entran sin fecha.": "Непонятые даты: {n} (например, «{example}»). Эти строки войдут без даты.",
+  " · ya está en Frame con otra fecha": " · уже есть в Frame с другой датой",
 };
 
 export default DICT;

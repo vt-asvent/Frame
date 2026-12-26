@@ -190,6 +190,8 @@ export function plannerFor(uid: string) {
       return task.id;
     },
 
+    /** Muchas de una vez (importar): la lista se escribe una sola vez. */
+    addTasks: (fresh: Omit<Task, 'id'>[]): boolean => edit(uid, 'tasks', (list) => [...list, ...fresh.map((t) => ({ ...t, id: crypto.randomUUID() }))]),
     updateTask: (id: string, updates: Partial<Task>): void => void edit(uid, 'tasks', change<Task>(id, updates)),
     updateTasksOrder: (ordered: Task[]): void => void edit(uid, 'tasks', (list) => withOrder(list, ordered)),
 

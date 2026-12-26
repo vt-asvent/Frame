@@ -3142,6 +3142,9 @@ const EN: Record<string, string> = {
   "«{name}» pesa demasiado para Wire: lleva archivos de hasta 300 MB.": "“{name}” is too big for Wire: it carries files up to 300 MB.",
   "más de la mitad del texto de «{name}»": "more than half of the text of “{name}”",
   "la marca de «{name}» del {date}": "the check mark for “{name}” on {date}",
+  "Desde: {date}": "From: {date}",
+  "Fechas que no se entendieron: {n} (por ejemplo, «{example}»). Esas filas entran sin fecha.": "Dates that couldn’t be understood: {n} (for example, “{example}”). Those rows come in without a date.",
+  " · ya está en Frame con otra fecha": " · already in Frame with another date",
 };
 
 export default EN;

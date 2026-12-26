@@ -14,15 +14,17 @@ import {
   NotionImportError,
   notionFingerprint,
   dueIso,
+  findDuplicates,
   guessMapping,
   interpretTable,
   readNotionFiles,
+  type Duplicate,
   type NotionItem,
   type NotionMapping,
   type NotionTable,
 } from '@/lib/extensions/notion-import';
-// Solo por su limpieza de lo guardado hasta la 1.6.1.
 import { DEFAULT_EVENT_COLOR } from '@/lib/calendar-events';
+import { localDayKey } from '@/lib/dates';
 import { extRead, extWrite } from '@/lib/extensions/store';
 import { cn } from '@/lib/utils';
 import { dateLocale, tr } from '@/lib/i18n';
@@ -90,7 +92,6 @@ function readJson<T>(key: string): T | null {
 /** Huellas guardadas, como mucho (las más antiguas salen primero). */
 const MAX_REMEMBERED = 20000;
 
-type Duplicate = 'frame' | 'file' | 'before' | null;
 
 /** Recuadro del panel de la extensión Notion (Ajustes → Extensiones). */
 export default function NotionImportDialog({
@@ -101,7 +102,7 @@ export default function NotionImportDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const setOpen = onOpenChange;
-  const { courses, tasks, archivedTasks, localEvents, addTask, addCourse, addLocalEvent, userProfile } = useCourse();
+  const { courses, tasks, archivedTasks, localEvents, addTasks, addCourse, changeEvents, userProfile } = useCourse();
   const { toast } = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
   const [tables, setTables] = useState<NotionTable[]>([]);
@@ -127,37 +128,26 @@ export default function NotionImportDialog({
   );
 
   /** Huellas de lo que ya está en Frame (tareas, también las archivadas, o fechas). */
-  const inFrame = useMemo(() => {
-    const set = new Set<string>();
-    if (importAs === 'tasks') {
-      for (const t of [...(tasks ?? []), ...(archivedTasks ?? [])]) {
-        set.add(notionFingerprint('tasks', t.name, t.dueDate ? format(new Date(t.dueDate), 'yyyy-MM-dd') : null));
-      }
-    } else {
-      for (const e of localEvents ?? []) set.add(notionFingerprint('events', e.title, e.endDate ?? e.date));
-    }
-    return set;
-  }, [importAs, tasks, archivedTasks, localEvents]);
+  const inFrame = useMemo(
+    () =>
+      importAs === 'tasks'
+        ? [...(tasks ?? []), ...(archivedTasks ?? [])].map((t) => notionFingerprint('tasks', t.name, t.dueDate ? localDayKey(t.dueDate) : null, t.courseName))
+        : (localEvents ?? []).map((e) => notionFingerprint('events', e.title, e.endDate ?? e.date)),
+    [importAs, tasks, archivedTasks, localEvents]
+  );
 
   /** Lo que se importó antes con la extensión (aunque luego se borrara). */
   // En Android, hasta la 2.0.3 estas huellas vivían en otra clave: siguen valiendo.
   const oldKey = `notionImported_${userProfile?.id ?? 'local'}`;
   const remembered = useMemo(
-    () => new Set([...extRead<string[]>(NOTION, rememberedKey, []), ...(readJson<string[]>(oldKey) ?? [])]),
+    () => [...extRead<string[]>(NOTION, rememberedKey, []), ...(readJson<string[]>(oldKey) ?? [])],
     [rememberedKey, oldKey, open]
   );
 
-  /** Por qué no conviene importar una fila: ya está, se repite en el archivo o ya se trajo antes. */
-  const duplicates = useMemo(() => {
-    const out = new Map<string, Duplicate>();
-    const seen = new Set<string>();
-    for (const item of items) {
-      const print = notionFingerprint(importAs, item.title, item.date);
-      out.set(item.key, inFrame.has(print) ? 'frame' : seen.has(print) ? 'file' : remembered.has(print) ? 'before' : null);
-      seen.add(print);
-    }
-    return out;
-  }, [items, importAs, inFrame, remembered]);
+  /** Por qué no conviene importar una fila. */
+  const duplicates = useMemo(() => findDuplicates(items, importAs, inFrame, remembered), [items, importAs, inFrame, remembered]);
+  /** Fechas escritas de una forma que no se entiende: esas filas entran sin ella, y se dice. */
+  const odd = useMemo(() => items.filter((i) => i.oddDate), [items]);
   const duplicateOf = (item: NotionItem): Duplicate => duplicates.get(item.key) ?? null;
   const selected = useMemo(
     () => picked ?? new Set(items.filter((i) => !i.done && !duplicates.get(i.key)).map((i) => i.key)),
@@ -239,13 +229,13 @@ export default function NotionImportDialog({
             if (course) created.set(plain(name), course);
           }
         }
-        chosen.forEach((item, n) => {
+        addTasks(chosen.map((item, n) => {
           const label = item.courseLabel ? plain(item.courseLabel.split(',')[0].trim().slice(0, 60)) : '';
           const course = (courses ?? []).find((c) => c.id === item.courseId) ?? created.get(label) ?? null;
-          const notes = [item.description, item.time ? tr('Hora: {time}', { time: item.time }) : '', !course && item.courseLabel ? tr('Notion: {courseLabel}', { courseLabel: item.courseLabel }) : '']
+          const notes = [item.description, item.startDate ? tr('Desde: {date}', { date: dayLabel(item.startDate) }) : '', item.time ? tr('Hora: {time}', { time: item.time }) : '', !course && item.courseLabel ? tr('Notion: {courseLabel}', { courseLabel: item.courseLabel }) : '']
             .filter(Boolean)
             .join('\n');
-          addTask({
+          return {
             name: item.title,
             description: notes,
             dueDate: item.date ? dueIso(item.date) : null,
@@ -256,8 +246,8 @@ export default function NotionImportDialog({
             courseId: course?.id ?? '',
             courseName: course?.name ?? '',
             uid: userProfile.id,
-          });
-        });
+          };
+        }));
       });
       if (!saved) return;
       toast({
@@ -268,20 +258,21 @@ export default function NotionImportDialog({
             : tr('Las que no tenían asignatura están al final de Inicio, para colocarlas.'),
       });
     } else {
-      const saved = together(() =>
-        chosen.forEach((item) => {
-          if (!item.date) return;
-          addLocalEvent({
+      const saved = changeEvents({
+        add: chosen.flatMap((item) => {
+          if (!item.date) return [];
+          return [{
             title: item.title,
             date: item.startDate ?? item.date,
             ...(item.startDate ? { endDate: item.date } : {}),
-            kind: item.kind === 'Examen' ? 'examen' : 'personal',
+            ...(item.startTime ? { time: item.startTime } : {}),
+            kind: item.kind === 'Examen' ? ('examen' as const) : ('personal' as const),
             color: DEFAULT_EVENT_COLOR,
-            display: 'actividad',
+            display: 'actividad' as const,
             ...(item.description ? { description: item.description } : {}),
-          });
-        })
-      );
+          }];
+        }),
+      });
       if (!saved) return;
       toast({
         title: tr('{length} {p} al calendario', { length: chosen.length, p: chosen.length === 1 ? tr('fecha importada') : tr('fechas importadas') }),
@@ -289,7 +280,7 @@ export default function NotionImportDialog({
       });
     }
     // Huellas de lo importado: al volver a importar, no se repite.
-    const prints = [...remembered, ...chosen.map((item) => notionFingerprint(importAs, item.title, item.date))];
+    const prints = [...remembered, ...chosen.map((item) => notionFingerprint(importAs, item.title, item.date, item.courseLabel?.split(',')[0]))];
     extWrite(NOTION, rememberedKey, [...new Set(prints)].slice(-MAX_REMEMBERED));
     setOpen(false);
     reset();
@@ -400,14 +391,33 @@ export default function NotionImportDialog({
 
             {mapping && (
               <div className="flex flex-wrap gap-1.5 text-[11px]">
-                {(Object.keys(MAPPING_LABEL) as (keyof NotionMapping)[]).map((key) =>
-                  mapping[key] ? (
-                    <span key={key} className="rounded-full border border-border/70 px-2 py-0.5 text-muted-foreground">
-                      {MAPPING_LABEL[key]}: <span className="text-foreground">{mapping[key]}</span>
-                    </span>
-                  ) : null
-                )}
+                {(Object.keys(MAPPING_LABEL) as (keyof NotionMapping)[]).map((key) => (
+                  // Lo que Frame no acertó lo corrige la persona: cada dato, de la columna que diga.
+                  <label key={key} className="flex items-center rounded-full border border-border/70 px-2 py-0.5 text-muted-foreground">
+                    {MAPPING_LABEL[key]}:
+                    <select
+                      value={mapping[key] ?? ''}
+                      onChange={(e) => {
+                        setMapping({ ...mapping, [key]: e.target.value || null } as NotionMapping);
+                        setSelected(null);
+                      }}
+                      className="max-w-36 cursor-pointer truncate bg-transparent pl-1 text-foreground outline-none [&>option]:bg-background"
+                    >
+                      {key !== 'title' && <option value="">—</option>}
+                      {table.header.map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
               </div>
+            )}
+            {odd.length > 0 && (
+              <p className="text-xs text-amber-500">
+                {tr('Fechas que no se entendieron: {n} (por ejemplo, «{example}»). Esas filas entran sin fecha.', { n: odd.length, example: odd[0].oddDate ?? '' })}
+              </p>
             )}
 
             <div className="flex items-center justify-between gap-3 text-xs">
@@ -461,6 +471,7 @@ export default function NotionImportDialog({
                           {item.courseId ? item.courseLabel : item.courseLabel ? tr('{courseLabel} (sin asignatura igual en Frame)', { courseLabel: item.courseLabel }) : tr('Sin asignatura')}
                           {item.done ? tr(' · terminada') : ''}
                           {duplicateOf(item) === 'frame' && tr(' · ya está en Frame')}
+                          {duplicateOf(item) === 'moved' && tr(' · ya está en Frame con otra fecha')}
                           {duplicateOf(item) === 'file' && tr(' · repetida en el archivo')}
                           {duplicateOf(item) === 'before' && tr(' · importada antes')}
                         </span>

@@ -3140,6 +3140,9 @@ const DICT: Record<string, string> = {
   "«{name}» pesa demasiado para Wire: lleva archivos de hasta 300 MB.": "「{name}」は Wire には大きすぎます。扱えるのは 300 MB までです。",
   "más de la mitad del texto de «{name}»": "「{name}」の文章の半分以上",
   "la marca de «{name}» del {date}": "「{name}」の {date} のチェック",
+  "Desde: {date}": "開始：{date}",
+  "Fechas que no se entendieron: {n} (por ejemplo, «{example}»). Esas filas entran sin fecha.": "読み取れなかった日付：{n} 件（例：「{example}」）。これらの行は日付なしで取り込まれます。",
+  " · ya está en Frame con otra fecha": " · 別の日付で Frame に登録済み",
 };
 
 export default DICT;
