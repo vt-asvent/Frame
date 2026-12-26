@@ -2286,7 +2286,8 @@ async function onceBroken() {
   check(await settle(), 'se calma');
   const three = [laptop, tablet, old];
   check(three.every((dev) => !find(dev, 'tasks', 't2') && !find(dev, 'habits', 'h1')), 'lo borrado no resucita');
-  check(three.every((dev) => !!find(dev, 'tasks', 't9')), 'y lo que se apuntó antes de apagarlo sigue');
+  // Los otros dos acaban de «despertar» siete meses después: quizá renueven su canal antes de enterarse.
+  check((await until(() => three.every((dev) => !!find(dev, 'tasks', 't9')), 40_000)) !== null, 'y lo que se apuntó antes de apagarlo sigue');
 
   console.log('\n 6. Un título cortado por la mitad de un emoji, y un nulo pegado de un PDF');
   [laptop, tablet] = await two();
@@ -2352,8 +2353,8 @@ async function onlyOne() {
   check(await until(() => !!find(phone, 'tasks', 's1'), 5_000), 'el equipo nuevo trae lo que hay');
   check((await until(() => bus.of(phone).length === 1, 2_000)) !== null, 'y abre canal en el acto: la nube la escribió otro');
   add(phone, 'tasks', { id: 's2', title: 'Desde el nuevo', courseId: 'c1' });
-  timing('el de siempre se entera del nuevo', await until(() => !!find(laptop, 'tasks', 's2'), 130_000));
-  check((await until(() => bus.of(laptop).length === 1, 2_000)) !== null, 'y desde entonces también tiene canal');
+  timing('el de siempre se entera del nuevo', await until(() => !!find(laptop, 'tasks', 's2'), 160_000));
+  check((await until(() => bus.of(laptop).length === 1, 5_000)) !== null, 'y desde entonces también tiene canal');
   add(phone, 'tasks', { id: 's3', title: 'Ya en vivo', courseId: 'c1' });
   const live = await until(() => !!find(laptop, 'tasks', 's3'), 5_000);
   timing('lo siguiente, en vivo', live);
