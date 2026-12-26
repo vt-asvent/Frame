@@ -117,7 +117,16 @@ export const DEVICE_LABEL: Record<string, () => string> = {
   phone: () => tr('Celular'),
 };
 export const PLATFORM_LABEL: Record<string, string> = { windows: 'Windows', android: 'Android' };
-export const LANG_LABEL: Record<string, () => string> = { es: () => tr('Español'), en: () => tr('Inglés') };
+export const LANG_LABEL: Record<string, () => string> = {
+  es: () => tr('Español'),
+  en: () => tr('Inglés'),
+  de: () => tr('Alemán'),
+  fr: () => tr('Francés'),
+  it: () => tr('Italiano'),
+  pt: () => tr('Portugués'),
+  ru: () => tr('Ruso'),
+  ja: () => tr('Japonés'),
+};
 
 export const FEATURE_LABEL: Record<FeatureKey, () => string> = {
   courses: () => tr('Asignaturas'),
@@ -153,19 +162,20 @@ export const SCREEN_LABEL: Record<string, () => string> = {
   '/drive': () => 'Drive',
   '/classroom': () => 'Classroom',
   '/music': () => tr('Música'),
+  '/music/anadir': () => tr('Añadir música'),
+  '/extensiones': () => tr('Extensiones'),
   '/playlists': () => tr('Playlists'),
   '/settings': () => tr('Ajustes'),
   '/presentacion': () => tr('Presentación'),
 };
 
 export const EVENT_LABEL: Record<string, () => string> = {
-  app_open: () => tr('Aperturas de la app'),
+  app_open: () => tr('Días con Frame abierta'),
   screen_view: () => tr('Interfaces abiertas'),
   study_session_end: () => tr('Sesiones de estudio'),
   task_created: () => tr('Tareas creadas'),
   task_completed: () => tr('Tareas culminadas'),
   task_incomplete: () => tr('Tareas no culminadas'),
-  habit_checked: () => tr('Hábitos marcados'),
   report_generated: () => tr('Informes generados'),
   account_signed_in: () => tr('Inicios de sesión'),
   guest_started: () => tr('Entradas como invitado'),

@@ -405,7 +405,7 @@ export function buildUsageReport({ snapshot, users, range, grouping, details, im
     },
     { kind: 'subheading', text: tr('Enfoque que declaran (1–20)') },
     { kind: 'bars', items: ['1–4', '5–8', '9–12', '13–16', '17–20'].map((label, i) => ({ label, value: numberLabel(focus[i]), percent: percent(focus[i], Math.max(1, ...focus)) })) },
-    weekHeat(snapshot.mx_open, tr('Aperturas de Frame por día de la semana y hora (todos los estudiantes, 400 días).'), tr('Hora local de cada estudiante.'))
+    weekHeat(snapshot.mx_open, tr('Aperturas de Frame por día de la semana y hora (todos los estudiantes, 12 meses).'), tr('Hora local de cada estudiante.'))
   );
 
   // ---------------- 7. Funciones ----------------
@@ -436,7 +436,7 @@ export function buildUsageReport({ snapshot, users, range, grouping, details, im
     },
     {
       kind: 'table',
-      head: [tr('Informes generados (400 días)'), tr('Veces')],
+      head: [tr('Informes generados (12 meses)'), tr('Veces')],
       aligns: ['left', 'right'],
       weights: [70, 30],
       rows: Object.entries(snapshot.reports).map(([formatId, count]) => [c(formatId.toUpperCase()), right(numberLabel(count))]),

@@ -33,6 +33,15 @@ try {
   await siembra(U(8)); ve('otra cuenta, o quien no ha entrado, no anota nada a su nombre', (await anota(U(2), U(8), 'ajena')) === 0 && (await anota(null, U(8), 'ajena')) === 0 && (await semana(U(2), U(8))) === 0);
   ve('un invitado sí', (await anota(null, '610702217422', 'invitado')) === 1 && (await anota(null, '99999999-9999-4999-8999-999999999999', 'invitado')) === 1);
 
+  const GUEST = '610702217499';
+  await n.cliente(null).rpc('telemetry_report', { p: { user_id: GUEST, is_guest: true, days: [{ d: '2026-12-02', m: 60 }], weeks: [] } });
+  const suyas = async () => uno('select count(*)::int from public.telemetry_daily where user_id = $1', [GUEST]);
+  const antes = await suyas();
+  await n.cliente(null).from('telemetry_events').insert({ user_id: '610702217498', event: 'guest_linked', props: { guest: GUEST } });
+  const ajeno = await suyas();
+  await n.cliente(U(2)).from('telemetry_events').insert({ user_id: U(2), event: 'guest_linked', props: { guest: GUEST } });
+  ve('al vincular su cuenta, el invitado deja de contar aparte; nadie más puede quitarlo', antes === 1 && ajeno === 1 && (await suyas()) === 0, [antes, ajeno, await suyas()]);
+
   console.log('\n== Topes'); const c = n.cliente(U(2)); const g1 = await c.from('telemetry_events').insert({ user_id: INV, event: 'a', app_version: grande }); ve('una petición enorme se rechaza', g1.error?.code === '42501', g1.error?.message); const g2 = await c.from('telemetry_events').insert({ user_id: INV, event: 'app_open', app_version: '2.0.3', platform: 'windows' }); ve('lo normal entra', !g2.error && (await uno('select count(*)::int from public.telemetry_events where user_id = $1', [INV])) === 1);
   const l = await c.rpc('telemetry_report', { p: { user_id: INV, app_version: '2.0.3', platform: 'windows', profile: { lang: 'ja' } } }); ve('el idioma de quien usa japonés ya no se pierde', !l.error && (await uno('select lang from public.telemetry_users where user_id = $1', [INV])) === 'ja', l.error?.message);
   const sueltas = await uno(`select string_agg(p.proname, ', ') from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'private' and p.prosecdef and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute')) and p.proname <> 'has_account'`); ve('ninguna función interna con poderes se puede llamar desde fuera', !sueltas, sueltas ?? '');

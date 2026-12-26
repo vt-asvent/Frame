@@ -2,4 +2,4 @@ Logo de Frame (6-nov-2026). Origen: Frame-logo-original.png (1254 px, con fondo 
 Frame-logo-1024/512/256.png: solo el simbolo, fondo transparente, 4 % de margen por lado.
 Frame.ico: simbolo sin margen (16 a 256 px), para la barra de tareas, la ventana y el instalador.
 Frame-logo-placa-1024.png: version con la placa oscura redondeada, esquinas transparentes.
-Regenerar: python C:\Users\gmari\tools\logo_frame_v2.py
+Regenerar: python %USERPROFILE%\tools\logo_frame_v2.py

@@ -1,0 +1,45 @@
+# Todas las pruebas de Frame en cada push. Si algo se rompe, GitHub lo manda por correo.
+name: Pruebas
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pruebas-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  interfaz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: node pruebas/todas.mjs
+  nube-ia:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults: { run: { working-directory: nube-ia } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: nube-ia/package-lock.json }
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+  almacen:
+    # Donde vive el trabajo de cada persona: en los dos sistemas, porque el disco no se porta igual.
+    strategy:
+      matrix: { os: [windows-latest, ubuntu-latest] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: cargo test --release
+        working-directory: src-tauri/comun

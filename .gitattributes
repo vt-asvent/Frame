@@ -1,2 +1,5 @@
 # Los guiones de bash fallan si sus líneas acaban en CRLF: siempre LF.
 *.sh text eol=lf
+# Los corre el sh de Git, que no entiende los finales de línea de Windows.
+scripts/ganchos/* text eol=lf
+*.sh text eol=lf

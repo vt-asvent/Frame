@@ -94,7 +94,8 @@ export default function ReportPreview({ doc, fill = false }: { doc: DocModel | n
 
   return (
     <div className={cn('relative', fill && 'flex min-h-0 flex-1 flex-col')}>
-      <iframe ref={probe} title="" aria-hidden tabIndex={-1} className="pointer-events-none fixed -left-[9999px] top-0 opacity-0"
+      {/* Un informe lleva texto de cualquier parte: en estos marcos no se ejecuta nada. */}
+      <iframe ref={probe} sandbox="allow-same-origin" title="" aria-hidden tabIndex={-1} className="pointer-events-none fixed -left-[9999px] top-0 opacity-0"
         style={{ width: PAGE_W, height: PAGE_H }} />
       {/* `fill`: ocupa el alto que le deje su recuadro (Informes en Ajustes, 1.6.6). */}
       <ScrollArea className={cn('rounded-lg border border-border/70 bg-muted/40', fill ? 'min-h-0 flex-1' : 'h-[min(30rem,60vh)]')}>
@@ -112,6 +113,7 @@ export default function ReportPreview({ doc, fill = false }: { doc: DocModel | n
                 >
                   <iframe
                     title={tr('Página {p}', { p: index + 1 })}
+                    sandbox=""
                     srcDoc={source}
                     tabIndex={-1}
                     className="pointer-events-none origin-top-left border-0"

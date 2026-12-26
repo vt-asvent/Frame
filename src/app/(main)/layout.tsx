@@ -11,6 +11,7 @@ import InterruptedSessionManager from '@/components/auth/InterruptedSessionManag
 import { clearRecoverableSession, readRecoverableSession } from '@/lib/session-recovery';
 import { study } from '@/data/study-clock';
 import { flushEvents, hookTelemetryFlushOnOnline, pruneTelemetryStamps, trackDaily, trackEvent } from '@/lib/telemetry';
+import { useTodayKey } from '@/hooks/use-today';
 import { usePathname } from '@/lib/navigation';
 import { APP_VERSION } from '@/lib/version';
 import { findGuestToAdopt, rememberAdoptionAnswer } from '@/lib/guest-migration';
@@ -92,13 +93,14 @@ function MainApp({ children, userProfile }: { children: ReactNode; userProfile: 
   // Es lo que permite saber cuántos usan Frame CADA día y qué abren; nunca
   // viaja contenido. Ver src/lib/telemetry.ts.
   const pathname = usePathname();
+  const today = useTodayKey(); // abierta de un día para otro, el nuevo también cuenta
   useEffect(() => {
     if (!userProfile) return;
     pruneTelemetryStamps();
     hookTelemetryFlushOnOnline();
     trackDaily('app_open', 'app', { version: APP_VERSION, guest: userProfile.isGuest === true });
     void flushEvents();
-  }, [userProfile]);
+  }, [userProfile, today]);
 
   useEffect(() => {
     if (!userProfile) return;
@@ -436,6 +438,7 @@ function AppController({ children }: { children: React.ReactNode }) {
         trackEvent('guest_linked', {
           days_as_guest: Number.isNaN(since) ? -1 : Math.floor((Date.now() - since) / 86_400_000),
           auto_profile: Boolean(finalUsername),
+          guest: linkedGuest.guestId, // sus métricas viajan ahora con la cuenta: la nube quita las suyas, y no cuenta dos veces
         });
       }
       prepareProfile(finalProfile.id);

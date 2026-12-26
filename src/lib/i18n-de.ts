@@ -3148,6 +3148,10 @@ const DICT: Record<string, string> = {
   "Lo de este equipo es igual a lo de la nube.": "Was auf diesem Gerät ist, stimmt mit der Cloud überein.",
   "Está todo en este equipo. La copia en la nube se hará sola en cuanto haya conexión.": "Alles ist auf diesem Gerät. Die Kopie in der Cloud entsteht von selbst, sobald eine Verbindung besteht.",
   "Reproducciones": "Wiedergaben",
+  "Mira si queda espacio en el disco. Si sigue igual, cierra Frame y vuelve a abrirla.": "Prüfe, ob auf der Festplatte noch Platz ist. Wenn es so bleibt, schließe Frame und öffne es wieder.",
+  "Son demasiados archivos de una vez": "Das sind zu viele Dateien auf einmal",
+  "Se leyeron los primeros {n}. Importa el resto carpeta por carpeta.": "Die ersten {n} wurden gelesen. Importiere den Rest Ordner für Ordner.",
+  "No se pudo abrir {name}": "{name} konnte nicht geöffnet werden",
 };
 
 export default DICT;

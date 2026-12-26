@@ -1,0 +1,65 @@
+// Todas las pruebas que caben en este equipo, varias a la vez, y un resumen. Lo mismo que corre GitHub en cada push.
+//   node pruebas/todas.mjs            todo
+//   node pruebas/todas.mjs relevo ia  solo las que se llamen así
+// Con el repositorio privado al lado (../Frame Movil), también la capa de Android. Con FRAME_PG (un Postgres 17 con postgrest y
+// safeupdate), las de la nube. Aparte van las que abren el programa o un navegador (datos, mudanza, grabacion, almacen/pagina).
+import { spawn } from 'node:child_process';
+import { existsSync, readdirSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const movil = path.resolve(raiz, '../Frame Movil');
+const conMovil = existsSync(path.join(movil, 'src')) && existsSync(path.join(movil, 'node_modules'));
+const TSC = path.join(raiz, 'node_modules/typescript/bin/tsc');
+const APARTE = new Set(['app', 'datos', 'mudanza', 'grabacion', 'navegador', 'modulo', 'disco', 'semilla-203', 'todas', 'avisos-android']);
+const deCarpeta = (dir) => readdirSync(path.join(raiz, dir)).filter((f) => f.endsWith('.mjs')).map((f) => f.slice(0, -4));
+
+const tareas = [['tipos', TSC, '--noEmit'], ['tipos del panel', TSC, '--noEmit', '-p', 'metricas']];
+for (const n of deCarpeta('pruebas')) if (!APARTE.has(n)) tareas.push([n, `pruebas/${n}.mjs`]);
+for (const n of deCarpeta('pruebas/modulos')) if (n !== 'entorno') tareas.push([`modulos/${n}`, `pruebas/modulos/${n}.mjs`]);
+for (const n of ['listas', 'relevo', 'wire', 'sesion', 'panel']) tareas.push([n, `scripts/probar-${n}.mjs`]);
+tareas.push(['relevo, controles', 'scripts/probar-relevo.mjs', '--controles']);
+for (const g of ['dos', 'tres', 'playlists', 'relojes', 'cruces', 'fallos', 'convivencia', 'anterior', 'futuro', 'imagenes', 'corazon', 'recuperacion', 'dispositivos', 'grabaciones'])
+  tareas.push([`sincronización, ${g}`, 'scripts/probar-sincronizacion.mjs', `--solo=${g}`]);
+if (conMovil) {
+  tareas.push(['tipos de Android', TSC, '--noEmit', '-p', path.join(movil, 'tsconfig.json')], ['avisos-android', 'pruebas/avisos-android.mjs', movil]);
+  for (const n of ['idioma', 'capa', 'ordenes']) tareas.push([`comprobar ${n}`, `scripts/comprobar-${n}.mjs`, movil]);
+  for (const n of deCarpeta('pruebas/modulos')) if (n !== 'entorno') tareas.push([`modulos/${n} (Android)`, `pruebas/modulos/${n}.mjs`]);
+}
+if (process.env.FRAME_PG) for (const n of deCarpeta('pruebas/nube')) if (n !== 'local') tareas.push([`nube/${n}`, `pruebas/nube/${n}.mjs`]);
+
+const pide = process.argv.slice(2);
+// Las largas primero: así ninguna se queda sola al final.
+const LARGAS = /dispositivos|sesion|recuperacion|fallos|, dos|relevo, controles/;
+const cola = tareas.filter(([n]) => !pide.length || pide.some((p) => n.includes(p))).sort((a, b) => LARGAS.test(b[0]) - LARGAS.test(a[0]));
+const total = cola.length, malas = [], empezo = Date.now();
+/** Las de la nube usan los mismos puertos: de una en una. */
+let nubeLibre = Promise.resolve();
+
+async function correr([nombre, ...orden]) {
+  const lanzar = () => new Promise((fin) => {
+    const t = Date.now();
+    const p = spawn(process.execPath, orden, { cwd: raiz, env: { ...process.env, ...(nombre.endsWith('(Android)') ? { CAPA: movil } : {}) } });
+    let dice = '';
+    p.stdout.on('data', (d) => (dice += d));
+    p.stderr.on('data', (d) => (dice += d));
+    const corta = setTimeout(() => { dice += '\n(se pasó de cinco minutos)'; p.kill(); }, 300_000);
+    p.on('close', (codigo) => {
+      clearTimeout(corta);
+      console.log(`${codigo === 0 ? '  bien ' : '✗ MAL  '} ${nombre} · ${Math.round((Date.now() - t) / 1000)} s`);
+      if (codigo !== 0) malas.push([nombre, dice]);
+      fin();
+    });
+  });
+  if (!nombre.startsWith('nube/')) return lanzar();
+  const mia = nubeLibre.then(lanzar);
+  nubeLibre = mia;
+  return mia;
+}
+const aLaVez = Number(process.env.A_LA_VEZ) || Math.max(2, Math.min(6, os.cpus().length - 2));
+await Promise.all(Array.from({ length: aLaVez }, async () => { for (let t; (t = cola.shift()); ) await correr(t); }));
+for (const [nombre, dice] of malas) console.log(`\n───── ${nombre}\n${dice.trim().split('\n').slice(-25).join('\n')}`);
+console.log(malas.length ? `\n${malas.length} de ${total} MAL` : `\n${total} pruebas, todas bien · ${Math.round((Date.now() - empezo) / 1000)} s`);
+process.exit(malas.length ? 1 : 0);

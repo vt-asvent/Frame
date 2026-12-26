@@ -3150,6 +3150,10 @@ const EN: Record<string, string> = {
   "Lo de este equipo es igual a lo de la nube.": "What’s on this device matches the cloud.",
   "Está todo en este equipo. La copia en la nube se hará sola en cuanto haya conexión.": "Everything is on this device. The cloud copy will be made on its own as soon as there’s a connection.",
   "Reproducciones": "Plays",
+  "Mira si queda espacio en el disco. Si sigue igual, cierra Frame y vuelve a abrirla.": "Check that there’s space left on the disk. If it keeps happening, close Frame and open it again.",
+  "Son demasiados archivos de una vez": "That’s too many files at once",
+  "Se leyeron los primeros {n}. Importa el resto carpeta por carpeta.": "The first {n} were read. Import the rest folder by folder.",
+  "No se pudo abrir {name}": "Couldn’t open {name}",
 };
 
 export default EN;

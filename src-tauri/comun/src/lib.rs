@@ -5,5 +5,6 @@
 
 pub mod almacen;
 pub mod disco;
+pub mod fallo;
 pub mod reloj;
 pub mod visible;

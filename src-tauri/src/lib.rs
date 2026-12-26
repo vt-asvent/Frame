@@ -32,7 +32,8 @@ const UI_LANGS: [&str; 8] = ["es", "en", "de", "fr", "it", "pt", "ru", "ja"];
 /// llamadas siguen siendo `ui("español", "inglés")` y el comprobador de
 /// idioma las reconoce igual. El primero es el código para `lang`, `hl` y
 /// `Accept-Language`.
-const NATIVE_TEXTS: [(&str, [&str; 6]); 11] = [
+const NATIVE_TEXTS: [(&str, [&str; 6]); 12] = [
+    ("Frame couldn’t open its window. Restart your computer and open it again. If it keeps happening, reinstall Microsoft Edge WebView2 and Frame: your data won’t be deleted.", ["Frame konnte sein Fenster nicht öffnen. Starte den Computer neu und öffne es noch einmal. Wenn es so bleibt, installiere Microsoft Edge WebView2 und Frame neu: Deine Daten werden nicht gelöscht.", "Frame n’a pas pu ouvrir sa fenêtre. Redémarre l’ordinateur et rouvre-la. Si ça continue, réinstalle Microsoft Edge WebView2 et Frame : tes données ne seront pas effacées.", "Frame non è riuscito ad aprire la sua finestra. Riavvia il computer e riaprilo. Se continua, reinstalla Microsoft Edge WebView2 e Frame: i tuoi dati non verranno cancellati.", "O Frame não conseguiu abrir a janela. Reinicie o computador e abra de novo. Se continuar, reinstale o Microsoft Edge WebView2 e o Frame: seus dados não serão apagados.", "Frame не смог открыть своё окно. Перезагрузи компьютер и открой его снова. Если не поможет, переустанови Microsoft Edge WebView2 и Frame: твои данные не удалятся.", "Frame のウィンドウを開けませんでした。パソコンを再起動して、もう一度開いてください。直らない場合は Microsoft Edge WebView2 と Frame を入れ直してください。データは消えません。"]),
     ("en", ["de", "fr", "it", "pt-BR", "ru", "ja"]),
     ("Sign in with Google — Frame", ["Mit Google anmelden — Frame", "Se connecter avec Google — Frame", "Accedi con Google — Frame", "Entrar com o Google — Frame", "Вход через Google — Frame", "Google でログイン — Frame"]),
     ("Focus — Frame", ["Fokus — Frame", "Concentration — Frame", "Concentrazione — Frame", "Foco — Frame", "Фокус — Frame", "集中 — Frame"]),
@@ -183,6 +184,15 @@ async fn open_auth_window(app: tauri::AppHandle, url: String) -> Result<(), Stri
         tauri::WebviewUrl::External(parsed),
     ))
     .incognito(true)
+    .on_navigation({
+        let app = app.clone();
+        move |url| {
+            if url.as_str().contains("disallowed_useragent") || url.path().ends_with("/signin/rejected") {
+                let _ = app.emit("auth-window-refused", ());
+            }
+            true
+        }
+    })
     .title(window_title(AUTH_WINDOW))
     .inner_size(520.0, 700.0)
     .min_inner_size(420.0, 560.0)
@@ -355,14 +365,27 @@ fn hexval(b: Option<&u8>) -> Option<u8> {
 /// variables de entorno) y la versión real en el agente.
 fn http_client() -> &'static reqwest::Client {
     static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .connect_timeout(std::time::Duration::from_secs(10))
-            .timeout(std::time::Duration::from_secs(25))
-            .user_agent(concat!("Frame/", env!("CARGO_PKG_VERSION"), " (Asvent)"))
-            .build()
-            .unwrap_or_else(|_| reqwest::Client::new())
-    })
+    CLIENT.get_or_init(|| closed_client(&TEXT_HOSTS))
+}
+
+/// Un cliente que solo sigue una redirección si no sale de la lista.
+fn closed_client(hosts: &'static [&'static str]) -> reqwest::Client {
+    let policy = reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 5 {
+            attempt.error("Demasiadas redirecciones.")
+        } else if attempt.url().scheme() == "https" && attempt.url().host_str().is_some_and(|host| hosts.contains(&host)) {
+            attempt.follow()
+        } else {
+            attempt.stop()
+        }
+    });
+    reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(25))
+        .user_agent(concat!("Frame/", env!("CARGO_PKG_VERSION"), " (Asvent)"))
+        .redirect(policy)
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new())
 }
 
 /// Intercambio de tokens contra el endpoint de Google, hecho en el proceso
@@ -466,26 +489,7 @@ const PLAYLIST_MAX_BYTES: usize = 8 * 1024 * 1024;
 
 fn playlist_client() -> &'static reqwest::Client {
     static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    CLIENT.get_or_init(|| {
-        let policy = reqwest::redirect::Policy::custom(|attempt| {
-            let allowed = attempt.url().scheme() == "https"
-                && attempt.url().host_str().map_or(false, |host| PLAYLIST_HOSTS.contains(&host));
-            if attempt.previous().len() >= 5 {
-                attempt.error("Demasiadas redirecciones.")
-            } else if allowed {
-                attempt.follow()
-            } else {
-                attempt.stop()
-            }
-        });
-        reqwest::Client::builder()
-            .connect_timeout(std::time::Duration::from_secs(10))
-            .timeout(std::time::Duration::from_secs(25))
-            .user_agent(concat!("Frame/", env!("CARGO_PKG_VERSION"), " (Asvent)"))
-            .redirect(policy)
-            .build()
-            .unwrap_or_else(|_| reqwest::Client::new())
-    })
+    CLIENT.get_or_init(|| closed_client(&PLAYLIST_HOSTS))
 }
 
 #[derive(serde::Serialize)]
@@ -662,10 +666,54 @@ struct EmbedWant {
     y: f64,
     w: f64,
     h: f64,
+    /** Desde cuándo está como está (a la vista o apartado). */
+    since: std::time::Instant,
 }
 static EMBED_WANT: std::sync::Mutex<[Option<EmbedWant>; 4]> = std::sync::Mutex::new([None; 4]);
 /// Recuadros que se están creando ahora: una segunda petición no crea otro.
-static EMBED_CREATING: [AtomicBool; 4] = [AtomicBool::new(false), AtomicBool::new(false), AtomicBool::new(false), AtomicBool::new(false)];
+static EMBED_CREATING: [AtomicBool; 4] = [const { AtomicBool::new(false) }; 4];
+/// Al salir de quien lo crea, por donde sea: un fallo a medias dejaba el recuadro girando hasta reiniciar Frame.
+struct Creating(usize);
+impl Drop for Creating {
+    fn drop(&mut self) {
+        EMBED_CREATING[self.0].store(false, Ordering::SeqCst);
+    }
+}
+
+/// Lo que sigue viva una página que nadie mira ni oye. Cada una son cientos de megas; al volver se abre otra vez.
+const EMBED_REST: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+fn close_when_forgotten(app: &tauri::AppHandle, slot: usize, since: std::time::Instant) {
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(EMBED_REST);
+        let forgotten = EMBED_WANT.lock().is_ok_and(|wants| wants[slot].is_some_and(|want| !want.visible && want.since == since));
+        let Some(webview) = app.get_webview(EMBED_LABELS[slot]).filter(|_| forgotten) else { return };
+        if !sounding(&webview) {
+            let _ = webview.close();
+            return;
+        }
+    });
+}
+
+/// ¿Suena algo en esa página? Si no contesta, se da por hecho que sí.
+#[cfg(windows)]
+fn sounding(webview: &tauri::Webview) -> bool {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8;
+    use windows::core::{Interface, BOOL};
+    let (tell, told) = std::sync::mpsc::channel();
+    let _ = webview.with_webview(move |view| {
+        let mut playing = BOOL(1);
+        // SAFETY: se llama en el hilo de la ventana, con el motor vivo.
+        let _ = unsafe { view.controller().CoreWebView2().and_then(|core| core.cast::<ICoreWebView2_8>()).and_then(|core| core.IsDocumentPlayingAudio(&mut playing)) };
+        let _ = tell.send(playing.as_bool());
+    });
+    told.recv_timeout(std::time::Duration::from_secs(10)).unwrap_or(true)
+}
+#[cfg(not(windows))]
+fn sounding(_: &tauri::Webview) -> bool {
+    true
+}
 
 /// Coloca el recuadro donde dice la última petición, o lo aparta si lo último fue ocultarlo.
 fn place_embed(webview: &tauri::Webview, slot: usize) -> Result<(), String> {
@@ -674,9 +722,11 @@ fn place_embed(webview: &tauri::Webview, slot: usize) -> Result<(), String> {
     match want {
         Some(want) if want.visible => {
             webview.set_size(LogicalSize::new(want.w, want.h)).map_err(|e| e.to_string())?;
-            webview.set_position(LogicalPosition::new(want.x, want.y)).map_err(|e| e.to_string())
+            webview.set_position(LogicalPosition::new(want.x, want.y)).map_err(|e| e.to_string())?;
+            webview.show().map_err(|e| e.to_string())
         }
-        _ => webview.set_position(LogicalPosition::new(-30000.0, 0.0)).map_err(|e| e.to_string()),
+        // Oculta de verdad: deja de dibujar, como una pestaña detrás de otra. Lo que suena sigue sonando.
+        _ => webview.hide().map_err(|e| e.to_string()),
     }
 }
 
@@ -796,10 +846,11 @@ fn embed_url(base: &str, account: Option<&str>) -> Result<tauri::Url, String> {
     Ok(url)
 }
 
-/// `google.com/url?q=…` (los enlaces de un correo pasan por ahí): el destino real.
+/// `google.com/url?q=…` (los enlaces de un correo) y `youtube.com/redirect?q=…` (los de la descripción de un vídeo): el destino real.
 fn unwrap_google_redirect(url: tauri::Url) -> tauri::Url {
     let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
-    if (host == "www.google.com" || host == "google.com") && url.path() == "/url" {
+    let host = host.trim_start_matches("www.").trim_start_matches("m.");
+    if (host == "google.com" && url.path() == "/url") || (host == "youtube.com" && url.path() == "/redirect") {
         if let Some((_, target)) = url.query_pairs().find(|(k, _)| k == "q" || k == "url") {
             if let Ok(parsed) = target.parse::<tauri::Url>() {
                 return parsed;
@@ -818,14 +869,23 @@ fn stays_in_embed(url: &tauri::Url, home: &[&str]) -> bool {
         return false;
     }
     let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
-    const SIGN_IN: [&str; 5] = [
-        "accounts.google.com",
-        "accounts.youtube.com",
-        "consent.google.com",
-        "consent.youtube.com",
-        "myaccount.google.com",
-    ];
     SIGN_IN.contains(&host.as_str()) || home.contains(&host.as_str())
+}
+const SIGN_IN: [&str; 5] = ["accounts.google.com", "accounts.youtube.com", "consent.google.com", "consent.youtube.com", "myaccount.google.com"];
+
+/// ¿Puede la propia página ir ahí? Dentro de Google, sí; a otro sitio solo mientras se entra: la cuenta de un colegio puede
+/// pedir la contraseña en su propia web. Lo demás va al navegador, que tiene barra de direcciones y cómo volver.
+fn may_navigate(url: &tauri::Url, home: &[&str], signing: &AtomicBool) -> bool {
+    if !matches!(url.scheme(), "https" | "http") {
+        return matches!(url.scheme(), "about" | "blob" | "data");
+    }
+    let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
+    if is_google_domain(&host) || home.contains(&host.as_str()) {
+        signing.store(SIGN_IN.contains(&host.as_str()), Ordering::SeqCst);
+        let real = unwrap_google_redirect(url.clone());
+        return real == *url || real.host_str().is_some_and(is_google_domain);
+    }
+    url.scheme() == "https" && signing.load(Ordering::SeqCst)
 }
 
 #[tauri::command]
@@ -853,7 +913,11 @@ async fn google_embed_update(
         if wants[slot].map_or(false, |last| last.seq > seq) {
             return Ok(());
         }
-        wants[slot] = Some(EmbedWant { seq, visible, x, y, w, h });
+        let since = wants[slot].filter(|last| last.visible == visible).map_or_else(std::time::Instant::now, |last| last.since);
+        if !visible && wants[slot].is_some_and(|last| last.visible) {
+            close_when_forgotten(&app, slot, since);
+        }
+        wants[slot] = Some(EmbedWant { seq, visible, x, y, w, h, since });
     }
     // Solo Drive se abre con una cuenta concreta: la conectada en Wire.
     let account = if kind == "drive" {
@@ -889,6 +953,7 @@ async fn google_embed_update(
     if !visible || EMBED_CREATING[slot].swap(true, Ordering::SeqCst) {
         return Ok(());
     }
+    let _creating = Creating(slot);
     let window = app
         .get_window("main")
         .ok_or("Ventana principal no disponible.")?;
@@ -902,6 +967,7 @@ async fn google_embed_update(
         *DRIVE_ACCOUNT.lock().map_err(|e| e.to_string())? = account.clone();
     }
     let app_ = app.clone();
+    let signing = AtomicBool::new(false);
     let builder =
         tauri::webview::WebviewBuilder::new(label, tauri::WebviewUrl::External(url))
             // Cookies y sesión de Google de ESTE perfil, aparte de las de los demás.
@@ -910,6 +976,14 @@ async fn google_embed_update(
             .initialization_script_for_all_frames(FULLSCREEN_GUARD_JS)
             // Los enlaces a otra ventana, hacia `on_new_window` (ver arriba).
             .initialization_script_for_all_frames(NEW_WINDOW_LINKS_JS)
+            .on_navigation(move |url| {
+                let stays = may_navigate(url, home, &signing);
+                let target = unwrap_google_redirect(url.clone());
+                if !stays && matches!(target.scheme(), "https" | "http") {
+                    let _ = tauri_plugin_opener::open_url(target.as_str(), None::<&str>);
+                }
+                stays
+            })
             .on_new_window(move |requested, _features| {
                 let target = unwrap_google_redirect(requested);
                 if stays_in_embed(&target, home) {
@@ -922,7 +996,6 @@ async fn google_embed_update(
                 tauri::webview::NewWindowResponse::Deny
             });
     let created = window.add_child(builder, LogicalPosition::new(x, y), LogicalSize::new(w, h));
-    EMBED_CREATING[slot].store(false, Ordering::SeqCst);
     // Mientras se creaba, la página pudo pedir otra cosa (apartarlo, sobre todo): manda lo último.
     place_embed(&created.map_err(|e| e.to_string())?, slot)
 }
@@ -1046,15 +1119,17 @@ async fn open_mini_timer(
     .shadow(false)
     .always_on_top(true)
     .skip_taskbar(true)
+    .visible(false)
     .build()
     .map_err(|e| e.to_string())?;
 
-    // Arranca en la esquina superior derecha del monitor, con margen.
-    if let Ok(Some(monitor)) = w.current_monitor() {
+    // Arriba a la derecha de la pantalla donde está Frame.
+    if let Some(monitor) = app.get_window("main").and_then(|main| main.current_monitor().ok().flatten()) {
         let scale = monitor.scale_factor();
-        let size = monitor.size().to_logical::<f64>(scale);
-        let _ = w.set_position(tauri::LogicalPosition::new(size.width - w_px - 24.0, 64.0));
+        let right = monitor.position().x + monitor.size().width as i32;
+        let _ = w.set_position(tauri::PhysicalPosition::new(right - ((w_px + 24.0) * scale) as i32, monitor.position().y + (64.0 * scale) as i32));
     }
+    let _ = w.show();
     keep_mini_timer_on_top(&app);
     Ok(())
 }
@@ -1116,45 +1191,27 @@ static PEEK_OPEN: AtomicBool = AtomicBool::new(false);
 /// El frontend lo apaga cuando no hay ninguna imagen de horario guardada.
 static PEEK_ENABLED: AtomicBool = AtomicBool::new(false);
 
-fn monitor_under_cursor(app: &tauri::AppHandle) -> (f64, f64, f64, f64) {
-    let cursor = app
-        .cursor_position()
-        .unwrap_or(tauri::PhysicalPosition::new(0.0, 0.0));
-    let monitor = app
-        .monitor_from_point(cursor.x, cursor.y)
-        .ok()
-        .flatten()
-        .or_else(|| app.primary_monitor().ok().flatten());
-
-    match monitor {
-        Some(m) => {
-            let scale = m.scale_factor();
-            let size = m.size().to_logical::<f64>(scale);
-            let position = m.position().to_logical::<f64>(scale);
-            (position.x, position.y, size.width, size.height)
-        }
-        None => (0.0, 0.0, 1280.0, 800.0),
-    }
+/// La pantalla donde está el ratón.
+fn monitor_under_cursor(app: &tauri::AppHandle) -> Option<tauri::Monitor> {
+    let cursor = app.cursor_position().ok()?;
+    app.monitor_from_point(cursor.x, cursor.y).ok().flatten().or_else(|| app.primary_monitor().ok().flatten())
 }
 
-fn peek_geometry(app: &tauri::AppHandle) -> (f64, f64, f64, f64) {
-    let (x, y, width, height) = monitor_under_cursor(app);
-    let peek_height = (height * PEEK_HEIGHT_RATIO).max(240.0);
-    // Pegado al borde izquierdo y centrado en vertical.
-    (
-        x,
-        y + (height - peek_height) / 2.0,
-        (width * PEEK_WIDTH_RATIO).max(280.0),
-        peek_height,
-    )
+/// Coloca el vistazo pegado al borde izquierdo de esa pantalla y centrado en vertical. En píxeles de verdad: en puntos,
+/// Windows los convertía con la escala de la pantalla de antes. `width`: en puntos, si ya se sabe lo que mide la foto.
+fn place_peek(window: &tauri::WebviewWindow, monitor: &tauri::Monitor, width: Option<f64>) {
+    let (at, size, scale) = (monitor.position(), monitor.size(), monitor.scale_factor());
+    let high = (size.height as f64 * PEEK_HEIGHT_RATIO).max(240.0 * scale);
+    let wide = width.map_or((size.width as f64 * PEEK_WIDTH_RATIO).max(280.0 * scale), |w| (w.max(200.0) * scale).min(size.width as f64));
+    let _ = window.set_position(tauri::PhysicalPosition::new(at.x, at.y + ((size.height as f64 - high) / 2.0) as i32));
+    let _ = window.set_size(tauri::PhysicalSize::new(wide as u32, high as u32));
 }
 
 fn show_schedule_peek(app: &tauri::AppHandle) -> Result<(), String> {
-    let (x, y, peek_width, peek_height) = peek_geometry(app);
+    let monitor = monitor_under_cursor(app).ok_or("Sin pantalla.")?;
 
     if let Some(window) = app.get_webview_window("schedulepeek") {
-        let _ = window.set_size(tauri::LogicalSize::new(peek_width, peek_height));
-        let _ = window.set_position(tauri::LogicalPosition::new(x, y));
+        place_peek(&window, &monitor, None);
         let _ = window.show();
         let _ = window.set_always_on_top(true);
         PEEK_OPEN.store(true, Ordering::SeqCst);
@@ -1167,17 +1224,17 @@ fn show_schedule_peek(app: &tauri::AppHandle) -> Result<(), String> {
     let window = tauri::WebviewWindowBuilder::new(app, "schedulepeek", tauri::WebviewUrl::App("index.html".into()));
     let window = main_window::frame_window(window, app, "schedulepeek")
     .title(window_title("schedulepeek"))
-    .inner_size(peek_width, peek_height)
-    .position(x, y)
     .decorations(false)
     .transparent(true)
     .shadow(false)
     .always_on_top(true)
     .skip_taskbar(true)
     .focused(false)
+    .visible(false)
     .build()
     .map_err(|e| e.to_string())?;
 
+    place_peek(&window, &monitor, None);
     let _ = window.show();
     PEEK_OPEN.store(true, Ordering::SeqCst);
     Ok(())
@@ -1209,6 +1266,8 @@ fn schedule_peek_enable(app: tauri::AppHandle, enabled: bool) {
     PEEK_ENABLED.store(enabled, Ordering::SeqCst);
     if !enabled {
         hide_schedule_peek(&app);
+    } else if let Some(watcher) = PEEK_WATCHER.get() {
+        watcher.unpark();
     }
 }
 
@@ -1216,47 +1275,63 @@ fn schedule_peek_enable(app: tauri::AppHandle, enabled: bool) {
 /// de la imagen, para que no sobre ni falte ni un píxel a su derecha.
 #[tauri::command]
 fn schedule_peek_resize(app: tauri::AppHandle, width: f64) -> Result<(), String> {
-    let (x, y, _, peek_height) = peek_geometry(&app);
-    let (_, _, monitor_width, _) = monitor_under_cursor(&app);
-    let window = app
-        .get_webview_window("schedulepeek")
-        .ok_or("El vistazo no está abierto.")?;
-    let clamped = width.max(200.0).min(monitor_width);
-    window
-        .set_size(tauri::LogicalSize::new(clamped, peek_height))
-        .map_err(|e| e.to_string())?;
-    window
-        .set_position(tauri::LogicalPosition::new(x, y))
-        .map_err(|e| e.to_string())?;
+    let window = app.get_webview_window("schedulepeek").ok_or("El vistazo no está abierto.")?;
+    place_peek(&window, &monitor_under_cursor(&app).ok_or("Sin pantalla.")?, Some(width));
     Ok(())
 }
+
+/// A cuántos píxeles está el ratón del borde izquierdo de su pantalla. Se pregunta a Windows aquí mismo: pasar por el hilo de
+/// la ventana lo despertaba ocho veces por segundo, también minimizada.
+#[cfg(windows)]
+fn cursor_from_left() -> Option<f64> {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    let mut at = POINT { x: 0, y: 0 };
+    let mut screen = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    // SAFETY: las dos rellenan estructuras de aquí, del tamaño que se les dice.
+    let known = unsafe { GetCursorPos(&mut at) != 0 && GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &mut screen) != 0 };
+    known.then(|| (at.x - screen.rcMonitor.left) as f64)
+}
+#[cfg(not(windows))]
+fn cursor_from_left() -> Option<f64> {
+    None
+}
+
+/// Un juego, una presentación o un vídeo a pantalla completa: ahí no se asoma nada.
+#[cfg(windows)]
+fn screen_is_taken() -> bool {
+    use windows_sys::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN};
+    let mut state = 0;
+    // SAFETY: solo rellena `state`.
+    unsafe { SHQueryUserNotificationState(&mut state) == 0 && matches!(state, QUNS_BUSY | QUNS_PRESENTATION_MODE | QUNS_RUNNING_D3D_FULL_SCREEN) }
+}
+#[cfg(not(windows))]
+fn screen_is_taken() -> bool {
+    false
+}
+
+static PEEK_WATCHER: std::sync::OnceLock<std::thread::Thread> = std::sync::OnceLock::new();
 
 fn spawn_hot_corner(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         const STEP_MS: u64 = 120;
         let step = std::time::Duration::from_millis(STEP_MS);
         let mut dwell: u64 = 0;
+        let _ = PEEK_WATCHER.set(std::thread::current());
 
         loop {
+            // Sin horario que enseñar, dormido del todo.
+            while !PEEK_ENABLED.load(Ordering::SeqCst) {
+                dwell = 0;
+                std::thread::park();
+            }
             std::thread::sleep(step);
-            if !PEEK_ENABLED.load(Ordering::Relaxed) {
+            let Some(distance) = cursor_from_left() else { continue };
+            if !PEEK_OPEN.load(Ordering::Relaxed) && distance > HOT_CORNER_PX {
                 dwell = 0;
                 continue;
             }
-
-            let cursor = match app.cursor_position() {
-                Ok(position) => position,
-                Err(_) => continue,
-            };
-            // Borde izquierdo DEL MONITOR donde está el cursor: con dos
-            // pantallas, el borde de la derecha no es x = 0.
-            let left = app
-                .monitor_from_point(cursor.x, cursor.y)
-                .ok()
-                .flatten()
-                .map(|m| m.position().x as f64)
-                .unwrap_or(0.0);
-            let distance = cursor.x - left;
             // Salvaguarda: si el indicador dice "abierto" pero la ventana no
             // está a la vista, alguien perdió el hilo (un cierre y una
             // reapertura que se cruzaron). Sin esto el vistazo se quedaba
@@ -1273,7 +1348,7 @@ fn spawn_hot_corner(app: tauri::AppHandle) {
 
             if distance <= HOT_CORNER_PX && !open {
                 dwell += STEP_MS;
-                if dwell >= HOT_CORNER_DWELL_MS {
+                if dwell >= HOT_CORNER_DWELL_MS && !screen_is_taken() {
                     dwell = 0;
                     let handle = app.clone();
                     let _ = app.run_on_main_thread(move || {
@@ -1324,11 +1399,29 @@ fn bring_to_front(app: &tauri::AppHandle) {
     // detrás. Se mantiene encima un momento y luego se suelta.
     let _ = w.set_always_on_top(true);
     let _ = w.set_focus();
+    let before = last_input();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(1500));
         let _ = w.set_always_on_top(false);
-        let _ = w.set_focus();
+        // Si entretanto la persona tocó algo, ya eligió dónde está: no se le quita.
+        if last_input() == before {
+            let _ = w.set_focus();
+        }
     });
+}
+
+/// Cuándo tocó la persona por última vez el teclado o el ratón.
+#[cfg(windows)]
+fn last_input() -> u32 {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut last = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    // SAFETY: solo rellena `last`.
+    unsafe { GetLastInputInfo(&mut last) };
+    last.dwTime
+}
+#[cfg(not(windows))]
+fn last_input() -> u32 {
+    0
 }
 
 #[tauri::command]
@@ -1383,7 +1476,9 @@ const EXECUTABLE_EXTENSIONS: &[&str] = &[
     // Instaladores y discos.
     "appx", "appxbundle", "msix", "msixbundle", "appinstaller", "iso", "img", "vhd", "vhdx",
     // Documentos de Office CON macros.
-    "docm", "dotm", "xlsm", "xltm", "xlam", "pptm", "potm", "ppam", "ppsm", "sldm",
+    "docm", "dotm", "xlsm", "xltm", "xlam", "pptm", "potm", "ppam", "ppsm", "sldm", "xll", "accde", "accdr",
+    // Conexiones que se abren solas.
+    "rdp", "iqy", "slk",
 ];
 
 fn is_executable(path: &std::path::Path) -> bool {
@@ -1431,14 +1526,15 @@ fn mark_from_internet(path: &std::path::Path) {
 /// red (\\equipo\carpeta) se rechaza antes de tocar el disco: solo
 /// comprobar si existe ya hace que Windows se identifique ante ese equipo.
 fn own_file(app: &tauri::AppHandle, path: &std::path::Path) -> bool {
-    let raw = path.to_string_lossy();
-    if raw.starts_with("\\\\") || raw.starts_with("//") {
-        return false;
-    }
+    let network = |path: &std::path::Path| {
+        let raw = path.to_string_lossy();
+        raw.starts_with("\\\\") || raw.starts_with("//")
+    };
+    // Salvo que Windows tenga ahí las carpetas de la persona (un colegio con servidor): entonces es una de las suyas.
     [app.path().download_dir().ok(), app.path().document_dir().ok(), app.path().app_data_dir().ok()]
         .iter()
         .flatten()
-        .any(|dir| is_inside(dir, path))
+        .any(|dir| network(dir) == network(path) && is_inside(dir, path))
 }
 
 /// Abre un archivo guardado en Frame con el programa que el sistema tenga para él. Es el de verdad, no una copia: lo que la
@@ -1550,7 +1646,7 @@ fn save_in_downloads(
 /// Solo los formatos de informe: con cualquier extensión, sumado a
 /// `open_local_file`, era una forma de dejar un programa en Descargas y
 /// lanzarlo.
-#[tauri::command]
+#[tauri::command(async)]
 fn save_report_file(
     app_handle: tauri::AppHandle,
     file_name: String,
@@ -1565,7 +1661,7 @@ fn save_report_file(
 /// Sustituye a la descarga del motor web, cuyo aviso sale en el idioma de
 /// Windows. Admite cualquier extensión porque es un archivo del propio
 /// usuario, y por eso Frame nunca lo abre: solo puede mostrarlo en su carpeta.
-#[tauri::command]
+#[tauri::command(async)]
 fn save_file_copy(
     app_handle: tauri::AppHandle,
     file_name: String,
@@ -1576,7 +1672,7 @@ fn save_file_copy(
 
 /// «Tu paquete» de la Biblioteca: cada archivo va a `Descargas/Biblioteca de Frame/<asignatura>/`, por trozos, y
 /// reemplaza el de una bajada anterior.
-#[tauri::command]
+#[tauri::command(async)]
 fn save_file_in_folder(app_handle: tauri::AppHandle, subject: String, file_name: String, data_base64: String, first: bool, last: bool) -> Result<(), String> {
     use base64::Engine;
     let bytes = base64::engine::general_purpose::STANDARD.decode(data_base64.as_bytes()).map_err(|e| e.to_string())?;
@@ -1589,7 +1685,7 @@ fn save_file_in_folder(app_handle: tauri::AppHandle, subject: String, file_name:
 }
 
 /// De lo que se bajó de la Biblioteca, qué sigue en Descargas: la persona pudo borrarlo.
-#[tauri::command]
+#[tauri::command(async)]
 fn library_files_there(app_handle: tauri::AppHandle, subject: String, file_names: Vec<String>) -> Result<Vec<bool>, String> {
     let dir = downloads_dir(&app_handle)?;
     Ok(file_names.iter().map(|name| comun::visible::de_biblioteca(&dir, &subject, name).is_ok_and(|path| path.is_file())).collect())
@@ -1617,6 +1713,8 @@ struct PickedSource {
     kind: &'static str,
     name: String,
     files: Vec<PickedFile>,
+    /// Había más archivos de los que se leen de una vez (`MAX_PICKED`).
+    more: bool,
 }
 
 static PICKED: std::sync::Mutex<Option<std::collections::HashSet<std::path::PathBuf>>> = std::sync::Mutex::new(None);
@@ -1737,7 +1835,7 @@ async fn music_pick(window: tauri::Window, folder: bool) -> Result<Option<Picked
     };
     let allowed = files.iter().map(|f: &PickedFile| std::path::PathBuf::from(&f.path)).collect();
     *PICKED.lock().map_err(|e| e.to_string())? = Some(allowed);
-    Ok(Some(PickedSource { kind, name, files }))
+    Ok(Some(PickedSource { kind, name, more: files.len() >= MAX_PICKED, files }))
 }
 
 /// Bytes de un archivo elegido en `music_pick` (como mucho `max`, si se da:
@@ -1842,11 +1940,7 @@ fn rename_recording_file(
     }
     let ext = old.extension().and_then(|e| e.to_str()).unwrap_or("mp3").to_string();
     let dir = old.parent().ok_or("Ruta inválida")?.to_path_buf();
-    let safe: String = new_name
-        .chars()
-        .filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
-        .collect();
-    let stem = if safe.trim().is_empty() { "Grabacion".to_string() } else { safe.trim().to_string() };
+    let stem = comun::visible::nombre_limpio(&new_name, "Grabacion");
 
     let mut target = dir.join(format!("{stem}.{ext}"));
     let mut n = 2;
@@ -1948,6 +2042,38 @@ fn install_tls_provider() {
     }
 }
 
+/// Donde queda escrito por qué se cayó el programa: junto a sus datos.
+fn failure_folder(identifier: &str) -> std::path::PathBuf {
+    std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, std::path::PathBuf::from).join(identifier)
+}
+
+/// Por qué se cayó Frame la última vez, si se cayó: la interfaz lo cuenta como cualquier otro error.
+#[tauri::command]
+fn last_failure(app: tauri::AppHandle) -> Option<String> {
+    comun::fallo::ultimo(&failure_folder(&app.config().identifier))
+}
+
+/// Antes, sin motor web o con los datos bloqueados, se pulsaba el icono y no pasaba nada.
+#[cfg(windows)]
+fn tell_it_cannot_open(what: &str) {
+    use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONWARNING, MB_SETFOREGROUND};
+    // La interfaz no llegó a decir su idioma: el de Windows, en el orden de `UI_LANGS`.
+    // SAFETY: no recibe nada; solo lee un ajuste.
+    let language = unsafe { GetUserDefaultUILanguage() } & 0x3ff;
+    let known = [0x0a, 0x09, 0x07, 0x0c, 0x10, 0x16, 0x19, 0x11].iter().position(|id| *id == language).unwrap_or(1);
+    UI_LANG.store(known as _, Ordering::Relaxed);
+    let text = ui(
+        "Frame no pudo abrir su ventana. Reinicia el equipo y vuelve a abrirla. Si sigue igual, instala otra vez Microsoft Edge WebView2 y Frame: tus datos no se borran.",
+        "Frame couldn’t open its window. Restart your computer and open it again. If it keeps happening, reinstall Microsoft Edge WebView2 and Frame: your data won’t be deleted.",
+    );
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    // SAFETY: textos terminados en cero que viven hasta que se cierra el recuadro.
+    unsafe { MessageBoxW(std::ptr::null_mut(), wide(&format!("{text}\n\n{what}")).as_ptr(), wide("Frame").as_ptr(), MB_ICONWARNING | MB_SETFOREGROUND) };
+}
+#[cfg(not(windows))]
+fn tell_it_cannot_open(_: &str) {}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     install_tls_provider();
@@ -1957,6 +2083,11 @@ pub fn run() {
     if let Some(id) = std::env::var("FRAME_IDENTIDAD").ok().filter(|id| id.starts_with("com.frame.app.")) {
         context.config_mut().identifier = id;
     }
+    comun::fallo::vigilar(failure_folder(&context.config().identifier), |what| {
+        if !main_window::opened() {
+            tell_it_cannot_open(what);
+        }
+    });
     let builder = tauri::Builder::default();
     // Una sola Frame a la vez: dos se borran el trabajo entre sí. El primero de
     // todos: la segunda termina aquí, antes de abrir el motor web y de vaciar la
@@ -2025,6 +2156,7 @@ pub fn run() {
             quit_app,
             cancel_quit,
             close_guard,
+            last_failure,
             open_stored_file,
             save_stored_copy,
             rescue_edited_notes,
@@ -2045,16 +2177,8 @@ pub fn run() {
             comun::almacen::app::abrir(app.path().app_local_data_dir()?.join("datos"));
             let window = main_window::create(app)?;
 
-            // Réplica de la regla de Electron: tamaño mínimo = 50% del área
-            // de trabajo del monitor principal.
-            if let Ok(Some(monitor)) = window.current_monitor() {
-                let scale = monitor.scale_factor();
-                let size = monitor.size().to_logical::<f64>(scale);
-                let _ = window.set_min_size(Some(tauri::LogicalSize::new(
-                    (size.width * 0.5).floor(),
-                    (size.height * 0.5).floor(),
-                )));
-            }
+            // Lo justo para que quepa en media pantalla de cualquier portátil, sea cual sea el monitor donde se abrió.
+            let _ = window.set_min_size(Some(tauri::LogicalSize::new(540.0, 400.0)));
             // Tal como se cerró (1.7.3): tamaño, posición, maximizada o
             // pantalla completa. Nace oculta y aquí se muestra ya colocada.
             window_state::restore(&window);

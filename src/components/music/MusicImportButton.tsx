@@ -101,6 +101,7 @@ export default function MusicImportButton({ variant = 'button' }: { variant?: 'b
       if (!source) return setStage('idle');
       release();
       picked.current = source;
+      if (source.more) toast({ title: tr('Son demasiados archivos de una vez'), description: tr('Se leyeron los primeros {n}. Importa el resto carpeta por carpeta.', { n: source.files.length }), duration: 15_000 });
       await importFrom(source, false);
     } catch (error) {
       release();

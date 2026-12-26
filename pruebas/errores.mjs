@@ -16,13 +16,13 @@ queda('la ruta con su nombre y el título', String.raw`No se pudo abrir C:\Users
 queda('la de un celular', '/storage/emulated/0/Download/foto de mi hermana.jpg: ENOENT', '…: ENOENT');
 queda('una dirección con su clave', 'Failed to fetch https://x.supabase.co/rest/v1/y?token=abc now', 'Failed to fetch x.supabase.co/… now');
 queda('un título entre comillas', 'El archivo «Mi diario.docx» no está', 'El archivo … no está');
-queda('un correo y un identificador', 'ana@colegio.pe ya está en 0a231109-8925-4853-aed1-4d351b31a9bb', '… ya está en :id');
+queda('un correo y un identificador', 'ana@example.com ya está en 0a231109-8925-4853-aed1-4d351b31a9bb', '… ya está en :id');
 queda('de quién es una clave', "Failed to execute 'setItem' on 'Storage': Setting the value of 'tasks_123456789012' exceeded the quota.", "Failed to execute 'setItem' on 'Storage': Setting the value of 'tasks_:id' exceeded the quota.");
 queda('lo que sirve para arreglarlo, sigue', "Cannot read properties of undefined (reading 'map')", "Cannot read properties of undefined (reading 'map')");
 queda('y un apóstrofo no es una comilla', "The user's session doesn't exist", "The user's session doesn't exist");
 
 mirar('una contraseña mal escrita no es un fallo de Frame', !!m.describeAuthError('Invalid login credentials') && !guardado.size);
-m.describeAuthError('Unacceptable audience in id_token: [secreto@correo.com]');
+m.describeAuthError('Unacceptable audience in id_token: [secreto@example.com]');
 await m.flushEvents();
 const [fallo] = enviado;
 mirar('un fallo del acceso llega aunque nadie haya entrado', fallo?.event === 'error' && fallo.props.scope === 'access' && fallo.user_id === 'sin-perfil', JSON.stringify(fallo));

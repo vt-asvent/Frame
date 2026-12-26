@@ -30,6 +30,7 @@ import { getSupabase, isSupabaseConfigured } from '@/lib/supabase/client';
 import type { ArchivedTask, Habit, StudySession } from '@/types';
 // La versión sale de package.json en tiempo de compilación: escrita a mano
 // se quedó reportando 1.0.0 durante toda la vida de la app.
+import { isScheduled } from '@/lib/habit-schedule';
 import { APP_VERSION } from '@/lib/version';
 import { loadWeatherPlace } from '@/lib/weather';
 import { buildUsageProfile } from '@/lib/telemetry-profile';
@@ -193,6 +194,7 @@ function buildWeeks(snapshot: TelemetrySnapshot, currentWeek: string, weekTasksF
         for (const habit of habits) {
           const since = habit.createdAt ? new Date(habit.createdAt) : null;
           if (since && !Number.isNaN(since.getTime()) && dayStamp(day) < dayStamp(since)) continue;
+          if (!isScheduled(habit, day)) continue; // un día que no toca no es un fallo
           possible += 1;
           if ((habit.completedOn ?? []).includes(key)) done += 1;
         }
@@ -289,26 +291,28 @@ function buildDays(snapshot: TelemetrySnapshot): DayRow[] {
     }
   }
 
-  // Hábitos: solo se anotan en los días que ya tienen fila o alguna marca, para
-  // no enviar ciento cuarenta filas vacías de quien solo tiene hábitos creados.
+  // Hábitos: van en los días con fila o con alguna marca. Los que tocaban en los días vacíos de antes se suman al siguiente:
+  // así cuentan todos sin enviar ciento cuarenta filas, y quien solo marca dos días al mes no sale con un 100 %.
   const habits = (snapshot.habits ?? []).filter((habit) => !habit.isArchived);
   if (habits.length > 0) {
     const marked = new Set<string>();
     for (const habit of habits) for (const day of habit.completedOn ?? []) if (day >= oldestKey) marked.add(day);
-    for (const day of new Set([...rows.keys(), ...marked])) {
-      const stamp = dayStamp(new Date(`${day}T12:00:00`));
-      let possible = 0;
+    let owed = 0;
+    for (const date = oldest; dayStamp(date) <= dayStamp(now); date.setDate(date.getDate() + 1)) {
+      const day = localDateOf(date.toISOString());
       let done = 0;
       for (const habit of habits) {
         const since = habit.createdAt ? new Date(habit.createdAt) : null;
-        if (since && !Number.isNaN(since.getTime()) && stamp < dayStamp(since)) continue;
-        possible += 1;
+        if (since && !Number.isNaN(since.getTime()) && dayStamp(date) < dayStamp(since)) continue;
+        if (!isScheduled(habit, date)) continue;
+        owed += 1;
         if ((habit.completedOn ?? []).includes(day)) done += 1;
       }
-      if (possible === 0) continue;
+      if (owed === 0 || !(rows.has(day) || marked.has(day))) continue;
       const row = rowOf(day);
       row.hd = done;
-      row.hp = possible;
+      row.hp = Math.min(200, owed);
+      owed = 0;
     }
   }
 

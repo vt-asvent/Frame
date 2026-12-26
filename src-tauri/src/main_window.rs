@@ -48,6 +48,11 @@ const NO_WINDOW: Duration = Duration::from_secs(45);
 /// (comprobado el 24-dic-2026: el vigilante no saltaba).
 static READY: AtomicBool = AtomicBool::new(false);
 
+/// ¿Se llegó a ver la ventana?
+pub fn opened() -> bool {
+    READY.load(Ordering::SeqCst)
+}
+
 /// ¿Llevan `ENGINE_ARGS` las ventanas de este proceso? Lo decide la principal.
 static TUNED: AtomicBool = AtomicBool::new(false);
 
@@ -73,7 +78,17 @@ pub fn frame_window<'a, R: Runtime, M: Manager<R>>(
     app: &tauri::AppHandle<R>,
     label: &'static str,
 ) -> WebviewWindowBuilder<'a, R, M> {
-    comun::almacen::app::con_datos(tune(builder), app, label, OWN)
+    let builder = tune(builder)
+        // De aquí no se sale: un enlace soltado o un guion ajeno no se llevan la ventana a otra página.
+        .on_navigation(|url| matches!(url.scheme(), "about" | "blob" | "data" | "tauri") || matches!(url.host_str(), Some("tauri.localhost" | "localhost")))
+        // Lo que un vídeo de estudio abre aparte (el título, el logo de YouTube), en el navegador: el motor lo tiraba callando.
+        .on_new_window(|url, _| {
+            if url.scheme() == "https" {
+                let _ = tauri_plugin_opener::open_url(url.as_str(), None::<&str>);
+            }
+            tauri::webview::NewWindowResponse::Deny
+        });
+    comun::almacen::app::con_datos(builder, app, label, OWN)
 }
 
 /// Crea la ventana principal de tauri.conf.json (`"create": false`).

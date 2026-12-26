@@ -24,7 +24,23 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self' 'wasm-unsafe-eval'",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data: blob: https: http://asset.localhost",
+        "media-src": "'self' data: blob: http://asset.localhost",
+        "font-src": "'self' data:",
+        "connect-src": "'self' data: blob: https: wss: ipc: http://ipc.localhost http://asset.localhost http://127.0.0.1:*",
+        "frame-src": "'self' data: blob: https: http://127.0.0.1:*",
+        "worker-src": "'self' blob:",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": "'none'"
+      },
+      "dangerousDisableAssetCspModification": [
+        "style-src"
+      ]
     }
   },
   "plugins": {

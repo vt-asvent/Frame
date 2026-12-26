@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatDistanceToNowStrict, parseISO } from 'date-fns';
 import { ArrowDownUp, LoaderCircle, MapPin, Monitor, Search, Smartphone, Tablet } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -253,13 +253,13 @@ function StudentDialog({
               <Fact label={tr('País y continente')} value={`${user.cc ? countryName(user.cc) : user.co ?? '—'}${continent ? ` · ${CONTINENT_LABEL[continent]()}` : ''}`} />
               <Fact label={tr('Zona horaria')} value={user.tz ?? '—'} />
               <Fact label={tr('Idioma de Frame · del sistema')} value={`${user.la ? LANG_LABEL[user.la]?.() ?? user.la : '—'} · ${user.lo ?? '—'}`} />
-              <Fact label={tr('Equipo')} value={`${user.dv ? DEVICE_LABEL[user.dv]?.() ?? user.dv : '—'} · ${PLATFORM_LABEL[user.pl ?? ''] ?? user.pl ?? '—'} ${user.ve ?? ''}`} />
+              <Fact label={tr('Equipo (el último que usó)')} value={`${user.dv ? DEVICE_LABEL[user.dv]?.() ?? user.dv : '—'} · ${PLATFORM_LABEL[user.pl ?? ''] ?? user.pl ?? '—'} ${user.ve ?? ''}`} />
               <Fact label={tr('Última vez')} value={ago(user.ls)} />
-              <Fact label={tr('Días activos (400 días)')} value={numberLabel(user.a.length)} />
+              <Fact label={tr('Días activos (12 meses)')} value={numberLabel(user.a.length)} />
               <Fact label={tr('Racha actual · mejor')} value={`${user.st ?? '—'} · ${user.bs ?? '—'}`} />
               <Fact label={tr('Dispositivos vinculados (30 días)')} value={user.g ? '—' : numberLabel(user.nd ?? 0)} />
-              <Fact label={tr('Archivos de la Biblioteca (400 días)')} value={numberLabel(user.e.library_download ?? 0)} />
-              <Fact label={tr('Canciones descargadas (400 días)')} value={numberLabel(user.e.song_download ?? 0)} />
+              <Fact label={tr('Archivos de la Biblioteca (12 meses)')} value={numberLabel(user.e.library_download ?? 0)} />
+              <Fact label={tr('Canciones descargadas (12 meses)')} value={numberLabel(user.e.song_download ?? 0)} />
             </div>
           </Section>
 
@@ -357,7 +357,7 @@ function StudentDialog({
           </div>
 
           {events.length > 0 && (
-            <Section title={tr('Lo que hace en Frame (400 días)')}>
+            <Section title={tr('Lo que hace en Frame (12 meses)')}>
               <RankList rows={events} empty="" limit={12} />
             </Section>
           )}
@@ -449,15 +449,19 @@ export default function StudentsTab({
 
   useEffect(() => setShown(PAGE), [query, kind, level, sort, users]);
 
+  /** A quién se le pidió el detalle: lo de otro que llegue tarde no se pinta en esta ficha. */
+  const asked = useRef('');
   const openUser = (user: SnapUser) => {
+    asked.current = user.id;
+    const still = <T,>(then: (value: T) => void) => (value: T) => void (asked.current === user.id && then(value));
     setOpen(user);
     setDetail(null);
     setError(null);
     setLoading(true);
     loadDetail(user.id)
-      .then((value) => setDetail(value))
-      .catch((reason: unknown) => setError(netError(reason instanceof Error ? reason.message : String(reason))))
-      .finally(() => setLoading(false));
+      .then(still(setDetail))
+      .catch(still((reason: unknown) => setError(netError(reason instanceof Error ? reason.message : String(reason)))))
+      .finally(() => still(setLoading)(false));
   };
 
   return (

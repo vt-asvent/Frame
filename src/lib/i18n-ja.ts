@@ -3148,6 +3148,10 @@ const DICT: Record<string, string> = {
   "Lo de este equipo es igual a lo de la nube.": "この端末の内容はクラウドと同じです。",
   "Está todo en este equipo. La copia en la nube se hará sola en cuanto haya conexión.": "すべてこの端末にあります。接続が戻りしだい、クラウドへのコピーは自動で行われます。",
   "Reproducciones": "再生回数",
+  "Mira si queda espacio en el disco. Si sigue igual, cierra Frame y vuelve a abrirla.": "ディスクに空きがあるか確認してください。直らない場合は、Frame を閉じて開き直してください。",
+  "Son demasiados archivos de una vez": "一度に扱うにはファイルが多すぎます",
+  "Se leyeron los primeros {n}. Importa el resto carpeta por carpeta.": "最初の{n}件を読み込みました。残りはフォルダーごとに読み込んでください。",
+  "No se pudo abrir {name}": "{name} を開けませんでした",
 };
 
 export default DICT;

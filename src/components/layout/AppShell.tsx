@@ -25,6 +25,7 @@ import { tr } from '@/lib/i18n';
 import { hasFile, onFiles } from '@/data/files';
 import { IS_ANDROID } from '@/lib/platform';
 import { activeProfileId } from '@/lib/profile-scope';
+import { useCovers } from '@/lib/covers';
 import { isRecorderBusy, subscribeRecorder } from '@/lib/recordings';
 import { nativeStore, onSaveFailure } from '@/lib/safe-storage';
 import { CLOUD_APPLIED_EVENT } from '@/lib/supabase/sync';
@@ -96,6 +97,14 @@ function useWatchers(userProfile: UserProfile | null) {
     return () => onSaveFailure(null);
   }, [toast]);
 
+  // El programa se cayó la última vez: se cuenta como cualquier otro error.
+  useEffect(() => {
+    if (!isTauri()) return;
+    void invoke<string | null>('last_failure')
+      .then((what) => what && reportError({ scope: 'programa', name: 'Caida', message: what }))
+      .catch(() => undefined);
+  }, []);
+
   // Hasta la 2.0.3 un recurso se abría como copia, y lo corregido en ella se perdía: lo que quede, a Documentos.
   useEffect(() => {
     if (IS_ANDROID || !isTauri()) return;
@@ -144,6 +153,9 @@ function useWatchers(userProfile: UserProfile | null) {
 /** La barra lateral como panel, cuando la pantalla no da para tenerla fija. */
 function NavPanel({ userProfile }: { userProfile: UserProfile | null }) {
   const [open, setOpen] = useState(false);
+  /** El ratón roza el borde: asoma el botón que lo abre. */
+  const [near, setNear] = useState(false);
+  useCovers(open || near);
   // En Android la abre el botón de la cabecera (no hay ratón que rozar un borde),
   // y se cierra al girar a horizontal: ahí la barra vuelve a estar fija y el
   // panel taparía la app sin motivo.
@@ -164,7 +176,7 @@ function NavPanel({ userProfile }: { userProfile: UserProfile | null }) {
     <div className={IS_ANDROID ? 'lg:hidden' : 'md:hidden'}>
       {/* En la computadora aparece al acercar el ratón al borde. */}
       {!IS_ANDROID && (
-        <div className="group fixed left-0 top-1/2 -translate-y-1/2 z-30 h-48 w-12">
+        <div className="group fixed left-0 top-1/2 -translate-y-1/2 z-30 h-48 w-12" onPointerEnter={() => setNear(true)} onPointerLeave={() => setNear(false)}>
           <Button
             variant="secondary"
             className={cn(

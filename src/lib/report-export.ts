@@ -42,6 +42,7 @@ interface ExportResult {
 function printDoc(doc: DocModel): boolean {
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
+  frame.setAttribute('sandbox', 'allow-same-origin allow-modals'); // sin guiones; el recuadro de imprimir sí se abre
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
   document.body.appendChild(frame);
 

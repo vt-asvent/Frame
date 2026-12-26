@@ -141,7 +141,10 @@ export function startPack(items: readonly BibItem[], all = false): void {
         done[item.key] = versionOf(item);
         misses = 0;
         set({ done: state.done + 1, bytes: state.bytes + size });
-        if (state.done % 10 === 0) extWrite(AKLORE, DONE_KEY, done);
+        if (state.done % 10 === 0) {
+          extWrite(AKLORE, DONE_KEY, done);
+          trackEvent('library_download', { n: 10 }); // de diez en diez: si se cierra Frame a medias, lo bajado cuenta
+        }
       } catch (error) {
         if (mine.signal.aborted) return;
         misses++;
@@ -156,7 +159,7 @@ export function startPack(items: readonly BibItem[], all = false): void {
     if (controller !== mine) return; // la Biblioteca se desinstaló: no queda nada suyo
     controller = null;
     extWrite(AKLORE, DONE_KEY, done);
-    if (state.done > 0) trackEvent('library_download', { n: state.done });
+    if (state.done % 10 > 0) trackEvent('library_download', { n: state.done % 10 });
     const left = queue.length - state.done;
     set({
       status: left === 0 ? 'done' : 'stopped',

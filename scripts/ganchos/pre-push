@@ -1,0 +1,8 @@
+#!/bin/sh
+# Nada personal ni secreto sale de esta laptop: se mira cada push, de este repositorio y del privado.
+guion=$(dirname "$0")/../secretos.mjs
+while read -r _ hasta _ desde; do
+  case $hasta in 0000000*) continue ;; esac
+  case $desde in 0000000*) desde=$(git merge-base "$hasta" origin/main) ;; esac
+  node "$guion" . "$desde" "$hasta" || exit 1
+done

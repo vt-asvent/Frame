@@ -3,7 +3,7 @@
 // a partir de la «foto» del servidor (`usage_snapshot`, migración 0012).
 //
 // La foto trae a cada estudiante con sus días activos, su serie diaria (los
-// últimos 400 días) y su perfil; y los eventos de todos por día. Con eso, el
+// últimos 12 meses) y su perfil; y los eventos de todos por día. Con eso, el
 // plazo (de un día a un año, o el que se elija) y la agrupación (día, tres
 // días, semana o mes) se calculan aquí, al instante, sin volver a preguntar
 // al servidor. Puro: sin React ni Supabase, para poder probarlo y reutilizarlo
@@ -304,10 +304,14 @@ export function summarize(snapshot: UsageSnapshot, range: Range, users = snapsho
     else studyBuckets.h20 += 1;
   }
   activity.opens = sum((snapshot.ev.app_open ?? []).filter(([dn]) => inRange(range, dn)).map(([, n]) => n));
-  // Activos de media al día en el plazo.
-  let daily = 0;
-  for (let dn = range.from; dn <= range.to; dn++) daily += users.filter((user) => activeIn(user, { from: dn, to: dn })).length;
-  const avgDaily = daily / rangeLength(range);
+  // Activos de media al día, desde que hubo alguien: los días de antes de Frame no son días sin nadie.
+  const first = Math.min(...users.map(firstDayOf));
+  const dailyIn = ({ from, to }: Range) => {
+    let daily = 0;
+    const since = Math.max(from, first);
+    for (let dn = since; dn <= to; dn++) daily += users.filter((user) => activeIn(user, { from: dn, to: dn })).length;
+    return since <= to ? daily / (to - since + 1) : 0;
+  };
   const active30 = users.filter((user) => activeIn(user, last(30))).length;
   return {
     users: users.length,
@@ -318,8 +322,9 @@ export function summarize(snapshot: UsageSnapshot, range: Range, users = snapsho
     activeToday: users.filter((user) => activeIn(user, last(1))).length,
     active7: users.filter((user) => activeIn(user, last(7))).length,
     active30,
-    avgDaily,
-    stickiness: active30 > 0 ? Math.round((avgDaily / active30) * 100) : null,
+    avgDaily: dailyIn(range),
+    // Siempre sobre los mismos treinta días, elijas el plazo que elijas.
+    stickiness: active30 > 0 ? Math.round((dailyIn(last(30)) / active30) * 100) : null,
     activity,
     onTimePct: pct(activity.onTime, activity.withDue),
     habitsPct: pct(activity.habitsDone, activity.habitsPossible),
@@ -465,7 +470,15 @@ function groupBy(users: SnapUser[], range: Range, keyOf: (user: SnapUser) => str
 export const UNKNOWN = '?';
 export const byContinent = (users: SnapUser[], range: Range) => groupBy(users, range, (user) => continentOf(user.cc) ?? UNKNOWN);
 export const byCountry = (users: SnapUser[], range: Range) => groupBy(users, range, (user) => user.cc ?? UNKNOWN);
-export const byCity = (users: SnapUser[], range: Range) => groupBy(users, range, (user) => user.ci?.trim() || UNKNOWN);
+/** Dos ciudades con el mismo nombre en países distintos son dos: la segunda lleva su país. */
+export function byCity(users: SnapUser[], range: Range): PlaceGroup[] {
+  const groups = groupBy(users, range, (user) => (user.ci?.trim() ? `${user.ci.trim()}|${user.cc ?? ''}` : UNKNOWN));
+  const names = groups.map((group) => group.key.split('|')[0]);
+  return groups.map((group, i) => {
+    const [city, country] = group.key.split('|');
+    return { ...group, key: names.indexOf(city) < i && country ? `${city} (${country})` : city };
+  });
+}
 
 // ------------------------------------------------------------
 // Repartos (sectores)

@@ -29,7 +29,7 @@ keys/
 keystore.properties
 
 # La web vive en su propio repositorio (frame-app); website-vt/ es su espejo
-# en vt-asvent/frame-app (scripts/espejo-web.ps1)
+# en vt-asvent/frame-app (scripts/publicar.mjs web)
 website/
 website-vt/
 

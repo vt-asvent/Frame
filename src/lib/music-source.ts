@@ -20,6 +20,8 @@ export interface PickedSource {
   kind: 'folder' | 'files';
   name: string;
   files: PickedFile[];
+  /** Había más archivos de los que se leen de una vez. */
+  more?: boolean;
   /** Android: el permiso de la carpeta, para soltarlo al terminar. */
   tree?: string;
 }

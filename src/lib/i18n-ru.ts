@@ -3148,6 +3148,10 @@ const DICT: Record<string, string> = {
   "Lo de este equipo es igual a lo de la nube.": "Данные на этом устройстве совпадают с облаком.",
   "Está todo en este equipo. La copia en la nube se hará sola en cuanto haya conexión.": "Всё уже на этом устройстве. Копия в облаке появится сама, как только будет соединение.",
   "Reproducciones": "Прослушивания",
+  "Mira si queda espacio en el disco. Si sigue igual, cierra Frame y vuelve a abrirla.": "Проверь, осталось ли место на диске. Если не поможет, закрой Frame и открой снова.",
+  "Son demasiados archivos de una vez": "Слишком много файлов за один раз",
+  "Se leyeron los primeros {n}. Importa el resto carpeta por carpeta.": "Прочитаны первые {n}. Остальное импортируй по папкам.",
+  "No se pudo abrir {name}": "Не удалось открыть {name}",
 };
 
 export default DICT;

@@ -53,16 +53,22 @@ document.addEventListener('contextmenu', (event) => {
 // que el motor web reciba los soltados (`dragDropEnabled: false`) para que la
 // zona de «Adjuntar archivo» los enlace; fuera de esa zona, soltar un archivo
 // no debe hacer nada (el motor lo abriría y la app se iría de su página).
-const carriesFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files');
+// Tampoco un enlace: el motor se iría a esa página. Texto sí, en un campo de texto.
+const stray = (event: DragEvent) =>
+  !event.defaultPrevented && (Array.from(event.dataTransfer?.types ?? []).includes('Files') || !textFieldAt(event.target));
 window.addEventListener('dragover', (event) => {
-  if (event.defaultPrevented || !carriesFiles(event)) return;
+  if (!stray(event)) return;
   event.preventDefault();
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
 });
 window.addEventListener('drop', (event) => {
-  if (event.defaultPrevented || !carriesFiles(event)) return;
-  event.preventDefault();
+  if (stray(event)) event.preventDefault();
 });
+// F5 y Ctrl+R son del navegador: aquí recargaban la app y se llevaban lo que estuviera a medias.
+if (import.meta.env.PROD)
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'F5' || (event.ctrlKey && !event.altKey && event.key.toLowerCase() === 'r')) event.preventDefault();
+  });
 
 // Las ventanas auxiliares (la flotante de Enfoque y el vistazo al horario)
 // cargan este mismo bundle, pero solo montan su pieza: nada de router,

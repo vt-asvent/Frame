@@ -522,7 +522,7 @@ function SummaryTab({ snapshot, users, range, grouping, filtered }: { snapshot: 
   const a = summary.activity;
   // Descargas (1.9.2). La cifra grande es la del plazo y sale de la serie por día, que es de
   // todos (no se separa por lugar); quiénes y cuánto cada uno sale de lo que la foto guarda de
-  // cada estudiante, que son 400 días y sí sigue el filtro. La pista dice cuál es cuál.
+  // cada estudiante, que son 12 meses y sí sigue el filtro. La pista dice cuál es cuál.
   const downloads = (() => {
     const totals = new Map(seriesTotals(snapshot.ev, range).map((row) => [row.key, row.count]));
     const of = (event: string) => {
@@ -532,8 +532,8 @@ function SummaryTab({ snapshot, users, range, grouping, filtered }: { snapshot: 
       return {
         inRange: totals.get(event) ?? 0,
         hint: filtered
-          ? tr('en el plazo, de todos los lugares · aquí, en 400 días: {all} entre {users} estudiantes', values)
-          : tr('en el plazo · en 400 días: {all} entre {users} estudiantes ({per} de media)', values),
+          ? tr('en el plazo, de todos los lugares · aquí, en 12 meses: {all} entre {users} estudiantes', values)
+          : tr('en el plazo · en 12 meses: {all} entre {users} estudiantes ({per} de media)', values),
       };
     };
     return { library: of('library_download'), songs: of('song_download') };
@@ -837,7 +837,7 @@ function WhenTab({ snapshot, users, filtered }: { snapshot: UsageSnapshot; users
           <RankList rows={['1–4', '5–8', '9–12', '13–16', '17–20'].map((label, i) => ({ label, value: focus[i] }))} empty={tr('Sin sesiones de rendimiento')} limit={5} />
         </Panel>
       </div>
-      <Panel title={tr('Cuándo abren Frame (aperturas del día, hora local)')} note={filtered ? tr('De todos los estudiantes: este dato no se separa por lugar') : tr('Últimos 400 días')}>
+      <Panel title={tr('Cuándo abren Frame (aperturas del día, hora local)')} note={filtered ? tr('De todos los estudiantes: este dato no se separa por lugar') : tr('Últimos 12 meses')}>
         <WeekHeat matrix={snapshot.mx_open} unit={(n) => tr('{n} aperturas', { n })} empty={tr('Sin aperturas registradas')} />
       </Panel>
     </div>
@@ -876,7 +876,7 @@ function FeaturesTab({ snapshot, users, range, filtered }: { snapshot: UsageSnap
           <Panel title={tr('Google dentro de Frame')} note={tr('Estudiantes que lo abrieron alguna vez')}>
             <RankList rows={embeds} empty={tr('Nadie todavía')} limit={4} />
           </Panel>
-          <Panel title={tr('Informes generados (400 días)')}>
+          <Panel title={tr('Informes generados (12 meses)')}>
             <RankList rows={reports.map(([format, count]) => ({ label: format.toUpperCase(), value: count }))} empty={tr('Ninguno todavía')} limit={4} />
           </Panel>
           <Panel title={tr('Invitados en el plazo')}>

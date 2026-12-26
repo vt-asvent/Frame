@@ -32,6 +32,7 @@ import { noteLyrics } from '@/lib/extensions/wire/removed';
 import { formatClock, playbackClock, usePlaybackPosition } from '@/lib/playback-clock';
 import { songTitle } from '@/lib/music-search';
 import { cn } from '@/lib/utils';
+import { useCovers } from '@/lib/covers';
 import { decimalText, tr } from '@/lib/i18n';
 import { artistLabel } from '@/lib/enum-labels';
 import { formatListened, listeningAllTime, playsText, useListening } from '@/lib/listening';
@@ -214,6 +215,7 @@ function LyricsFooter({
 }
 
 export default function NowPlayingView({ open, onClose }: { open: boolean; onClose: () => void }) {
+  useCovers(open);
   const {
     currentSong,
     isPlaying,

@@ -1,7 +1,7 @@
 # ============================================================
 #  Paquete MSIX de Frame para Microsoft Store
 #
-#  Uso (después de publicar la versión normal con release.ps1):
+#  Uso (después de publicar la versión normal: scripts/publicar.mjs windows):
 #    pwsh scripts/empaquetar-msix.ps1 `
 #         -IdentityName 'XXXXX.Frame' `
 #         -Publisher 'CN=XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX' `
@@ -105,6 +105,12 @@ $manifest = @"
     <Resource Language="es" />
     <Resource Language="en-US" />
     <Resource Language="en" />
+    <Resource Language="de" />
+    <Resource Language="fr" />
+    <Resource Language="it" />
+    <Resource Language="pt-BR" />
+    <Resource Language="ru" />
+    <Resource Language="ja" />
   </Resources>
   <Applications>
     <Application Id="Frame" Executable="frame.exe" EntryPoint="Windows.FullTrustApplication">

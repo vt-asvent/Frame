@@ -163,6 +163,7 @@ export default function StudyVideoHost() {
         src={`https://www.youtube.com/embed/${video.id}?autoplay=1&rel=0&modestbranding=1&fs=0${IS_ANDROID ? '&playsinline=1' : `&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}`}`}
         title={video.title}
         allow="autoplay; encrypted-media"
+        sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"
         className="h-full w-full"
       />
 

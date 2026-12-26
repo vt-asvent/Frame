@@ -12,7 +12,7 @@
 //!   con DPAPI, atadas al usuario de Windows: copiadas a otro equipo o a otra
 //!   cuenta de Windows no sirven.
 
-use crate::{walk_music, PickedSource, PICKED};
+use crate::{walk_music, PickedSource, MAX_PICKED, PICKED};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
@@ -140,7 +140,7 @@ pub async fn ext_music_folder_scan(app: AppHandle, ext: String) -> Result<Option
     .map_err(|e| e.to_string())?;
     let allowed = files.iter().map(|f| PathBuf::from(&f.path)).collect();
     *PICKED.lock().map_err(|e| e.to_string())? = Some(allowed);
-    Ok(Some(PickedSource { kind: "folder", name: folder_name(&root), files }))
+    Ok(Some(PickedSource { kind: "folder", name: folder_name(&root), more: files.len() >= MAX_PICKED, files }))
 }
 
 // ------------------------------------------------------------

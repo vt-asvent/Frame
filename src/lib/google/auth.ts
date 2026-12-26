@@ -176,14 +176,24 @@ async function authorize({ scopes, prompt, loginHint, offline }: AuthorizeOption
     closedByUser.catch(() => undefined);
 
     let inApp = true;
-    try {
-      await invoke('open_auth_window', { url: authUrl });
-    } catch {
-      // En el navegador del sistema no hay X que lo cancele: lo dice y lo ofrece el recuadro de acceso.
+    // En el navegador del sistema no hay X que lo cancele: lo dice y lo ofrece el recuadro de acceso.
+    const inBrowser = async () => {
       inApp = false;
       reopen = () => void openUrl(authUrl);
       onProgress?.('browser');
       await openUrl(authUrl);
+    };
+    // Google no admite la ventana de una app para esa cuenta: se sigue en el navegador, con la misma escucha.
+    const stopRefusedWatch = await listen('auth-window-refused', () => {
+      if (!inApp) return;
+      stopClosedWatch?.();
+      void inBrowser();
+      void invoke('close_auth_window').catch(() => undefined);
+    }).catch(() => () => undefined);
+    try {
+      await invoke('open_auth_window', { url: authUrl });
+    } catch {
+      await inBrowser();
     }
 
     // 3. Esperar el redirect (o el cierre de la ventana).
@@ -199,6 +209,7 @@ async function authorize({ scopes, prompt, loginHint, offline }: AuthorizeOption
     } finally {
       cancelWait = reopen = () => undefined;
       stopClosedWatch?.();
+      stopRefusedWatch();
       if (inApp) void invoke('close_auth_window').catch(() => undefined);
     }
     if (cb.error) throw new Error(tr('Google rechazó la autorización: {error}', { error: cb.error }));

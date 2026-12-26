@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { LoaderCircle, WifiOff } from 'lucide-react';
+import { LoaderCircle, TriangleAlert, WifiOff } from 'lucide-react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import { Button } from '@/components/ui/button';
+import { isCovered, onCovered } from '@/lib/covers';
 import { activeProfileId } from '@/lib/profile-scope';
 import { tr } from '@/lib/i18n';
 
@@ -10,7 +12,8 @@ import { tr } from '@/lib/i18n';
 //
 // - Se recorta contra el contenedor con scroll de la app: nunca se
 //   superpone a la barra superior fija ni al reproductor de música.
-// - Se aparta cuando hay un diálogo Radix abierto (para no taparlo).
+// - Se aparta cuando hay algo abierto encima: un diálogo, la campana… Con un
+//   aviso abajo, se recorta por ahí.
 // - Sin conexión, el webview se oculta y se muestra `offlineContent`.
 // - Al desmontar se mueve fuera de vista SIN destruirse: la página de
 //   Google no se recarga al volver a la sección.
@@ -80,6 +83,8 @@ export default function GoogleEmbed({
   onlineRef.current = online;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
+  /** Veces seguidas que el núcleo no lo pudo abrir. Tres: se dice. */
+  const [failed, setFailed] = useState(0);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -100,21 +105,24 @@ export default function GoogleEmbed({
       const clipEl = boxRef.current.closest('.overflow-y-auto');
       const clip = clipEl ? clipEl.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
       const top = Math.max(r.top, clip.top);
-      const bottom = Math.min(r.bottom, clip.bottom);
+      const notices = [...document.querySelectorAll('[data-toast-viewport] > *')].map((notice) => notice.getBoundingClientRect().top - 8);
+      const bottom = Math.min(r.bottom, clip.bottom, ...notices);
       const height = bottom - top;
+      // Con la ventana estrecha el menú se abre rozando el borde izquierdo: hay que dejarlo a mano.
+      const edge = window.innerWidth < 768 ? 14 : 0;
 
       // Radix marca body con pointer-events:none mientras un diálogo está
       // abierto: se aparta el webview para que no tape el modal.
-      const modalOpen = !allowInModal && document.body.style.pointerEvents === 'none';
+      const modalOpen = !allowInModal && (document.body.style.pointerEvents === 'none' || isCovered());
 
       const payload = {
         kind,
         // Cada perfil, su propia sesión de Google (1.6.7).
         profile: activeProfileId() ?? 'sin-perfil',
         account,
-        x: Math.round(r.left * 2) / 2,
+        x: Math.round(Math.max(r.left, edge) * 2) / 2,
         y: Math.round(top * 2) / 2,
-        width: Math.round(r.width * 2) / 2,
+        width: Math.round((r.right - Math.max(r.left, edge)) * 2) / 2,
         height: Math.round(height * 2) / 2,
         visible: onlineRef.current && !modalOpen && !pausedRef.current && r.width > 1 && height > 24,
       };
@@ -123,7 +131,13 @@ export default function GoogleEmbed({
       if (key === lastSent && now - lastSentAt < 3000) return;
       lastSent = key;
       lastSentAt = now;
-      void invoke('google_embed_update', { ...payload, seq: nextSeq() }).catch(() => {});
+      void invoke('google_embed_update', { ...payload, seq: nextSeq() }).then(
+        () => setFailed(0),
+        () => {
+          lastSent = '';
+          setFailed((n) => n + 1);
+        }
+      );
     };
     const schedule = () => {
       cancelAnimationFrame(raf);
@@ -141,9 +155,11 @@ export default function GoogleEmbed({
     modalObserver.observe(document.body, { attributes: true, attributeFilter: ['style'] });
     // Red de seguridad para transiciones (colapso del sidebar, animaciones).
     const interval = setInterval(schedule, 400);
+    const stopCovers = onCovered(schedule);
 
     return () => {
       disposed = true;
+      stopCovers();
       cancelAnimationFrame(raf);
       window.removeEventListener('scroll', schedule, true);
       window.removeEventListener('resize', schedule);
@@ -168,7 +184,16 @@ export default function GoogleEmbed({
 
   return (
     <div ref={boxRef} className={`flex w-full items-center justify-center ${heightClass}`}>
-      {online ? (
+      {online && failed >= 3 ? (
+        <div className="flex flex-col items-center gap-3 px-6 text-center text-muted-foreground">
+          <TriangleAlert className="h-8 w-8" />
+          <p className="text-sm font-semibold text-foreground">{tr('No se pudo abrir {name}', { name: SERVICE_LABEL[kind] })}</p>
+          <p className="max-w-sm text-xs">{tr('Mira si queda espacio en el disco. Si sigue igual, cierra Frame y vuelve a abrirla.')}</p>
+          <Button size="sm" variant="outline" onClick={() => setFailed(0)}>
+            {tr('Reintentar')}
+          </Button>
+        </div>
+      ) : online ? (
         // Solo se ve un instante mientras la página de Google carga encima.
         <div className="flex items-center gap-3 text-muted-foreground">
           <LoaderCircle className="h-5 w-5 animate-spin text-primary" />

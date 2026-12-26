@@ -47,6 +47,7 @@ import { useRouter } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import { askToReconnect, getConnectionState, useConnectionState } from '@/lib/connection-status';
 import { BELL_PING_EVENT } from '@/components/layout/ConnectionNotice';
+import { useCovers } from '@/lib/covers';
 import { dateLocale, inBothLangs, pickLang, tr, useLang } from '@/lib/i18n';
 import { openSyncIssues, useSyncIssues } from '@/lib/sync-check';
 import { parseIsoSafe } from '@/lib/dates';
@@ -89,6 +90,7 @@ export default function NotificationCenter() {
   const { tasks, courses, userProfile } = useCourse();
   const router = useRouter();
   const [isOpen, setOpen] = useState(false);
+  useCovers(isOpen);
   const connection = useConnectionState();
   // El aviso «Sin conexión» llega volando a la campana: late un instante.
   const [ping, setPing] = useState(false);

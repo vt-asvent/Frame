@@ -113,6 +113,30 @@ revoke all on function private.forget(text), private.on_account_deleted(), priva
   from public, anon, authenticated;
 grant execute on function private.has_account(text) to anon;
 
+-- Un invitado que vincula su cuenta sigue siendo la misma persona: la app vuelve a contar lo suyo con el id de la cuenta, y
+-- el panel lo veía dos veces. Al vincular (`guest_linked`, con el id del invitado) se quitan las métricas de aquel id.
+create or replace function private.on_guest_linked()
+returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $$
+declare
+  guest text := new.props ->> 'guest';
+begin
+  if guest ~ '^\d{12}$' and new.user_id = auth.uid()::text and exists (select 1 from public.telemetry_users u where u.user_id = guest and u.is_guest) then
+    perform private.forget(guest);
+  end if;
+  return null;
+exception when others then
+  return null; -- una cifra repetida no impide nada
+end;
+$$;
+create or replace trigger telemetry_guest_linked
+  after insert on public.telemetry_events
+  for each row when (new.event = 'guest_linked') execute function private.on_guest_linked();
+revoke all on function private.on_guest_linked() from public, anon, authenticated;
+
 -- Permisos que Supabase da de serie y nadie usa: las reglas por fila no filtran un TRUNCATE.
 revoke truncate, references, trigger on all tables in schema public from anon, authenticated;
 alter default privileges in schema public revoke truncate, references, trigger on tables from anon, authenticated;

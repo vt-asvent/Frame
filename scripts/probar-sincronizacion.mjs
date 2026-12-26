@@ -386,7 +386,7 @@ class Rpc {
   async run() {
     const cancelled = () => (this.signal?.aborted ? { data: null, error: { message: 'AbortError: The operation was aborted.' } } : null);
     const entry = [this.dev.name, this.name, false];
-    cloud.calls.push(entry);
+    if (this.name !== 'backup_patch') cloud.calls.push(entry); // las de Dispositivos: lo que se cuenta es si alguien late de más
     await sleep(latency() + (cloud.delayRpc?.(this.dev, this.name) ?? 0)); // la petición viaja
     if (cancelled()) return cancelled(); // cancelada antes de salir: el servidor no la ve
     let response;

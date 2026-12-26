@@ -57,7 +57,7 @@ export async function findRelease(): Promise<Release | null> {
   dropRelease();
   handle = update;
   if (!update) return null;
-  // `frame` es nuestro (release.ps1): el complemento no mira ahí.
+  // `frame` es nuestro (scripts/publicar.mjs): el complemento no mira ahí.
   const frame = update.rawJson?.frame as { size?: unknown; minimum?: unknown } | undefined;
   return {
     version: update.version,

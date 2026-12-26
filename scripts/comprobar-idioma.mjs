@@ -178,7 +178,12 @@ for (const lang of OTHER_LANGS) {
   }
   const absent = [...english.keys()].filter((key) => !dict.has(key));
   const extra = [...dict.keys()].filter((key) => !english.has(key));
-  const wrongVars = [...dict].filter(([key, value]) => english.has(key) && variables(key.split('|').pop()) !== variables(value));
+  // Una lengua puede no necesitar la palabra que va con un número («{p}»): el ruso dice «días con estudio: 3».
+  const plural = (name) => /^p\d?$/.test(name);
+  const wrongVars = [...dict].filter(([key, value]) => {
+    const [asks, says] = [variables(key.split('|').pop()), variables(value)].map((names) => names.split(',').filter(Boolean));
+    return english.has(key) && (asks.some((name) => !plural(name) && !says.includes(name)) || says.some((name) => !asks.includes(name)));
+  });
   const empty = [...dict].filter(([key, value]) => !value.trim() && english.get(key)?.trim());
   const same = [...dict].filter(([key, value]) => value === english.get(key) && /\p{L}{4,}/u.test(value));
   report(`[${lang}] Faltan (están en inglés)`, absent.map((key) => JSON.stringify(key)));
@@ -191,9 +196,12 @@ for (const lang of OTHER_LANGS) {
 
 // ---- Textos nativos con su fila en NATIVE_TEXTS (lib.rs) ----
 const libRs = fs.readFileSync(path.join(root, 'src-tauri/src/lib.rs'), 'utf8');
-const tableStart = libRs.indexOf('const NATIVE_TEXTS');
-const table = tableStart >= 0 ? libRs.slice(tableStart, libRs.indexOf('\n];', tableStart)) : '';
-const tableKeys = new Set([...table.matchAll(/\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*\[/g)].map((m) => m[1]));
+/** Cada app tiene su tabla: la suya, en su lib.rs. */
+const tables = nativeFiles.filter((f) => f.endsWith('lib.rs')).map((f) => fs.readFileSync(f, 'utf8')).map((text) => {
+  const from = text.indexOf('const NATIVE_TEXTS');
+  return from >= 0 ? text.slice(from, text.indexOf('\n];', from)) : '';
+});
+const tableKeys = new Set([...tables.join('\n').matchAll(/\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*\[/g)].map((m) => m[1]));
 const nativeUi = new Set();
 for (const file of nativeFiles.filter((f) => f.endsWith('.rs'))) {
   const text = fs.readFileSync(file, 'utf8').replace(/^\s*\/\/.*$/gm, '');
