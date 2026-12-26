@@ -608,7 +608,6 @@ const DICT: Record<string, string> = {
   "Días con estudio registrado": "Дни с записанной учёбой",
   "Días con meta cumplida": "Дни с выполненной целью",
   "Días perfectos": "Идеальные дни",
-  "días seguidos": "дней подряд",
   "días seleccionados": "дней выбрано",
   "Difícil": "Сложно",
   "Dificultad": "Сложность",
@@ -1146,7 +1145,6 @@ const DICT: Record<string, string> = {
   "Mediana": "Средний",
   "Mejor día": "Лучший день",
   "mejor racha": "лучшая серия",
-  "Mejor racha": "Лучшая серия",
   "Menos": "Меньше",
   "menos de 1 s": "меньше 1 с",
   "Mensual": "Ежемесячно",
@@ -3115,6 +3113,14 @@ const DICT: Record<string, string> = {
   "Elige con cuál seguir, o empieza uno nuevo (los anteriores no se borran).": "Выбери, с каким продолжить, или начни новый (прежние не удаляются).",
   "Correo o contraseña incorrectos. Si creaste tu cuenta con Google, entra con «Continuar con Google».": "Неверная почта или пароль. Если аккаунт создан через Google, нажми «Продолжить с Google».",
   "No se pudo subir el último respaldo: {n} cambios están solo en este equipo. No se borran; subirán cuando vuelvas a entrar aquí con tu cuenta.": "Не удалось отправить последнюю копию: изменений только на этом устройстве — {n}. Они не удаляются и отправятся, когда ты снова войдёшь здесь в свой аккаунт.",
+  "Trayendo tus datos de la nube": "Загружаем твои данные из облака",
+  "La conexión va lenta: irán apareciendo solos.": "Соединение медленное: они появятся сами.",
+  "Escribe los minutos de estudio de cada día: uno como mínimo.": "Укажи, сколько минут заниматься в день: не меньше одной.",
+  "Días seguidos": "Дней подряд",
+  "estudiando algo": "с занятиями",
+  "Cuando te venga bien, desde el icono de descarga junto a tu perfil.": "Когда будет удобно — через значок загрузки рядом с профилем.",
+  "La actualización no se instaló": "Обновление не установилось",
+  "Frame sigue en la {version}. Puedes volver a intentarlo.": "Frame осталась на версии {version}. Можно попробовать ещё раз.",
 };
 
 export default DICT;

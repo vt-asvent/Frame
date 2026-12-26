@@ -33,6 +33,7 @@ import {
 import { tamperedText } from '@/lib/update-channel';
 import { APP_VERSION } from '@/lib/version';
 import { cn } from '@/lib/utils';
+import { useConnectionState } from '@/lib/connection-status';
 import { listText, tr } from '@/lib/i18n';
 
 // ============================================================

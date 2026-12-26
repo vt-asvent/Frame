@@ -608,7 +608,6 @@ const DICT: Record<string, string> = {
   "Días con estudio registrado": "Tage mit erfasster Lernzeit",
   "Días con meta cumplida": "Tage mit erreichtem Ziel",
   "Días perfectos": "Perfekte Tage",
-  "días seguidos": "Tage in Folge",
   "días seleccionados": "Tage ausgewählt",
   "Difícil": "Schwer",
   "Dificultad": "Schwierigkeit",
@@ -1146,7 +1145,6 @@ const DICT: Record<string, string> = {
   "Mediana": "Mittel",
   "Mejor día": "Bester Tag",
   "mejor racha": "beste Serie",
-  "Mejor racha": "Beste Serie",
   "Menos": "Weniger",
   "menos de 1 s": "weniger als 1 s",
   "Mensual": "Monatlich",
@@ -3115,6 +3113,14 @@ const DICT: Record<string, string> = {
   "Elige con cuál seguir, o empieza uno nuevo (los anteriores no se borran).": "Wähle, mit welchem du weitermachst, oder beginne ein neues (die bisherigen werden nicht gelöscht).",
   "Correo o contraseña incorrectos. Si creaste tu cuenta con Google, entra con «Continuar con Google».": "E-Mail oder Passwort ist falsch. Wenn du dein Konto mit Google erstellt hast, nutze „Weiter mit Google“.",
   "No se pudo subir el último respaldo: {n} cambios están solo en este equipo. No se borran; subirán cuando vuelvas a entrar aquí con tu cuenta.": "Das letzte Backup konnte nicht hochgeladen werden: {n} Änderungen gibt es nur auf diesem Gerät. Sie werden nicht gelöscht und hochgeladen, sobald du dich hier wieder mit deinem Konto anmeldest.",
+  "Trayendo tus datos de la nube": "Deine Daten werden aus der Cloud geladen",
+  "La conexión va lenta: irán apareciendo solos.": "Die Verbindung ist langsam: Sie erscheinen nach und nach von selbst.",
+  "Escribe los minutos de estudio de cada día: uno como mínimo.": "Gib die Lernminuten pro Tag ein: mindestens eine.",
+  "Días seguidos": "Tage in Folge",
+  "estudiando algo": "mit etwas Lernen",
+  "Cuando te venga bien, desde el icono de descarga junto a tu perfil.": "Wann immer es dir passt, über das Download-Symbol neben deinem Profil.",
+  "La actualización no se instaló": "Das Update wurde nicht installiert",
+  "Frame sigue en la {version}. Puedes volver a intentarlo.": "Frame ist weiterhin auf {version}. Du kannst es noch einmal versuchen.",
 };
 
 export default DICT;

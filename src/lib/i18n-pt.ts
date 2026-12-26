@@ -608,7 +608,6 @@ const DICT: Record<string, string> = {
   "Días con estudio registrado": "Dias com estudo registrado",
   "Días con meta cumplida": "Dias com meta cumprida",
   "Días perfectos": "Dias perfeitos",
-  "días seguidos": "dias seguidos",
   "días seleccionados": "dias selecionados",
   "Difícil": "Difícil",
   "Dificultad": "Dificuldade",
@@ -1146,7 +1145,6 @@ const DICT: Record<string, string> = {
   "Mediana": "Média",
   "Mejor día": "Melhor dia",
   "mejor racha": "melhor sequência",
-  "Mejor racha": "Melhor sequência",
   "Menos": "Menos",
   "menos de 1 s": "menos de 1 s",
   "Mensual": "Mensal",
@@ -3115,6 +3113,14 @@ const DICT: Record<string, string> = {
   "Elige con cuál seguir, o empieza uno nuevo (los anteriores no se borran).": "Escolha com qual continuar ou comece um novo (os anteriores não são apagados).",
   "Correo o contraseña incorrectos. Si creaste tu cuenta con Google, entra con «Continuar con Google».": "E-mail ou senha incorretos. Se você criou sua conta com o Google, use “Continuar com o Google”.",
   "No se pudo subir el último respaldo: {n} cambios están solo en este equipo. No se borran; subirán cuando vuelvas a entrar aquí con tu cuenta.": "Não foi possível enviar o último backup: {n} alterações estão só neste computador. Elas não são apagadas; serão enviadas quando você entrar aqui de novo com sua conta.",
+  "Trayendo tus datos de la nube": "Trazendo seus dados da nuvem",
+  "La conexión va lenta: irán apareciendo solos.": "A conexão está lenta: eles vão aparecer sozinhos.",
+  "Escribe los minutos de estudio de cada día: uno como mínimo.": "Escreva os minutos de estudo de cada dia: no mínimo um.",
+  "Días seguidos": "Dias seguidos",
+  "estudiando algo": "estudando algo",
+  "Cuando te venga bien, desde el icono de descarga junto a tu perfil.": "Quando for melhor para você, no ícone de download ao lado do seu perfil.",
+  "La actualización no se instaló": "A atualização não foi instalada",
+  "Frame sigue en la {version}. Puedes volver a intentarlo.": "O Frame continua na {version}. Você pode tentar de novo.",
 };
 
 export default DICT;

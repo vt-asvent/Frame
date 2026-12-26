@@ -45,7 +45,7 @@ import { getUpdateState, openUpdateDialog, subscribeUpdate } from '@/lib/updater
 import { useCourse } from '@/context/CourseContext';
 import { useRouter } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
-import { askToReconnect, useConnectionState } from '@/lib/connection-status';
+import { askToReconnect, getConnectionState, useConnectionState } from '@/lib/connection-status';
 import { BELL_PING_EVENT } from '@/components/layout/ConnectionNotice';
 import { dateLocale, inBothLangs, pickLang, tr, useLang } from '@/lib/i18n';
 import { openSyncIssues, useSyncIssues } from '@/lib/sync-check';

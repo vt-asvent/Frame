@@ -50,7 +50,7 @@ import { resetSyncStatus } from '@/lib/sync-status';
 import { startImageSync } from '@/lib/image-sync';
 import { clearSessionLost, markSessionLost } from '@/lib/connection-status';
 import { startSessionGuard } from '@/lib/supabase/session-guard';
-import { consumeIntentionalSignOut } from '@/lib/supabase/auth';
+import { consumeIntentionalSignOut, waitingUsername } from '@/lib/supabase/auth';
 import { startUpdaterLoop } from '@/lib/updater';
 import { mark } from '@/lib/boot-trace';
 import { IS_ANDROID } from '@/lib/platform';

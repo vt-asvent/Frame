@@ -608,7 +608,6 @@ const DICT: Record<string, string> = {
   "Días con estudio registrado": "学習記録のある日",
   "Días con meta cumplida": "目標を達成した日",
   "Días perfectos": "パーフェクトな日",
-  "días seguidos": "日連続",
   "días seleccionados": "日を選択",
   "Difícil": "難しい",
   "Dificultad": "難易度",
@@ -1146,7 +1145,6 @@ const DICT: Record<string, string> = {
   "Mediana": "中",
   "Mejor día": "ベストな日",
   "mejor racha": "最長連続記録",
-  "Mejor racha": "最長連続記録",
   "Menos": "少",
   "menos de 1 s": "1 秒未満",
   "Mensual": "毎月",
@@ -3115,6 +3113,14 @@ const DICT: Record<string, string> = {
   "Elige con cuál seguir, o empieza uno nuevo (los anteriores no se borran).": "続けるプロフィールを選ぶか、新しく始めてください（以前のものは削除されません）。",
   "Correo o contraseña incorrectos. Si creaste tu cuenta con Google, entra con «Continuar con Google».": "メールアドレスまたはパスワードが違います。Googleでアカウントを作成した場合は「Google で続ける」を使ってください。",
   "No se pudo subir el último respaldo: {n} cambios están solo en este equipo. No se borran; subirán cuando vuelvas a entrar aquí con tu cuenta.": "最後のバックアップをアップロードできませんでした。{n}件の変更はこのデバイスにしかありません。削除はされず、ここで同じアカウントに再度ログインするとアップロードされます。",
+  "Trayendo tus datos de la nube": "クラウドからデータを取得しています",
+  "La conexión va lenta: irán apareciendo solos.": "接続が遅いため、順次自動で表示されます。",
+  "Escribe los minutos de estudio de cada día: uno como mínimo.": "1日の勉強時間（分）を1以上で入力してください。",
+  "Días seguidos": "連続日数",
+  "estudiando algo": "少しでも勉強",
+  "Cuando te venga bien, desde el icono de descarga junto a tu perfil.": "都合のよいときに、プロフィール横のダウンロードアイコンから。",
+  "La actualización no se instaló": "アップデートはインストールされませんでした",
+  "Frame sigue en la {version}. Puedes volver a intentarlo.": "Frameは{version}のままです。もう一度お試しください。",
 };
 
 export default DICT;

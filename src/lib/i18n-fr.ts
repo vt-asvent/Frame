@@ -608,7 +608,6 @@ const DICT: Record<string, string> = {
   "Días con estudio registrado": "Jours avec étude enregistrée",
   "Días con meta cumplida": "Jours avec objectif atteint",
   "Días perfectos": "Jours parfaits",
-  "días seguidos": "jours d’affilée",
   "días seleccionados": "jours sélectionnés",
   "Difícil": "Difficile",
   "Dificultad": "Difficulté",
@@ -1146,7 +1145,6 @@ const DICT: Record<string, string> = {
   "Mediana": "Moyenne",
   "Mejor día": "Meilleur jour",
   "mejor racha": "meilleure série",
-  "Mejor racha": "Meilleure série",
   "Menos": "Moins",
   "menos de 1 s": "moins de 1 s",
   "Mensual": "Mensuel",
@@ -3115,6 +3113,14 @@ const DICT: Record<string, string> = {
   "Elige con cuál seguir, o empieza uno nuevo (los anteriores no se borran).": "Choisis avec lequel continuer, ou commences-en un nouveau (les précédents ne sont pas supprimés).",
   "Correo o contraseña incorrectos. Si creaste tu cuenta con Google, entra con «Continuar con Google».": "E-mail ou mot de passe incorrect. Si tu as créé ton compte avec Google, utilise « Continuer avec Google ».",
   "No se pudo subir el último respaldo: {n} cambios están solo en este equipo. No se borran; subirán cuando vuelvas a entrar aquí con tu cuenta.": "La dernière sauvegarde n’a pas pu être envoyée : {n} modifications ne sont que sur cet appareil. Elles ne sont pas supprimées et seront envoyées quand tu te reconnecteras ici avec ton compte.",
+  "Trayendo tus datos de la nube": "Récupération de tes données depuis le cloud",
+  "La conexión va lenta: irán apareciendo solos.": "La connexion est lente : elles apparaîtront toutes seules.",
+  "Escribe los minutos de estudio de cada día: uno como mínimo.": "Indique les minutes d’étude par jour : au moins une.",
+  "Días seguidos": "Jours d’affilée",
+  "estudiando algo": "avec un peu d’étude",
+  "Cuando te venga bien, desde el icono de descarga junto a tu perfil.": "Quand tu veux, depuis l’icône de téléchargement à côté de ton profil.",
+  "La actualización no se instaló": "La mise à jour n’a pas été installée",
+  "Frame sigue en la {version}. Puedes volver a intentarlo.": "Frame est toujours en {version}. Tu peux réessayer.",
 };
 
 export default DICT;

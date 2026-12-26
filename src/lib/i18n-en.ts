@@ -610,7 +610,6 @@ const EN: Record<string, string> = {
   "Días con estudio registrado": "Days with study recorded",
   "Días con meta cumplida": "Days with the goal met",
   "Días perfectos": "Perfect days",
-  "días seguidos": "days in a row",
   "días seleccionados": "days selected",
   "Difícil": "Hard",
   "Dificultad": "Difficulty",
@@ -1148,7 +1147,6 @@ const EN: Record<string, string> = {
   "Mediana": "Medium",
   "Mejor día": "Best day",
   "mejor racha": "best streak",
-  "Mejor racha": "Best streak",
   "Menos": "Less",
   "menos de 1 s": "less than 1 s",
   "Mensual": "Monthly",
@@ -3117,6 +3115,14 @@ const EN: Record<string, string> = {
   "Elige con cuál seguir, o empieza uno nuevo (los anteriores no se borran).": "Choose which one to continue with, or start a new one (the previous ones aren’t deleted).",
   "Correo o contraseña incorrectos. Si creaste tu cuenta con Google, entra con «Continuar con Google».": "Wrong email or password. If you created your account with Google, use “Continue with Google”.",
   "No se pudo subir el último respaldo: {n} cambios están solo en este equipo. No se borran; subirán cuando vuelvas a entrar aquí con tu cuenta.": "The last backup couldn’t be uploaded: {n} changes exist only on this computer. They aren’t deleted; they’ll upload when you sign in here again with your account.",
+  "Trayendo tus datos de la nube": "Getting your data from the cloud",
+  "La conexión va lenta: irán apareciendo solos.": "The connection is slow: they’ll show up on their own.",
+  "Escribe los minutos de estudio de cada día: uno como mínimo.": "Enter the study minutes for each day: at least one.",
+  "Días seguidos": "Days in a row",
+  "estudiando algo": "studying something",
+  "Cuando te venga bien, desde el icono de descarga junto a tu perfil.": "Whenever it suits you, from the download icon next to your profile.",
+  "La actualización no se instaló": "The update wasn’t installed",
+  "Frame sigue en la {version}. Puedes volver a intentarlo.": "Frame is still on {version}. You can try again.",
 };
 
 export default EN;
