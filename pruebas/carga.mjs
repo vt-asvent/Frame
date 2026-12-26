@@ -23,8 +23,17 @@ const datos = {
 const VIGIA = `window.__largas = []; new PerformanceObserver((l) => l.getEntries().forEach((e) => window.__largas.push([Math.round(e.startTime), Math.round(e.duration)]))).observe({ type: 'longtask', buffered: true });`;
 const t0 = Date.now();
 const app = await abrirApp(datos, { antes: VIGIA });
+/** Los topes son los de esta laptop en calma. Si ahora va más lenta (otros programas, el calor), suben lo mismo que tarda de más un
+ *  trabajo fijo que no es de Frame: se mide a Frame, y no al equipo. */
+const FIJO = `(() => { let m = Infinity; for (let v = 0; v < 7; v++) { const t = performance.now(); const l = Array.from({ length: 12000 }, (_, i) => ({ id: 'x' + i, n: (i * 7919) % 12000, t: 'Tarea ' + i })); for (let k = 0; k < 3; k++) JSON.parse(JSON.stringify(l)).sort((a, b) => a.n - b.n); m = Math.min(m, performance.now() - t); } return m; })()`;
+const EN_CALMA = 17;
+let lenta = 1;
+const calibrar = async () => { lenta = Math.min(4, Math.max(1, (await app.ev(FIJO)) / EN_CALMA)); };
 /** Cuánto estuvo la página sin poder contestar durante esto (tareas de más de 50 ms). */
-const mide = async (que, hacer, tope, pausa = 1200) => {
+const mide = async (que, hacer, topeEnCalma, pausa = 1200) => {
+  await calibrar();
+  const tope = Math.round(topeEnCalma * lenta);
+  await espera(120);
   await app.ev(`window.__largas.length = 0`);
   await hacer();
   await espera(pausa);
@@ -49,4 +58,5 @@ try {
   mirar(`memoria de la página: ${memoria} MB`, memoria < 260);
 } finally { await app.fin(); }
 console.log(`(${Math.round((Date.now() - t0) / 1000)} s)`);
+console.log(`equipo: ${lenta.toFixed(1)} veces más lento que en calma`);
 terminar();
