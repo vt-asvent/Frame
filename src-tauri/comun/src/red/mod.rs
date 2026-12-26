@@ -16,12 +16,13 @@ use std::time::{Duration, Instant};
 /// Con quién dice que habla. Sin la palabra «Android»: con ella, YouTube manda a su web para celulares, que no trae los datos.
 const AGENTE: &str = concat!("Frame/", env!("CARGO_PKG_VERSION"), " (Asvent)");
 
-/// GitHub y los almacenes a los que manda cada archivo de un release.
-pub const GITHUB: [&str; 3] = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"];
+/// GitHub y los almacenes a los que manda cada archivo de un release. Cualquiera de los suyos: en abril de 2025 cambió de uno a
+/// otro, y quien solo conociera el de antes no podría actualizarse nunca más.
+pub const GITHUB: [&str; 2] = ["github.com", ".githubusercontent.com"];
 
 pub struct Pedido<'a> {
     pub url: &'a str,
-    /// A quién se le puede pedir, también si redirige.
+    /// A quién se le puede pedir, también si redirige. Con un punto delante, a cualquiera que acabe así.
     pub sitios: &'a [&'a str],
     pub cabeceras: &'a [(&'a str, &'a str)],
     /// Con cuerpo es un POST.
@@ -34,11 +35,12 @@ pub struct Pedido<'a> {
 /// Adonde va lo que llega: el estado, cada trozo y, si se sabe, cuánto es todo. Si dice que no, se deja de pedir.
 type Saco<'a> = dyn FnMut(u16, &[u8], Option<u64>) -> Result<(), String> + 'a;
 
-/// El sitio de una dirección `https://sitio/…`.
-fn sitio_de(url: &str) -> Option<&str> {
+/// El sitio de una dirección `https://sitio/…`, si es uno de estos.
+fn sitio_de<'a>(url: &'a str, sitios: &[&str]) -> Option<&'a str> {
     let resto = url.strip_prefix("https://")?;
     let sitio = &resto[..resto.find(['/', '?', '#']).unwrap_or(resto.len())];
-    (!url.contains(|c: char| c.is_whitespace() || c.is_control())).then_some(sitio)
+    let limpio = sitio.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') && !url.contains(|c: char| c.is_whitespace() || c.is_control());
+    (limpio && sitios.iter().any(|s| sitio == *s || s.starts_with('.') && sitio.ends_with(s))).then_some(sitio)
 }
 
 /// Pide y espera. Devuelve el estado y adonde llegó, o adonde apuntaba una redirección que no se siguió.
@@ -47,7 +49,7 @@ pub fn pedir(pedido: &Pedido, saco: &mut Saco) -> Result<(u16, String), String> 
     let mut url = pedido.url.trim().to_string();
     let mut vuelta = 0;
     loop {
-        let sitio = sitio_de(&url).filter(|s| pedido.sitios.contains(s)).ok_or("Servicio no permitido.")?;
+        let sitio = sitio_de(&url, pedido.sitios).ok_or("Servicio no permitido.")?;
         let (mut van, mut son) = (0, None);
         let (estado, a) = sistema::una(pedido, &url, sitio, &mut |estado, trozo, total| {
             van += trozo.len() as u64;
@@ -56,17 +58,17 @@ pub fn pedir(pedido: &Pedido, saco: &mut Saco) -> Result<(u16, String), String> 
                 return Err("La página es demasiado grande.".into());
             }
             if Instant::now() > fin {
-                return Err("Sin conexión: tardó demasiado".into());
+                return Err("Sin conexión.".into());
             }
             saco(estado, trozo, total)
         })?;
         if !(300..400).contains(&estado) {
             // Hay servidores que cortan a medias y se despiden bien.
-            return if son.is_some_and(|son| van < son) { Err("Sin conexión: la descarga se cortó".into()) } else { Ok((estado, url)) };
+            return if son.is_some_and(|son| van < son) { Err("Sin conexión.".into()) } else { Ok((estado, url)) };
         }
         let a = if a.starts_with('/') { format!("https://{sitio}{a}") } else { a };
         vuelta += 1;
-        if vuelta > 5 || !sitio_de(&a).is_some_and(|s| pedido.sitios.contains(&s)) {
+        if vuelta > 5 || sitio_de(&a, pedido.sitios).is_none() {
             return Ok((estado, a));
         }
         url = a;
@@ -119,8 +121,15 @@ pub fn a_la_memoria(url: &str, tope: u64, plazo: Duration, van: &mut dyn FnMut(u
 
 #[test]
 fn solo_a_los_sitios_de_la_lista() {
-    let sitio = |url| sitio_de(url).filter(|s| GITHUB.contains(s));
+    let sitio = |url| sitio_de(url, &GITHUB);
     assert_eq!(sitio("https://github.com/a/b?c=d"), Some("github.com"));
+    // Los almacenes de GitHub, también el que estrene mañana.
+    for suyo in ["release-assets", "objects", "objects-origin", "github-releases", "otro.nuevo"] {
+        assert!(sitio(&format!("https://{suyo}.githubusercontent.com/x?y=z")).is_some(), "{suyo}");
+    }
+    for malo in ["https://malogithubusercontent.com/", "https://githubusercontent.com.malo.com/", "https://malo.com\\.githubusercontent.com/", "https://malo.com@x.githubusercontent.com/", "https://malo.com#.githubusercontent.com"] {
+        assert_eq!(sitio(malo), None, "{malo}");
+    }
     for malo in ["http://github.com/a", "https://github.com.malo.com/", "https://malo.com/github.com", "https://yo@github.com/", "https://github.com:81/", "https://github.com /", "https://github.com/a\r\nHost: malo.com", "https://GITHUB.com", "github.com"] {
         assert_eq!(sitio(malo), None, "{malo}");
     }
@@ -153,7 +162,7 @@ fn de_verdad() {
     assert!(dice.contains("responseContext") || estado == 400, "{estado} {dice:.200}");
     assert_eq!(pedir_a("https://github.com/no-existe-nadie-asi/nada", &["github.com"], None, 1 << 20).unwrap().0, 404);
     assert!(pedir_a("https://www.youtube.com/", &["www.youtube.com"], None, 1000).unwrap_err().contains("demasiado grande"));
-    assert!(pedir_a("https://no-existe.invalid/", &["no-existe.invalid"], None, 1).unwrap_err().starts_with("sin conexión ("));
+    assert!(pedir_a("https://no-existe.invalid/", &["no-existe.invalid"], None, 1).unwrap_err().starts_with("Sin conexión: "));
     assert!(a_la_memoria("https://github.com/no-existe-nadie-asi/nada", 1 << 20, Duration::from_secs(9), &mut |_, _| panic!("la página del error no es el archivo")).unwrap_err().contains("404"));
     // Quien guarda no pudo: no se repite.
     let mut veces = 0;

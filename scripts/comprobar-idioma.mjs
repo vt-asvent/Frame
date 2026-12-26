@@ -104,9 +104,12 @@ for (const full of roots.flatMap((base) => ['src-tauri/src', 'src-tauri/comun/sr
 const SPANISH_TEXT = /[áéíóúñ¿¡]|\b(no|se|de|la|el|los|las|del|que|para|por|con|sin|ya|un|una|es|ilegible|archivo|carpeta|informe|adjunto)\b/i;
 const NATIVE_CALL = /Err\(|reject\(|settle\(|format!\(|\.into\(\)|super\(|Error::|map_err\(|\.to_string\(\)|ifBlank|^\s*"/;
 const nativeWanted = new Map();
+/** Con un dato en medio de la frase: errorText() no lo entiende, y saldría en español en los otros siete idiomas. */
+const nativeMixed = [];
 for (const file of nativeFiles) {
   const rel = path.relative(root, file).replace(/\\/g, '/');
   fs.readFileSync(file, 'utf8')
+    .replace(/\n#\[cfg\(test\)\]\r?\nmod [\s\S]*/, '') // las pruebas no le hablan a nadie
     // ui("es", "en") ya sale traducido del propio núcleo (aunque ocupe varias líneas).
     .replace(/\bui\(\s*"(?:[^"\\]|\\.)*"\s*,\s*"(?:[^"\\]|\\.)*"\s*,?\s*\)/g, 'ui()')
     .split(/\r?\n/)
@@ -116,10 +119,14 @@ for (const file of nativeFiles) {
       if (!NATIVE_CALL.test(code) || /println!|eprintln!|log::|Log\.[dwie]\(|\bui\(/.test(code)) return;
       for (const match of code.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
         let text = match[1].replace(/\\"/g, '"');
-        if (!text.includes(' ') || !SPANISH_TEXT.test(text) || text.includes('$')) continue;
-        text = text.replace(/\{[a-z_]*\}/g, '{e}');
-        // errorText() solo entiende el detalle al final: «Prefijo: {e}».
-        if (text.includes('{e}') && !/^[^{]+: \{e\}$/.test(text)) continue;
+        if (!text.includes(' ') || !SPANISH_TEXT.test(text) || text.startsWith('<')) continue;
+        text = text.replace(/\$\{[^}]*\}|\$\w+|\{[a-z_]*(:\?)?\}/g, '{e}');
+        // errorText() solo entiende lo que va detrás de dos puntos: «Prefijo: {e}».
+        if (/^[^{]+: [^:]*\{e\}$/.test(text)) text = text.replace(/: .*/, ': {e}');
+        else if (text.includes('{e}')) {
+          nativeMixed.push([text, `${rel}:${index + 1}`]);
+          continue;
+        }
         if (!nativeWanted.has(text)) nativeWanted.set(text, `${rel}:${index + 1}`);
       }
     });
@@ -165,6 +172,7 @@ const report = (title, lines) => {
 };
 report('Sin traducir', missing.map(([key, where]) => `${JSON.stringify(key)}  ← ${where}`));
 report('Sin traducir (núcleo nativo)', missingNative.map(([key, where]) => `${JSON.stringify(key)}  ← ${where}`));
+report('Con un dato en medio (núcleo nativo)', nativeMixed.map(([key, where]) => `${JSON.stringify(key)}  ← ${where}`));
 report('Variables que no coinciden', mismatched.map(([key, value]) => `${JSON.stringify(key)} → ${JSON.stringify(value)}`));
 report('Entradas sin uso', unused.map((key) => JSON.stringify(key)));
 console.log(
@@ -218,4 +226,4 @@ for (const m of titles.matchAll(/"((?:[^"\\]|\\.)*)"\s*\)/g)) nativeUi.add(m[1])
 const nativeAbsent = [...nativeUi].filter((en) => !tableKeys.has(en));
 report('Textos nativos sin fila en NATIVE_TEXTS', nativeAbsent.map((en) => JSON.stringify(en)));
 
-process.exit(missing.length || missingNative.length || mismatched.length || otherErrors || nativeAbsent.length ? 1 : 0);
+process.exit(missing.length || missingNative.length || nativeMixed.length || mismatched.length || otherErrors || nativeAbsent.length ? 1 : 0);

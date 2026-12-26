@@ -8,6 +8,7 @@
 // Open-Meteo NO ofrece geocodificación inversa (su /v1/reverse responde
 // 404): su API de geocoding es sólo búsqueda por nombre.
 // ============================================================
+import { cappedFetchWith } from '@/lib/capped-fetch';
 import { decimalText, getLang } from '@/lib/i18n';
 
 export type GeoSource = 'bigdatacloud' | 'photon' | 'nominatim' | 'ip' | 'manual' | 'coords';
@@ -26,10 +27,11 @@ interface ResolvedPlaceName {
   source: GeoSource;
 }
 
-const TIMEOUT_MS = 7000;
+/** Tres sitios, uno tras otro: el que calla no hace esperar a los demás. */
+const quickFetch = cappedFetchWith(() => ({ answerMs: 7_000, unsizedBodyMs: 7_000, bytesPerMs: 4 }));
 
 async function getJson(url: string, options?: RequestInit): Promise<any> {
-  const resp = await fetch(url, { ...options, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const resp = await quickFetch(url, options);
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
   return resp.json();
 }

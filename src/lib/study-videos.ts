@@ -9,6 +9,7 @@
 // ============================================================
 
 import { imageUrl, saveImage } from '@/data/images';
+import { publicFetch } from '@/lib/capped-fetch';
 import { blobToDataUrl } from '@/lib/data-url';
 import { webPage } from '@/lib/web-page';
 import { activeProfileId } from '@/lib/active-profile';
@@ -62,7 +63,7 @@ export function cachedVideoThumbnail(id: string): Promise<string | null> {
     if (stored) return stored;
     for (const size of ['mqdefault', 'hqdefault', 'default']) {
       try {
-        const resp = await fetch(`https://i.ytimg.com/vi/${id}/${size}.jpg`);
+        const resp = await publicFetch(`https://i.ytimg.com/vi/${id}/${size}.jpg`);
         const picture = await resp.blob();
         if (resp.ok && picture.type.startsWith('image/')) {
           const dataUrl = await blobToDataUrl(picture);
@@ -125,7 +126,7 @@ export interface YoutubeVideoInfo {
 
 /** Título y canal de un vídeo, de su ficha pública (oEmbed). */
 export async function youtubeCard(id: string): Promise<{ title: string; uploader: string }> {
-  const resp = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(videoWatchUrl(id))}`);
+  const resp = await publicFetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(videoWatchUrl(id))}`);
   const { title, author_name } = (await resp.json()) as { title?: string; author_name?: string };
   return { title: title?.trim() || tr('Vídeo de YouTube'), uploader: author_name?.trim() || '' };
 }

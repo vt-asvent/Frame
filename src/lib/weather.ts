@@ -5,6 +5,7 @@
 //
 // El NOMBRE del lugar detectado automáticamente lo resuelve
 // `@/lib/reverse-geocode` (Open-Meteo sólo hace geocoding directo).
+import { publicFetch } from '@/lib/capped-fetch';
 import { IS_ANDROID } from '@/lib/platform';
 import { cleanCountryCode, reverseGeocode, formatCoords, type GeoSource } from '@/lib/reverse-geocode';
 import { activeProfileId, weatherCacheKey, weatherImagesKey, weatherPlaceKey } from '@/lib/profile-scope';
@@ -193,7 +194,7 @@ export async function locatePlace(): Promise<WeatherPlace | null> {
 
   // Sin GPS (permiso denegado, sin señal): aproximación por IP.
   try {
-    const resp = await fetch('https://ipapi.co/json/');
+    const resp = await publicFetch('https://ipapi.co/json/');
     if (resp.ok) {
       const d = await resp.json();
       if (typeof d.latitude === 'number' && typeof d.longitude === 'number') {
@@ -281,7 +282,7 @@ export async function resolvePlaceName(place: WeatherPlace): Promise<WeatherPlac
 /** Busca ciudades por nombre (geocoding de Open-Meteo, en español). */
 export async function searchPlaces(query: string): Promise<WeatherPlace[]> {
   const params = new URLSearchParams({ name: query, count: '6', language: getLang(), format: 'json' });
-  const resp = await fetch(`https://geocoding-api.open-meteo.com/v1/search?${params}`);
+  const resp = await publicFetch(`https://geocoding-api.open-meteo.com/v1/search?${params}`);
   if (!resp.ok) throw new Error(tr('No se pudo buscar la ubicación.'));
   const data = await resp.json();
   return (data.results ?? []).map((r: any) => ({
@@ -309,7 +310,7 @@ export async function fetchWeather(place: WeatherPlace): Promise<WeatherData> {
     timezone: 'auto',
     forecast_days: '6',
   });
-  const resp = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`);
+  const resp = await publicFetch(`https://api.open-meteo.com/v1/forecast?${params}`);
   if (!resp.ok) throw new Error(tr('No se pudo obtener el pronóstico.'));
   const data = await resp.json();
 
@@ -410,7 +411,7 @@ export async function getPlaceImage(place: WeatherPlace): Promise<string | null>
 
   for (const title of candidates) {
     try {
-      const resp = await fetch(
+      const resp = await publicFetch(
         `https://es.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`
       );
       if (!resp.ok) continue;

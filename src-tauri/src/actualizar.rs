@@ -52,10 +52,10 @@ pub async fn update_find(app: AppHandle) -> Result<Option<serde_json::Value>, St
                 Ok((estado, _)) => { fallo = format!("HTTP {estado}"); continue }
                 Err(e) => { fallo = e; continue }
             }
-            let Ok(indice) = serde_json::from_slice::<serde_json::Value>(&indice) else { fallo = "Respuesta ilegible: el índice".into(); continue };
+            let Ok(indice) = serde_json::from_slice::<serde_json::Value>(&indice) else { fallo = "Respuesta ilegible: latest.json".into(); continue };
             let version = indice["version"].as_str().unwrap_or_default().trim_start_matches('v');
             let pieza = &indice["platforms"]["windows-x86_64"];
-            let (Some(numero), Some(url), Some(firma)) = (numeros(version), pieza["url"].as_str(), pieza["signature"].as_str()) else { fallo = "Respuesta ilegible: el índice".into(); continue };
+            let (Some(numero), Some(url), Some(firma)) = (numeros(version), pieza["url"].as_str(), pieza["signature"].as_str()) else { fallo = "Respuesta ilegible: latest.json".into(); continue };
             if Some(numero) <= numeros(env!("CARGO_PKG_VERSION")) {
                 *nueva() = None;
                 return Ok(None);
@@ -101,8 +101,9 @@ pub fn update_install(app: AppHandle) -> Result<(), String> {
     let carpeta = std::env::temp_dir().join(format!("Frame-{}-updater-{azar:x}", nueva.version));
     std::fs::create_dir(&carpeta).map_err(|e| e.to_string())?;
     let programa = carpeta.join(format!("Frame-{}-installer.exe", nueva.version));
-    std::fs::write(&programa, &nueva.instalador).map_err(|e| e.to_string())?;
-    crate::shell::open(&programa, "/S /R /UPDATE /ARGS")?;
+    std::fs::write(&programa, &nueva.instalador).map_err(|e| e.to_string()).and_then(|()| crate::shell::open(&programa, "/S /R /UPDATE /ARGS")).inspect_err(|_| {
+        let _ = std::fs::remove_dir_all(&carpeta); // Sin sitio, medio instalador solo estorba.
+    })?;
     app.cleanup_before_exit();
     std::process::exit(0);
 }

@@ -13,6 +13,7 @@
 // ============================================================
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { publicFetch } from '@/lib/capped-fetch';
 import { getLang, tr } from '@/lib/i18n';
 import { IS_ANDROID, openOutside } from '@/lib/platform';
 
@@ -186,7 +187,7 @@ async function requestTokens(fields: Record<string, string>, { signal, onRetry }
     if (signal?.aborted) throw new AuthCancelled();
     if (attempt > 0) onRetry?.(attempt);
     try {
-      const resp = await orCancel(fetch('https://oauth2.googleapis.com/token', { method: 'POST', body, cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(25_000) }), signal);
+      const resp = await orCancel(publicFetch('https://oauth2.googleapis.com/token', { method: 'POST', body, cache: 'no-store', credentials: 'omit' }), signal);
       const json = await resp.json().catch(() => null);
       if (resp.ok && json?.access_token) return json;
       if (resp.status < 500) {
@@ -385,7 +386,7 @@ async function identityOf({ idToken, accessToken }: GoogleTokens): Promise<Googl
     if (delay) await sleep(delay);
     await waitForForeground();
     try {
-      const resp = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: `Bearer ${accessToken}` }, cache: 'no-store' });
+      const resp = await publicFetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: `Bearer ${accessToken}` }, cache: 'no-store' });
       if (resp.ok) return from(await resp.json());
       lastError = `HTTP ${resp.status}`;
       if (resp.status < 500) break;
@@ -427,5 +428,5 @@ export async function refreshGoogleAccess(refreshToken: string): Promise<{ acces
 
 /** Retira el permiso en Google (lo mejor posible: si falla, la llave igual se borra aquí). */
 export async function revokeGoogleToken(token: string): Promise<void> {
-  await fetch('https://oauth2.googleapis.com/revoke', { method: 'POST', mode: 'no-cors', body: new URLSearchParams({ token }) }).catch(() => undefined);
+  await publicFetch('https://oauth2.googleapis.com/revoke', { method: 'POST', mode: 'no-cors', body: new URLSearchParams({ token }) }).catch(() => undefined);
 }

@@ -16,14 +16,14 @@ pub fn preparar(env: &JNIEnv) {
 
 /// Una sola, sin seguir redirecciones: el estado y, si redirige, adónde.
 pub(super) fn una(pedido: &Pedido, url: &str, _: &str, saco: &mut Saco) -> Result<(u16, String), String> {
-    let mut env = JAVA.get().and_then(|java| java.attach_current_thread().ok()).ok_or("sin conexión")?;
+    let mut env = JAVA.get().and_then(|java| java.attach_current_thread().ok()).ok_or("Sin conexión.")?;
     let hecho = env.with_local_frame(48, |env| hablar(env, pedido, url, saco));
     hecho.unwrap_or_else(|e| {
         // Lo que dijo Java («Unable to resolve host…»), y no solo que hubo una excepción.
         let queja = env.exception_occurred().ok().filter(|queja| !queja.is_null());
         let _ = env.exception_clear();
-        let dicho = queja.and_then(|queja| env.call_method(queja, "toString", "()Ljava/lang/String;", &[]).ok()?.l().ok()).map(|dicho| texto(&mut env, dicho));
-        Err(format!("sin conexión ({})", dicho.unwrap_or_else(|| e.to_string())))
+        let dicho = queja.and_then(|queja| env.call_method(queja, "getMessage", "()Ljava/lang/String;", &[]).ok()?.l().ok()).map(|dicho| texto(&mut env, dicho));
+        Err(format!("Sin conexión: {}", dicho.filter(|d| !d.is_empty()).unwrap_or_else(|| e.to_string())))
     })
 }
 

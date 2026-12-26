@@ -1,5 +1,6 @@
 import { hasFile } from '@/data/files';
 import { saveImage } from '@/data/images';
+import { publicFetch } from '@/lib/capped-fetch';
 import { blobToDataUrl } from '@/lib/data-url';
 
 /**
@@ -11,7 +12,7 @@ export async function adoptGooglePicture(uid: string, url: string | undefined): 
   const key = `profileAvatar_${uid}`;
   try {
     if (await hasFile('imagen', key, uid)) return;
-    const response = await fetch(url.replace(/=s\d+(-c)?/, '=s256$1'));
+    const response = await publicFetch(url.replace(/=s\d+(-c)?/, '=s256$1'));
     if (response.ok) await saveImage(key, await blobToDataUrl(await response.blob()), { who: uid, at: 0 });
   } catch {
     /* la foto es un extra: nunca frena la entrada */

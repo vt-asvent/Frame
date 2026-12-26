@@ -117,6 +117,9 @@ const SUPABASE: Record<'logout' | 'auth' | 'storage' | 'data', CapRule> = {
   data: { answerMs: 30_000, unsizedBodyMs: 120_000, bytesPerMs: SLOWEST_BYTES_PER_MS },
 };
 
+/** Lo público y pequeño: el clima, un lugar, la ficha de un vídeo, Google, si hay versión nueva. */
+export const publicFetch = cappedFetchWith(() => ({ answerMs: 25_000, unsizedBodyMs: 25_000, bytesPerMs: SLOWEST_BYTES_PER_MS }));
+
 /** El `fetch` del cliente de Supabase (client.ts). */
 export const cappedFetch = cappedFetchWith((url) => {
   if (url.includes('/auth/v1/logout')) return SUPABASE.logout;

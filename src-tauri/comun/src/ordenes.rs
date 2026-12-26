@@ -106,16 +106,17 @@ fn marcar_de_fuera(ruta: &Path) {
     let _ = ruta;
 }
 
-/// En la primera carpeta en que se pueda.
+/// En la primera carpeta en que se pueda. Si en ninguna, lo que dijo la primera, que es donde se quería: «no hay espacio», y no
+/// que en la otra no está lo que se dejó a medias en esta.
 fn en_alguna<T>(dirs: Vec<PathBuf>, hacer: impl Fn(&Path) -> std::io::Result<T>) -> Result<T, String> {
-    let mut fallo = String::from("Sin carpeta donde guardarlo.");
+    let mut fallo = None;
     for dir in dirs {
         match hacer(&dir) {
             Ok(hecho) => return Ok(hecho),
-            Err(e) => fallo = e.to_string(),
+            Err(e) => drop(fallo.get_or_insert(e)),
         }
     }
-    Err(fallo)
+    Err(fallo.map_or("No se pudo leer la carpeta.".into(), |e| e.to_string()))
 }
 
 /// Lo que puede tardar, en un hilo que se deja ocupar.

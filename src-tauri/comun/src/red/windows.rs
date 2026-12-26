@@ -28,11 +28,12 @@ fn ancho(texto: &str) -> Vec<u16> {
 }
 
 fn fallo() -> String {
-    format!("sin conexión ({})", std::io::Error::last_os_error().raw_os_error().unwrap_or_default())
+    format!("Sin conexión: WinHTTP {}", std::io::Error::last_os_error().raw_os_error().unwrap_or_default())
 }
 
 fn cabecera(peticion: &Asa, cual: u32) -> String {
-    let (mut hueco, mut mide) = ([0u16; 2048], 4096u32);
+    // La dirección firmada de un almacén puede pasar de dos mil letras.
+    let (mut hueco, mut mide) = (vec![0u16; 1 << 14], 1u32 << 15);
     // SAFETY: `mide` dice los bytes que caben en `hueco`, y a la vuelta los que hay.
     let hay = unsafe { WinHttpQueryHeaders(peticion.0, cual, null(), hueco.as_mut_ptr().cast(), &mut mide, null_mut()) } != 0;
     if hay { String::from_utf16_lossy(&hueco[..mide as usize / 2]) } else { String::new() }
@@ -41,11 +42,14 @@ fn cabecera(peticion: &Asa, cual: u32) -> String {
 /// Una sola, sin seguir redirecciones: el estado y, si redirige, adónde.
 pub(super) fn una(pedido: &Pedido, url: &str, sitio: &str, saco: &mut Saco) -> Result<(u16, String), String> {
     static SESION: OnceLock<Option<Asa>> = OnceLock::new();
-    let sesion = SESION
-        // SAFETY: un texto acabado en cero que vive durante la llamada.
-        .get_or_init(|| Asa::nueva(unsafe { WinHttpOpen(ancho(AGENTE).as_ptr(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, null(), null(), 0) }).ok())
-        .as_ref()
-        .ok_or("sin conexión")?;
+    let abrir = || {
+        // El de Windows, salvo que quien abre Frame diga otro (así las pruebas la dejan sin internet).
+        let otro = std::env::var("HTTPS_PROXY").ok().map(|p| ancho(p.trim_start_matches("http://").trim_end_matches('/')));
+        let (como, cual) = otro.as_ref().map_or((WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, null()), |p| (WINHTTP_ACCESS_TYPE_NAMED_PROXY, p.as_ptr()));
+        // SAFETY: textos acabados en cero que viven durante la llamada.
+        Asa::nueva(unsafe { WinHttpOpen(ancho(AGENTE).as_ptr(), como, cual, null(), 0) }).ok()
+    };
+    let sesion = SESION.get_or_init(abrir).as_ref().ok_or("Sin conexión.")?;
     let cuerpo = pedido.cuerpo.unwrap_or_default();
     let verbo = ancho(if pedido.cuerpo.is_some() { "POST" } else { "GET" });
     let ruta = ancho(&url["https://".len() + sitio.len()..]);
@@ -54,7 +58,12 @@ pub(super) fn una(pedido: &Pedido, url: &str, sitio: &str, saco: &mut Saco) -> R
     let peticion = unsafe {
         let conexion = Asa::nueva(WinHttpConnect(sesion.0, ancho(sitio).as_ptr(), 443, 0))?;
         let peticion = Asa::nueva(WinHttpOpenRequest(conexion.0, verbo.as_ptr(), ruta.as_ptr(), null(), null(), null(), WINHTTP_FLAG_SECURE))?;
-        for (opcion, valor) in [(WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_NEVER), (WINHTTP_OPTION_DECOMPRESSION, WINHTTP_DECOMPRESSION_FLAG_GZIP | WINHTTP_DECOMPRESSION_FLAG_DEFLATE)] {
+        // Y sin galletas: con ellas, un sitio uniría todo lo que se le pregunta mientras Frame está abierta.
+        for (opcion, valor) in [
+            (WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_NEVER),
+            (WINHTTP_OPTION_DECOMPRESSION, WINHTTP_DECOMPRESSION_FLAG_GZIP | WINHTTP_DECOMPRESSION_FLAG_DEFLATE),
+            (WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_DISABLE_COOKIES),
+        ] {
             WinHttpSetOption(peticion.0, opcion, (&raw const valor).cast(), 4);
         }
         let espera = pedido.plazo.as_millis().min(60_000) as i32;
