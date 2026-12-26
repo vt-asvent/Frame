@@ -41,7 +41,7 @@ const verbose = !!process.env.VERBOSO;
 // ------------------------------------------------------------
 // El código de la sesión, empaquetado una vez
 // ------------------------------------------------------------
-const fakes = new Map(['@/lib/devices', '@/lib/image-sync', '@/lib/i18n'].map((id) => [id, path.join(dir, 'frame-falso.ts')]));
+const fakes = new Map(['@/lib/devices', '@/lib/image-sync', '@/lib/i18n', '@/lib/error-report'].map((id) => [id, path.join(dir, 'frame-falso.ts')]));
 const bundle = await esbuild.build({
   entryPoints: [path.join(dir, 'dispositivo.ts')],
   bundle: true,
@@ -62,7 +62,7 @@ const bundle = await esbuild.build({
     {
       name: 'frame-falso',
       setup(build) {
-        build.onResolve({ filter: /^@\/lib\/(devices|image-sync|i18n)$/ }, (args) => ({ path: fakes.get(args.path) }));
+        build.onResolve({ filter: /^@\/lib\/(devices|image-sync|i18n|error-report)$/ }, (args) => ({ path: fakes.get(args.path) }));
       },
     },
   ],

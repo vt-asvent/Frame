@@ -25,6 +25,7 @@
 // cuenta del responsable de Frame puede leerlas (política `is_frame_owner`),
 // y lo hace desde el panel de uso de la propia app (interfaz «Uso»).
 // ============================================================
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabase, isSupabaseConfigured } from '@/lib/supabase/client';
 import type { ArchivedTask, Habit, StudySession } from '@/types';
 // La versión sale de package.json en tiempo de compilación: escrita a mano
@@ -450,6 +451,8 @@ const FLUSH_GAP_MS = 15_000;
 const ERROR_BUDGET = 8;
 
 const queueKey = (uid: string) => `telemetryQueue_${uid}`;
+/** De quién son los fallos del acceso, cuando todavía no hay nadie: de todos el mismo, sin decir de qué equipo. */
+const NOBODY = 'sin-perfil';
 
 let flushTimer: number | null = null;
 let lastFlushAt = 0;
@@ -505,12 +508,12 @@ function sanitizeProps(props: Record<string, unknown>): Record<string, unknown> 
 
 /**
  * Registra un evento de uso. Se puede llamar desde cualquier sitio: si no hay
- * perfil o no hay Supabase, no hace nada. Nunca lanza.
+ * Supabase no hace nada, y sin perfil solo cuentan los fallos. Nunca lanza.
  */
 export function trackEvent(event: TelemetryEventName, props: Record<string, unknown> = {}): void {
   try {
     if (!isSupabaseConfigured) return;
-    const uid = currentUserId();
+    const uid = currentUserId() ?? (event === 'error' ? NOBODY : null);
     if (!uid) return;
 
     if (event === 'error') {
@@ -583,13 +586,19 @@ function scheduleFlush() {
 
 /** Envía la cola por lotes. Devuelve cuántos eventos salieron. */
 export async function flushEvents(): Promise<number> {
-  if (flushing) return 0;
-  const uid = currentUserId();
-  if (!uid || !isSupabaseConfigured || !navigator.onLine) return 0;
+  if (flushing || !isSupabaseConfigured || !navigator.onLine) return 0;
   const supabase = getSupabase();
   if (!supabase) return 0;
-
   flushing = true;
+  try {
+    const me = currentUserId();
+    return (await flushOf(NOBODY, supabase)) + (me ? await flushOf(me, supabase) : 0);
+  } finally {
+    flushing = false;
+  }
+}
+
+async function flushOf(uid: string, supabase: SupabaseClient): Promise<number> {
   let sent = 0;
   /** Lo que queda al quitar un lote, contando lo que se anotó mientras viajaba. */
   const without = (batch: QueuedEvent[]): QueuedEvent[] => {
@@ -621,8 +630,6 @@ export async function flushEvents(): Promise<number> {
   } catch {
     flushFailures += 1;
     scheduleFlush();
-  } finally {
-    flushing = false;
   }
   return sent;
 }

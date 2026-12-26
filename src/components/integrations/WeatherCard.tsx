@@ -154,7 +154,7 @@ export default function WeatherCard() {
     return () => window.removeEventListener(WEATHER_PLACE_EVENT, onPlace);
   }, []);
 
-  // Ubicación automática al montar: GPS de alta precisión → IP → manual.
+  // Ubicación automática al montar: GPS → IP → manual.
   // Solo se salta si el usuario fijó una ciudad a mano (place sin `auto`).
   useEffect(() => {
     const current = loadWeatherPlace();

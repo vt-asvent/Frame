@@ -83,10 +83,15 @@ const profileOrNone = () => activeProfileId() ?? 'sin-perfil';
 const placeKey = () => weatherPlaceKey(profileOrNone());
 const cacheKey = () => weatherCacheKey(profileOrNone());
 
+/** Un kilómetro arriba o abajo da el mismo tiempo: de la ubicación exacta no se guarda ni sale nada. */
+const coarse = <T extends { latitude: number; longitude: number }>(at: T): T => ({
+  ...at, latitude: Math.round(at.latitude * 100) / 100, longitude: Math.round(at.longitude * 100) / 100,
+});
+
 export function loadWeatherPlace(): WeatherPlace | null {
   try {
     const raw = localStorage.getItem(placeKey());
-    return raw ? JSON.parse(raw) : null;
+    return raw ? coarse(JSON.parse(raw)) : null; // hasta la 2.0.4 se guardaba la exacta
   } catch {
     return null;
   }
@@ -122,11 +127,11 @@ function getGpsCoords(): Promise<{ latitude: number; longitude: number; accuracy
     if (IS_ANDROID || !('geolocation' in navigator)) return resolve(null);
     navigator.geolocation.getCurrentPosition(
       (pos) =>
-        resolve({
+        resolve(coarse({
           latitude: pos.coords.latitude,
           longitude: pos.coords.longitude,
-          accuracy: Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : undefined,
-        }),
+          accuracy: Number.isFinite(pos.coords.accuracy) ? Math.max(pos.coords.accuracy, 1000) : undefined,
+        })),
       () => resolve(null),
       { enableHighAccuracy: true, timeout: 10_000, maximumAge: 5 * 60 * 1000 }
     );
@@ -174,7 +179,8 @@ export async function locatePlace(): Promise<WeatherPlace | null> {
       const d = await resp.json();
       if (typeof d.latitude === 'number' && typeof d.longitude === 'number') {
         // Se geocodifica igualmente: da un nombre consistente y en español.
-        const place = await buildAutoPlace(d.latitude, d.longitude, { ipSource: true });
+        const at = coarse(d as { latitude: number; longitude: number });
+        const place = await buildAutoPlace(at.latitude, at.longitude, { ipSource: true });
         if (place.resolved) return place;
         const city = typeof d.city === 'string' ? d.city.trim() : '';
         return {

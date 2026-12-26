@@ -9,6 +9,8 @@ import { trackEvent } from '@/lib/telemetry';
 // tiene que mirar una lista: el registro se ordena solo.
 //
 // Para que un error se pueda ARREGLAR sin pedir más datos a nadie, va con:
+//   · su mensaje, sin nada de la persona: ni textos citados, ni rutas de su
+//     equipo, ni direcciones, ni identificadores;
 //   · la ruta donde ocurrió, sin identificadores (/cursos/:id);
 //   · la pila compacta: solo «función (archivo:línea:col)», nunca contenido.
 //     Con los mapas de fuente que guarda cada compilación
@@ -21,6 +23,20 @@ const BENIGN = [/ResizeObserver loop/i, /^Script error\.?$/i];
 function isBenignError(message: string | null | undefined): boolean {
   const text = (message ?? '').trim();
   return BENIGN.some((re) => re.test(text));
+}
+
+/**
+ * El mensaje de un fallo cita a veces lo que se estaba leyendo («"Ana le esc"… is not valid JSON») o el archivo que no abre,
+ * con el nombre de usuario de Windows y el título. Se queda en qué falló. Los nombres de propiedades y de funciones, que
+ * son del código, siguen.
+ */
+export function withoutContent(message: string): string {
+  return message
+    .replace(/\b(?:https?|wss?):\/\/([^\s/'"»]+)[^\s'"»)]*/gi, '$1/…')
+    .replace(/(?:\b[a-z]:[\\/]|\\\\|\bcontent:\/\/|\bfile:\/\/|(?<![\w.…])\/(?:data|storage|sdcard|users|home|mnt|tmp)\/)[^:"'»\n]*/gi, '…')
+    .replace(/(?<!\b(?:reading|setting|execute|on|of|property|element) )(["`«“])[^\n]*?["`»”]|(?<!\b(?:reading|setting|execute|on|of|property|element) |\w)'[^\n]*?'(?!\w)/gi, '…')
+    .replace(/[^\s@]+@[^\s@]+\.[a-z]+/gi, '…')
+    .replace(/(?<![0-9a-f])[0-9a-f]{8}-[0-9a-f-]{27}(?![0-9a-f])|(?<!\d)\d{12}(?!\d)/gi, ':id');
 }
 
 /** Ruta actual sin identificadores: `/cursos/9f2c…` → `/cursos/:id`. */
@@ -57,7 +73,7 @@ function compactStack(stack?: string | null, componentStack?: string | null): st
 }
 
 interface ErrorInput {
-  scope: 'root' | 'interface' | 'window' | 'promise' | 'sync' | 'almacen';
+  scope: 'root' | 'interface' | 'window' | 'promise' | 'sync' | 'almacen' | 'access';
   name?: string;
   message?: string;
   stack?: string | null;
@@ -73,7 +89,7 @@ export function reportError({ scope, name, message, stack, componentStack }: Err
     trackEvent('error', {
       scope,
       name: name || 'Error',
-      message: message ?? '',
+      message: withoutContent(message ?? ''),
       route: currentRoute(),
       stack: compactStack(stack, componentStack),
     });

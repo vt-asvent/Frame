@@ -1,6 +1,6 @@
 // Lo que auth.ts usa del resto de Frame, reducido a lo que la prueba de sesión
 // necesita observar (scripts/probar-sesion.mjs). Sustituye a lib/devices.ts,
-// lib/image-sync.ts y lib/i18n.ts.
+// lib/image-sync.ts, lib/i18n.ts y lib/error-report.ts.
 
 interface Probe {
   /** Veces que el cierre de sesión despidió a este equipo. */
@@ -25,3 +25,5 @@ export async function removeCloudImages(): Promise<void> {
 export const tr = (text: string): string => text;
 export const getLang = (): string => 'es';
 export const intlLocale = (): string => 'es-PE';
+
+export const reportError = (): void => undefined;

@@ -6,6 +6,7 @@ import { nubeCall } from '@/lib/nube';
 import { markDeviceUnlinked } from '@/lib/devices';
 import { getLang, tr } from '@/lib/i18n';
 import { isGoogleAuthMessage } from '@/lib/google/auth';
+import { reportError } from '@/lib/error-report';
 
 const siteUrl =
   import.meta.env.VITE_SITE_URL ||
@@ -22,7 +23,11 @@ export function describeAuthError(message: string | null | undefined): string {
   if (!raw) return tr('Algo salió mal. Inténtalo de nuevo.');
   // Los mensajes del acceso con Google ya vienen redactados para el usuario
   // (y traducidos), con su detalle técnico al final: se muestran tal cual.
-  if (isGoogleAuthMessage(raw)) return raw;
+  const report = () => reportError({ scope: 'access', name: 'AuthError', message: raw });
+  if (isGoogleAuthMessage(raw)) {
+    report();
+    return raw;
+  }
   if (m.includes('email rate limit') || m.includes('over_email_send_rate_limit'))
     return tr('Ahora mismo no se pueden enviar más correos de confirmación. Espera una hora o entra con Google, que no necesita correo.');
   if (m.includes('rate limit') || m.includes('too many requests'))
@@ -40,6 +45,8 @@ export function describeAuthError(message: string | null | undefined): string {
     return tr('El registro de cuentas nuevas está desactivado por ahora.');
   if (m.includes('failed to fetch') || m.includes('networkerror') || m.includes('load failed') || m.includes('network request'))
     return tr('No se pudo contactar con el servidor. Revisa tu conexión a internet e inténtalo de nuevo.');
+  // Lo que sigue no lo puede arreglar la persona: que llegue al registro de errores, aunque aún no haya entrado nadie.
+  report();
   if (m.includes('id token') || m.includes('audience'))
     return tr('Google respondió, pero el servidor de Frame no aceptó la identidad. Inténtalo de nuevo en un minuto.');
   // Uno que Frame no conoce viene en inglés; los suyos ya vienen redactados.
