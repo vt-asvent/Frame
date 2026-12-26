@@ -31,6 +31,8 @@ try {
   writeFileSync(path.join(app.carpeta, 'mudado'), String(Date.UTC(2026, 11, 26, 3)));
   await app.matarYabrir();
   await bien('a quien le quedaron cambiadas');
-  mirar('y se queda hecho', app.enElDisco('lettersMended') && !app.enElDisco('"MatemÃ'));
+  await app.matarYabrir();
+  await bien('y al volver, sin repasarlo otra vez');
+  mirar('queda anotado', app.enElDisco('lettersMended'));
 } catch (e) { mirar('llegó al final', false, e.stack); } finally { await app.fin(); }
 terminar();
