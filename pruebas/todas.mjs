@@ -1,6 +1,6 @@
 // Todas las pruebas que caben en este equipo, varias a la vez, y un resumen. Lo mismo que corre GitHub en cada push.
 //   node pruebas/todas.mjs            todo
-//   node pruebas/todas.mjs relevo ia  solo las que se llamen así
+//   node pruebas/todas.mjs relevo ia  solo las que se llamen así (con «+»: que además digan esto)
 // Con el repositorio privado al lado (../Frame Movil), también la capa de Android. Con FRAME_PG (un Postgres 17 con postgrest y
 // safeupdate), las de la nube. Con la interfaz compilada (npx vite build) y el almacén (cargo build --release --example servir, en
 // src-tauri/comun; o SERVIR=…), las que abren Frame entera en un navegador: «pantalla/…», de una en una.
@@ -37,10 +37,10 @@ if (existsSync(servir))
   for (const [app, dist] of [['', path.join(raiz, 'dist')], [' (Android)', path.join(movil, 'dist')]])
     if (existsSync(path.join(dist, 'index.html'))) for (const n of DE_PANTALLA) tareas.push([`pantalla/${n}${app}`, `pruebas/${n}.mjs`, dist]);
 
-const pide = process.argv.slice(2);
+const pide = process.argv.slice(2).filter((p) => !p.startsWith('+')), exige = process.argv.slice(2).filter((p) => p.startsWith('+')).map((p) => p.slice(1));
 // Las largas primero: así ninguna se queda sola al final.
 const LARGAS = /dispositivos|sesion|recuperacion|fallos|, dos|relevo, controles/;
-const cola = tareas.filter(([n]) => !pide.length || pide.some((p) => n.includes(p))).sort((a, b) => LARGAS.test(b[0]) - LARGAS.test(a[0]));
+const cola = tareas.filter(([n]) => (!pide.length || pide.some((p) => n.includes(p))) && exige.every((p) => n.includes(p))).sort((a, b) => LARGAS.test(b[0]) - LARGAS.test(a[0]));
 const total = cola.length, malas = [], empezo = Date.now();
 /** Las de la nube usan los mismos puertos, y cada navegador, medio giga: de una en una. */
 const libre = { 'nube/': Promise.resolve(), 'pantalla/': Promise.resolve() };

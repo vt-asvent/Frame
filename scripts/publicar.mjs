@@ -54,8 +54,9 @@ const codigoDe = (app) => (app === 'windows' ? { frame: git(RAIZ, 'rev-parse', '
 function compilar(app) {
   const donde = raizDe(app);
   for (const repo of app === 'windows' ? [RAIZ] : [RAIZ, MOVIL]) exigir(!sinGuardar(repo), `Hay cambios sin guardar en ${path.basename(repo)}: el acta diría un código que no es.`);
-  // La capa de Android vive en el repositorio privado, donde GitHub no la prueba: aquí, antes de compilar.
-  if (app === 'android') execFileSync(process.execPath, ['pruebas/todas.mjs', 'Android', 'avisos-android', 'comprobar'], { cwd: RAIZ, stdio: 'inherit' });
+  // La capa de Android vive en el repositorio privado, donde GitHub no la prueba: aquí. Lo que no necesita la interfaz, antes de compilarla.
+  const probar = (cuales, servir) => execFileSync(process.execPath, ['pruebas/todas.mjs', ...cuales], { cwd: RAIZ, stdio: 'inherit', env: { ...process.env, SERVIR: servir } });
+  if (app === 'android') probar(['Android', 'avisos-android', 'comprobar'], 'ninguno');
   const env = { ...process.env, CARGO_TERM_COLOR: 'never', NODE_OPTIONS: '--max-old-space-size=3072' };
   // Los mensajes de los paquetes de Rust llevan la ruta donde se compilaron: el nombre de usuario de esta laptop, 400 veces.
   const apodos = { [path.join(os.homedir(), '.cargo')]: 'cargo', [path.join(os.homedir(), '.rustup')]: 'rustup', [donde]: 'frame', [RAIZ]: 'frame' };
@@ -72,6 +73,11 @@ function compilar(app) {
   // Sin acta no se publica: lo que sale de aquí, al menos, abre, guarda y encuentra lo guardado.
   rmSync(actaDe(app), { force: true });
   if (app === 'windows') execFileSync(process.execPath, [path.join(RAIZ, 'pruebas/programa.mjs'), path.join(RAIZ, 'src-tauri/target/release/frame.exe')], { cwd: RAIZ, stdio: 'inherit' });
+  else {
+    const comun = path.join(RAIZ, 'src-tauri/comun');
+    execFileSync('cargo', ['build', '--release', '--example', 'servir'], { cwd: comun, stdio: 'inherit' });
+    probar(['pantalla/', '+(Android)'], path.join(comun, `target/release/examples/servir${process.platform === 'win32' ? '.exe' : ''}`));
+  }
   const bytes = readFileSync(artefactoDe(app));
   writeFileSync(actaDe(app), JSON.stringify({ version: versionDe(app), ...codigoDe(app), sha256: huella(bytes), peso: bytes.length, prueba: extra.length > 0 }, null, 1));
   di(`${path.basename(artefactoDe(app))} · ${bytes.length} bytes · ${huella(bytes)}`);
