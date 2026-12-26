@@ -15,7 +15,7 @@ globalThis.nucleo = async (orden, { subject, fileName, fileNames, last } = {}) =
 };
 const m = await cargar(`
   export * from '@/lib/extensions/aklore/paquete';
-  export { answerCard, cardsDue, compareText, fileNameOf, resetCards } from '@/lib/extensions/aklore/biblioteca';
+  export { answerCard, buildModel, cardsDue, compareText, fileNameOf, resetCards } from '@/lib/extensions/aklore/biblioteca';
   export { join } from '@/lib/record-merge';
   export { installExtension, uninstallExtension } from '@/lib/extensions/store';
 `, { falsos: {
@@ -45,6 +45,10 @@ m.startPack(Array.from({ length: 30 }, (_, i) => archivo(100 + i))); await esper
 const antes = pedidos;
 await m.uninstallExtension('frame.aklore'); await espera(80);
 mirar('desinstalar la detiene y no deja rastro', pedidos <= antes + 2 && ![...guardado.keys()].some((k) => k.startsWith('frameExt:frame.aklore')), { antes, pedidos, quedan: [...guardado.keys()] });
+
+const nodo = (i, p, n, k = 'd') => ({ i, p, n, k, m: '', d: null, x: null, z: 10, t: null, g: null, v: null });
+const fisica = m.buildModel([nodo('fis', 'raiz', 'Física'), nodo('temas', 'fis', 'Temas'), nodo('s1', 'temas', 'Semana 1'), nodo('s2', 'temas', 'Semana 2'), nodo('archivo-aaaaaa', 's1', 'Guía.pdf', 'f'), nodo('archivo-bbbbbb', 's2', 'guía.pdf', 'f')], 'raiz', null).subjects[0].items;
+mirar('dos guías con el mismo nombre se bajan las dos', fisica.map(m.fileNameOf).join() === 'Guía.pdf,guía (bbbbbb).pdf', fisica.map(m.fileNameOf));
 
 // El repaso: marcada el día 1 a las ocho de la noche en Lima, vuelve el día 2 por la mañana.
 const reloj = Date.now;

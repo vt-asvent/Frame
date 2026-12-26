@@ -99,6 +99,8 @@ export interface BibItem {
   /** Portada propia (`_Biblioteca/Portadas/<clave>.*`). */
   customCover: { id: string; v: string } | null;
   hasCards: boolean;
+  /** Otro de su asignatura se llama igual: esto lo distingue al bajarlo. */
+  twin?: string;
 }
 
 export interface BibSubject {
@@ -348,6 +350,14 @@ export function buildModel(nodes: BibNode[], raiz: string | null, rawConfig: unk
       return (ia < 0 ? 1e6 : ia) - (ib < 0 ? 1e6 : ib) || compareText(a, b);
     })
     .map((name) => ({ name, conf: config.asignaturas[name] ?? {}, items: bySubject.get(name)! }));
+  // Dos con el mismo nombre en una asignatura (la guía de la semana 1 y la de la 2) caerían uno encima del otro en Descargas.
+  for (const subject of subjects) {
+    const taken = new Set<string>();
+    for (const it of subject.items) {
+      if (taken.has(fileNameOf(it).toLowerCase())) it.twin = it.id.slice(-6);
+      taken.add(fileNameOf(it).toLowerCase());
+    }
+  }
   const byId = new Map(items.map((it) => [it.id, it]));
   const featured = featuredTargets.map((id) => byId.get(id)).filter((it): it is BibItem => !!it);
   return { subjects, items, byId, featured, config };
@@ -575,7 +585,8 @@ const MIME_DE: Record<string, string> = { pdf: 'application/pdf', mp3: 'audio/mp
 
 export const fileNameOf = (item: BibItem) => {
   const base = item.title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 150) || item.id;
-  return item.ext ? `${base}.${item.ext}` : base;
+  const name = item.twin ? `${base} (${item.twin})` : base;
+  return item.ext ? `${name}.${item.ext}` : name;
 };
 
 async function download(item: BibItem): Promise<Blob> {

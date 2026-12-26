@@ -46,7 +46,7 @@ import ProfileStats from '@/components/settings/ProfileStats';
 import ReportCenter from '@/components/settings/ReportCenter';
 import { APP_VERSION, BUILD_DATE } from '@/lib/version';
 import LegalDocument from '@/components/settings/LegalDocument';
-import { INFO_VERSION, SUPPORT_VERSION, TERMS_VERSION } from '@/lib/legal/versions';
+import { INFO_VERSION, SUPPORT_DATE, SUPPORT_VERSION, TERMS_DATE, TERMS_VERSION } from '@/lib/legal/versions';
 import { isSupabaseConfigured } from '@/lib/supabase/client';
 import { saveUsername } from '@/lib/supabase/auth';
 import StreakStatusCard from '@/components/settings/StreakStatusCard';
@@ -538,7 +538,7 @@ export default function SettingsPage() {
     const english = lang !== 'es';
     const appVersion = APP_VERSION;
     const installId = accountCode(userProfile?.id) ?? tr('sin identificador');
-    const stamp = format(parseISO(BUILD_DATE), tr('d \'de\' MMMM \'de\' yyyy'), { locale: dateLocale() });
+    const stamp = (date: string) => format(parseISO(date), tr('d \'de\' MMMM \'de\' yyyy'), { locale: dateLocale() });
 
     return [
       {
@@ -548,8 +548,8 @@ export default function SettingsPage() {
         subtitle: tr('Frame {appVersion} · documento versión {INFO_VERSION}', { appVersion, INFO_VERSION }),
         load: async () =>
           english
-            ? (await import('@/lib/legal/info-en')).infoDocumentEn({ appVersion, installId, releaseDate: stamp })
-            : (await import('@/lib/legal/info')).infoDocument({ appVersion, installId, releaseDate: stamp }),
+            ? (await import('@/lib/legal/info-en')).infoDocumentEn({ appVersion, installId, releaseDate: stamp(BUILD_DATE) })
+            : (await import('@/lib/legal/info')).infoDocument({ appVersion, installId, releaseDate: stamp(BUILD_DATE) }),
       },
       {
         key: 'terms',
@@ -558,8 +558,8 @@ export default function SettingsPage() {
         subtitle: tr('Versión {TERMS_VERSION} · Legislación peruana · Ley N.º 29733 y Ley N.º 29571', { TERMS_VERSION }),
         load: async () =>
           english
-            ? (await import('@/lib/legal/terms-en')).termsDocumentEn({ appVersion, effectiveDate: stamp })
-            : (await import('@/lib/legal/terms')).termsDocument({ appVersion, effectiveDate: stamp }),
+            ? (await import('@/lib/legal/terms-en')).termsDocumentEn({ appVersion, effectiveDate: stamp(TERMS_DATE) })
+            : (await import('@/lib/legal/terms')).termsDocument({ appVersion, effectiveDate: stamp(TERMS_DATE) }),
       },
       {
         key: 'support',
@@ -568,8 +568,8 @@ export default function SettingsPage() {
         subtitle: tr('Versión {SUPPORT_VERSION} · Incluye el puerto seguro para vulnerabilidades', { SUPPORT_VERSION }),
         load: async () =>
           english
-            ? (await import('@/lib/legal/support-en')).supportDocumentEn({ appVersion, installId, effectiveDate: stamp })
-            : (await import('@/lib/legal/support')).supportDocument({ appVersion, installId, effectiveDate: stamp }),
+            ? (await import('@/lib/legal/support-en')).supportDocumentEn({ appVersion, installId, effectiveDate: stamp(SUPPORT_DATE) })
+            : (await import('@/lib/legal/support')).supportDocument({ appVersion, installId, effectiveDate: stamp(SUPPORT_DATE) }),
       },
     ];
     // El idioma también: al cambiarlo en Ajustes, los documentos cambian con él.

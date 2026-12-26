@@ -223,11 +223,15 @@ async function publicar(app, { notas = '', ensayo }) {
   }
   publicarWeb(`Frame ${version} para ${app === 'windows' ? 'Windows' : 'Android'}`, (web) => {
     const escribir = (archivo, texto) => writeFileSync(path.join(web, archivo), texto);
-    if (app === 'windows') return escribir('version.json', `${JSON.stringify({ version, date: cuando, size: bytes.length, sha256 }, null, 2)}\n`);
+    const mega = `${Math.round(bytes.length / 1048576)} MB`;
+    const indice = readFileSync(path.join(web, 'index.html'), 'utf8');
+    if (app === 'windows') {
+      escribir('version.json', `${JSON.stringify({ version, date: cuando, size: bytes.length, sha256 }, null, 2)}\n`);
+      return escribir('index.html', indice.replace(/(<span data-size>)[^<]*/g, `$1${mega}`)); // lo que se lee antes de que cargue version.json
+    }
     const apk = `https://github.com/vt-asvent/frame-app/releases/download/android-v${version}/Frame-Android.apk`;
     escribir('android.json', `${JSON.stringify({ version, minimum: MINIMA.android, url: apk, sha256, size: bytes.length, date: cuando }, null, 2)}\n`);
-    const indice = readFileSync(path.join(web, 'index.html'), 'utf8');
-    escribir('index.html', indice.replace(/https:\/\/github\.com\/[\w-]+\/frame-app\/releases\/download\/android-v[\d.]+\/Frame-Android\.apk/g, apk));
+    escribir('index.html', indice.replace(/(<span data-size-android>)[^<]*/g, `$1${mega}`).replace(/https:\/\/github\.com\/[\w-]+\/frame-app\/releases\/download\/android-v[\d.]+\/Frame-Android\.apk/g, apk));
   });
   // GitHub tarda un par de minutos en servir la página nueva.
   for (let vez = 1; vez <= 8; vez++) {

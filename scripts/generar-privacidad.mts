@@ -8,8 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = process.argv[2] ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { termsDocument, TERMS_VERSION } = await import(pathToFileURL(path.join(root, 'src/lib/legal/terms.ts')).href);
 const appVersion = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version;
-// Se regenera cuando cambia la Política: la fecha de hoy es la de su vigencia.
-const effectiveDate = new Date().toLocaleDateString('es-PE', { day: 'numeric', month: 'long', year: 'numeric' });
+const { TERMS_DATE } = await import(pathToFileURL(path.join(root, 'src/lib/legal/versions.ts')).href);
+const effectiveDate = new Date(`${TERMS_DATE}T12:00`).toLocaleDateString('es-PE', { day: 'numeric', month: 'long', year: 'numeric' });
 const doc: string = termsDocument({ appVersion, effectiveDate });
 
 const start = doc.indexOf('# Política de Privacidad de Frame');

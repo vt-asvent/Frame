@@ -1,68 +1,66 @@
 # Frame
 
-**Tu sistema operativo de estudio.** Una app de escritorio para Windows que reúne en un solo lugar las asignaturas, las tareas, los hábitos, las sesiones de estudio, la música y los servicios de Google que usa un estudiante. Gratis, sin funciones de pago y pensada primero para estudiantes de Perú y Latinoamérica.
+**Tu sistema operativo de estudio.** Una app para Windows y Android que reúne en un solo lugar las asignaturas, las tareas, los hábitos, las sesiones de estudio, la música y los servicios de Google que usa un estudiante. Gratis, sin funciones de pago y pensada primero para estudiantes de Perú y Latinoamérica.
 
 Un producto de **Asvent**, entidad de desarrollo de software (en formación).
 
-- Página oficial y descarga: https://gasparrojasdiego.github.io/frame-app/
-- Versión actual: **1.6.1** (Windows 10 y 11, 64 bits). Hay una versión para Android (tablets y teléfonos) en un proyecto aparte.
+- Página oficial y descarga: https://vt-asvent.github.io/frame-app/ (ahí está siempre la versión vigente)
+- Windows 10 y 11 de 64 bits, y Android 8 o superior.
 
 ## Qué hace
 
-- **Inicio:** clima, frase del día, horario, resumen de rendimiento y matriz de competencias.
-- **Asignaturas:** cursos con tareas, notas, materiales y repaso espaciado; las 10 áreas del Currículo Nacional (CNEB) listas para añadir.
+- **Inicio:** horario leído de una foto, clima, tareas que vencen, racha y la semana en datos.
+- **Asignaturas:** cursos con sus tareas, notas, materiales y grabaciones; las 10 áreas del Currículo Nacional (CNEB) listas para añadir.
 - **Estudio:** temporizador y cronómetro, registro de sesiones con autoevaluación, grabaciones de voz y vídeos de YouTube para estudiar.
-- **Tareas y hábitos:** prioridades, fechas límite, progreso y calendario.
-- **Música:** reproductor de tus propios archivos (MP3, M4A, AAC, OGG, Opus, FLAC, WAV y WebM) con sus portadas y letras sincronizadas, playlists con su duración total y favoritos. Frame no descarga nada: solo reproduce lo que tú importas.
-- **Google:** Gmail, Classroom y YouTube integrados.
-- **Informes** en PDF y Word, copias de seguridad locales y sincronización opcional en la nube.
+- **Tareas, hábitos y calendario:** prioridades, fechas de entrega, avance real, recordatorios y constancia.
+- **Música:** tus propios archivos (MP3, M4A, AAC, OGG, Opus, FLAC, WAV y WebM), con su portada, su letra sincronizada y tus playlists.
+- **Google:** Gmail, Classroom, Drive y YouTube integrados.
+- **Informes** en PDF, Word y Markdown, copias de seguridad y sincronización opcional entre tus dispositivos.
 
-Funciona **sin conexión** desde el primer momento: los datos viven en el equipo y la nube es opcional.
+Funciona **sin conexión** desde el primer momento: los datos viven en el equipo y la nube es opcional. En ocho idiomas.
 
 ## Cómo está hecha
 
 | Capa | Tecnología |
 |---|---|
-| Escritorio | [Tauri 2](https://tauri.app) — núcleo nativo en Rust, WebView2 |
+| Programa | [Tauri 2](https://tauri.app): núcleo nativo en Rust, con el motor web del sistema |
 | Interfaz | React 19, TypeScript, Vite, Tailwind, Radix UI |
-| Datos locales | IndexedDB y localStorage (local-first) |
-| Nube opcional | Supabase (Auth, Postgres con RLS, Realtime, Storage) |
-| Actualizaciones | Actualizador de Tauri con firma Ed25519 y publicación en GitHub Releases |
+| Datos | Un archivo por dato en el disco, con copia de la escritura anterior (`src-tauri/comun`): un apagón no los rompe |
+| Nube opcional | Supabase (cuentas, Postgres con RLS, tiempo real) y Cloudflare Workers (IA y Biblioteca, `nube-ia/`) |
+| Actualizaciones | Firmadas con Ed25519 y publicadas en GitHub Releases |
 
-Algunos detalles de ingeniería:
+**Un solo código para las dos apps.** `src/` es la base de Windows y de Android; lo que solo existe en una se elige al compilar (`src/lib/platform.ts`).
 
-- **Instalador de 7 MB** (antes 66 MB): sin binarios de terceros, rutas cargadas en trozos y precarga en segundo plano.
-- **Sincronización entre dispositivos:** cada cambio viaja cifrado (AES-GCM) por el canal en vivo de la cuenta y llega al otro dispositivo en unos 250 ms; la nube, con escritura condicionada, lo confirma y resuelve los choques por la hora de la edición, sin reenviar lo que ya tiene; lo que añada una versión más nueva viaja intacto. Verificada con dos y tres dispositivos simulados, relojes desfasados, las dos versiones anteriores, las imágenes de la galería y los favoritos: `node scripts/probar-sincronizacion.mjs`.
-- **Panel de uso del responsable:** el servidor calcula una foto del panel como mucho cada 6 h (RPC `usage_snapshot`, migración 0012) y la app deriva de ella cualquier plazo y agrupación sin volver a consultar; un año por días con mil estudiantes se calcula en unos 35 ms. Mapa del mundo pretrazado (`scripts/generar-mapa.mjs`) y un reporte en Word (OOXML comprimido a mano), PDF o Markdown.
-- **Música local sin dependencias:** lector propio de etiquetas (ID3v2.2–2.4, APEv2, ID3v1, FLAC, comentarios Vorbis y Opus, átomos MP4, RIFF INFO y EBML) que reconoce el formato por su contenido, separa título y artista desde el nombre del archivo y avisa de lo que no puede sonar; verificado con `node scripts/probar-musica.ts <carpeta>`.
-- **Seguridad:** las peticiones HTTP nativas solo van a una lista cerrada de servicios; la lectura de archivos solo alcanza los que el usuario eligió; las políticas RLS de Supabase protegen los datos de cada cuenta.
-- **Registro de errores:** cada fallo se agrupa por huella en Supabase y se traduce a archivo y línea con los mapas de fuente de cada versión (`docs/registro-de-errores.md`).
+**Sincronización.** Cada cambio viaja cifrado por el canal en vivo de la cuenta y llega en unos 250 ms; la nube lo confirma recibiendo solo lo que cambió. Si dos equipos tocan lo mismo sin conexión, se junta campo por campo con el reloj de la nube, y nada se pisa. Lo que añade una versión más nueva viaja intacto por las anteriores.
+
+**Seguridad.** Las políticas RLS de Supabase protegen los datos de cada cuenta; la página solo ejecuta código del paquete; el programa solo lee los archivos que la persona eligió y solo habla con una lista cerrada de servicios.
 
 ## Estructura
 
 ```
-src/                 Interfaz (React + TypeScript)
-  app/               Pantallas: inicio, asignaturas, estudio, música, calendario…
-  components/        Componentes de interfaz
-  context/           Estado global
-  lib/               Datos, sincronización, integraciones de Google, música, informes, textos legales
-src-tauri/           Núcleo nativo en Rust (ventanas, OAuth, archivos, actualizador)
+src/                 Interfaz (React + TypeScript), la misma en Windows y en Android
+src-tauri/           Programa de Windows en Rust; `comun/` es el almacén de datos de las dos apps
+nube-ia/             Worker de Cloudflare: IA, Biblioteca y puente con los chats de IA
 supabase/migrations/ Esquema de la base de datos y sus políticas
-scripts/             Pruebas de la música y de la sincronización, utilidades y publicación
-native_pictures/     Fondos incluidos en la app
+metricas/            Panel de uso del responsable
+pruebas/, scripts/   Pruebas, publicación y utilidades
 ```
 
 ## Desarrollo
 
-Requisitos: Node 20+, Rust estable y, en Windows, WebView2 (viene con Windows 11).
+Requisitos: Node 22 o superior, Rust estable y, en Windows, WebView2 (viene con Windows 11).
 
 ```bash
 npm install
-cp .env.example .env   # rellena los valores; sin Supabase, la app funciona solo en local
-npm run tauri:dev      # app de escritorio
-npm run dev            # solo la interfaz en el navegador (http://localhost:9002)
-npm run dist           # instalador NSIS
+cp .env.example .env          # rellena los valores; sin Supabase, la app funciona solo en local
+git config core.hooksPath scripts/ganchos   # revisa cada push: ni claves ni datos personales
+npm run tauri:dev             # la app
+npm run dev                   # solo la interfaz, en el navegador (http://localhost:9002)
+node pruebas/todas.mjs        # todas las pruebas; GitHub las repite en cada push
+node scripts/publicar.mjs     # compilar, publicar y comprobar desde fuera (sin argumentos, la ayuda)
 ```
+
+Cada fallo que una app informa se agrupa por huella en la nube; cada noche se convierte en una incidencia para quien mantiene Frame. `node scripts/resolver-pila.mjs <versión> "<pila>"` lo traduce a archivo y línea con los mapas de esa versión.
 
 ## Historia
 
