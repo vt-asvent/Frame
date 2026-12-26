@@ -15,10 +15,11 @@ export async function launch({ profile, width = 1440, height = 900, scale = 1 } 
   const proc = spawn(EDGE, [
     '--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0',
     '--no-first-run', '--no-default-browser-check', '--disable-extensions',
+    ...(process.platform === 'linux' ? ['--no-sandbox'] : []), // los equipos de GitHub no dejan montar el suyo
     `--window-size=${width},${height}`, 'about:blank',
   ], { stdio: 'ignore' });
   let port;
-  for (let i = 0; i < 100 && !port; i++) {
+  for (let i = 0; i < 300 && !port; i++) {
     await sleep(100);
     const f = path.join(profile, 'DevToolsActivePort');
     if (existsSync(f)) { try { port = readFileSync(f, 'utf8').split(/\r?\n/)[0].trim(); } catch {} }
