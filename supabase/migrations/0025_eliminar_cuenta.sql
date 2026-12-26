@@ -137,6 +137,37 @@ create or replace trigger telemetry_guest_linked
   for each row when (new.event = 'guest_linked') execute function private.on_guest_linked();
 revoke all on function private.on_guest_linked() from public, anon, authenticated;
 
+-- Quien se opone al diagnóstico, por el identificador que ve en Ajustes (0028). Se van sus métricas; su cuenta, no.
+create or replace function private.oppose(p_code text)
+returns text
+language plpgsql
+security definer
+set search_path to ''
+as $$
+declare
+  code text := regexp_replace(coalesce(p_code, ''), '\D', '', 'g');
+  who  text;
+begin
+  select x.id into who
+    from (select u.id::text as id from auth.users u union select t.user_id from public.telemetry_users t union select e.user_id from public.telemetry_events e) x
+   where private.account_code(x.id) = code limit 1;
+  if who is null and code ~ '^\d{12}$' then
+    who := code; -- un invitado del que aún no llegó nada
+  elsif who is null then
+    raise exception 'No hay nadie con el identificador %', p_code;
+  end if;
+  insert into private.opposed (person) values (who) on conflict (person) do nothing;
+  delete from public.telemetry_events where user_id = who;
+  delete from private.telemetry_event_days where user_id = who;
+  delete from public.telemetry_daily where user_id = who;
+  delete from public.telemetry_weekly where user_id = who;
+  delete from public.telemetry_users where user_id = who;
+  update public.error_log set user_ids = array_remove(user_ids, who) where who = any (user_ids);
+  return 'Hecho: de ' || p_code || ' ya no queda ni se guardará ninguna métrica';
+end;
+$$;
+revoke all on function private.oppose(text) from public, anon, authenticated;
+
 -- Permisos que Supabase da de serie y nadie usa: las reglas por fila no filtran un TRUNCATE.
 revoke truncate, references, trigger on all tables in schema public from anon, authenticated;
 alter default privileges in schema public revoke truncate, references, trigger on tables from anon, authenticated;

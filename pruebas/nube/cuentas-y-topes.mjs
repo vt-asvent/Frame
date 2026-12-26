@@ -42,6 +42,20 @@ try {
   await n.cliente(U(2)).from('telemetry_events').insert({ user_id: U(2), event: 'guest_linked', props: { guest: GUEST } });
   ve('al vincular su cuenta, el invitado deja de contar aparte; nadie más puede quitarlo', antes === 1 && ajeno === 1 && (await suyas()) === 0, [antes, ajeno, await suyas()]);
 
+  console.log('\n== Oponerse al diagnóstico');
+  const OP = '0b6f3c1e-7a2d-4c5b-9e8f-1a2b3c4d5e6f', codigo = ((BigInt('0x' + OP.replaceAll('-', '')) % 10n ** 12n) + '').padStart(12, '0').replace(/(.{4})(?=.)/g, '$1-');
+  await siembra(OP);
+  const otra = JSON.stringify(await queda(U(2)));
+  await q('select private.oppose($1)', [codigo]);
+  const op1 = await queda(OP);
+  ve('por el identificador que ve en Ajustes se van sus métricas, y su cuenta y su trabajo no', op1.cuenta === 1 && op1.respaldo === 1 && op1.equipos === 1 && op1.eventos + op1.uso + op1.dias + op1.semanas + op1.compactado + op1.errores === 0, op1);
+  await n.cliente(OP).from('telemetry_events').insert({ user_id: OP, event: 'app_open' });
+  await n.cliente(OP).rpc('telemetry_report', { p: { user_id: OP, days: [{ d: '2026-12-02', m: 5 }], weeks: [{ week_start: '2026-11-30' }] } });
+  await q('select private.prune_diagnostics()');
+  ve('lo que mande después no se guarda, y la limpieza de cada noche no toca lo suyo', JSON.stringify(await queda(OP)) === JSON.stringify(op1), await queda(OP));
+  ve('para la nube de servicios no es una cuenta eliminada', JSON.stringify((await n.cliente(OP).rpc('accounts_gone', { p_ids: [OP] })).data) === '[]');
+  ve('las demás, igual', JSON.stringify(await queda(U(2))) === otra);
+
   console.log('\n== Topes'); const c = n.cliente(U(2)); const g1 = await c.from('telemetry_events').insert({ user_id: INV, event: 'a', app_version: grande }); ve('una petición enorme se rechaza', g1.error?.code === '42501', g1.error?.message); const g2 = await c.from('telemetry_events').insert({ user_id: INV, event: 'app_open', app_version: '2.0.3', platform: 'windows' }); ve('lo normal entra', !g2.error && (await uno('select count(*)::int from public.telemetry_events where user_id = $1', [INV])) === 1);
   const l = await c.rpc('telemetry_report', { p: { user_id: INV, app_version: '2.0.3', platform: 'windows', profile: { lang: 'ja' } } }); ve('el idioma de quien usa japonés ya no se pierde', !l.error && (await uno('select lang from public.telemetry_users where user_id = $1', [INV])) === 'ja', l.error?.message);
   const sueltas = await uno(`select string_agg(p.proname, ', ') from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'private' and p.prosecdef and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute')) and p.proname <> 'has_account'`); ve('ninguna función interna con poderes se puede llamar desde fuera', !sueltas, sueltas ?? '');
