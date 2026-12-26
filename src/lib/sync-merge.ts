@@ -870,7 +870,7 @@ export function mergeStates(local: LocalState, remote: SyncState, now: Iso, edit
     // Si dicen lo mismo, el texto de aquí: no hay nada que cambiar en el disco.
     const twins = here.list === there.list && equal(here.record, there.record);
     let out = twins ? { ...theirs, record: here.record } : theirs;
-    if (twins && ahead === behind && (ahead || !mine)) return out;
+    if (twins && (local.first || (ahead === behind && (ahead || !mine)))) return out;
     if (ahead && behind) {
       // La misma, y no dicen lo mismo (a una le falta la mitad de un cambio): en todos los equipos la misma de las dos.
       const text = ({ list, record }: Thing) => canonical([list, record]);
