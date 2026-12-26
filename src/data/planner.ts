@@ -8,6 +8,7 @@ import { offerUndo, settleUndo } from '@/data/undo';
 import { toast } from '@/hooks/use-toast';
 import { tr } from '@/lib/i18n';
 import { dropFile, saveFile } from '@/data/files';
+import { withHistory } from '@/lib/habit-schedule';
 import { cancelPurge, notePurge, runPurge, type Leftovers } from '@/lib/pending-purge';
 import { IS_ANDROID } from '@/lib/platform';
 import { reorderPlaylists } from '@/lib/playlist-order';
@@ -64,6 +65,8 @@ export function plannerFor(uid: string) {
   /** Algo nuevo al final de una lista. Devuelve su id, o `null` si no se guardó (el aviso ya salió). */
   const add = <K extends 'tasks' | 'notes' | 'localEvents' | 'habits' | 'sessionNotes'>(name: K, item: ReturnType<typeof stored<K>>[number]): string | null =>
     edit(uid, name, (list) => [...(list as unknown[]), item] as typeof list) ? item.id : null;
+  /** Una colección es la caja de sus asignaturas: la que se queda vacía deja de existir. */
+  const editSpaces = (change: (list: Space[]) => Space[]): boolean => edit(uid, 'spaces', (list) => change(list).filter((s) => s.courseIds.length > 0));
   /** Los archivos de algo que se fue, si ya no los nombra nadie: las dos mitades de un evento partido comparten el suyo. */
   const dropUnused = (files: string[]): void => {
     const used = attachmentsOf(uid);
@@ -130,7 +133,7 @@ export function plannerFor(uid: string) {
         edit(uid, 'incompleteTasks', others);
         edit(uid, 'notes', others);
         edit(uid, 'archivedNotes', others);
-        edit(uid, 'spaces', (list) => list.map((s) => (s.courseIds.includes(id) ? { ...s, courseIds: s.courseIds.filter((c) => c !== id) } : s)));
+        editSpaces((list) => list.map((s) => (s.courseIds.includes(id) ? { ...s, courseIds: s.courseIds.filter((c) => c !== id) } : s)));
         edit(uid, 'recordings', (list) => list.map((r) => (r.courseId === id ? { ...r, courseId: null } : r)));
         notePurge(uid, left);
       });
@@ -144,10 +147,11 @@ export function plannerFor(uid: string) {
           edit(uid, 'incompleteTasks', (list) => restoreRecords(list, before.incompleteTasks, its(before.incompleteTasks)));
           edit(uid, 'notes', (list) => restoreRecords(list, before.notes, its(before.notes)));
           edit(uid, 'archivedNotes', (list) => restoreRecords(list, before.archivedNotes, its(before.archivedNotes)));
-          edit(uid, 'spaces', (list) => list.map((s) => {
-            const was = before.spaces.find((o) => o.id === s.id)?.courseIds ?? [];
-            return was.includes(id) ? { ...s, courseIds: restoreIds(s.courseIds, was, [id]) } : s;
-          }));
+          const boxes = before.spaces.filter((s) => s.courseIds.includes(id));
+          editSpaces((list) => restoreRecords(list.map((s) => {
+            const was = boxes.find((o) => o.id === s.id)?.courseIds;
+            return was ? { ...s, courseIds: restoreIds(s.courseIds, was, [id]) } : s;
+          }), before.spaces, boxes.map((s) => ({ ...s, courseIds: [id] }))));
           edit(uid, 'recordings', (list) => list.map((r) => (recorded.has(r.id) && !r.courseId ? { ...r, courseId: id } : r)));
         }, () => tr('La asignatura "{courseName}" ha sido restaurada.', { courseName: course.name })),
         commit: () => void runPurge(uid, left),
@@ -162,7 +166,7 @@ export function plannerFor(uid: string) {
       // Una asignatura está en una sola colección: sale de la que tuviera.
       const moved = new Set(courseIds);
       const id = crypto.randomUUID();
-      const saved = edit(uid, 'spaces', (list) => [
+      const saved = editSpaces((list) => [
         ...list.map((s) => (s.courseIds.some((c) => moved.has(c)) ? { ...s, courseIds: s.courseIds.filter((c) => !moved.has(c)) } : s)),
         { id, name: name.trim(), courseIds },
       ]);
@@ -175,7 +179,7 @@ export function plannerFor(uid: string) {
         taken(tr('Nombre duplicado'), tr('Ya existe otra colección con este nombre.'));
         return;
       }
-      edit(uid, 'spaces', change<Space>(id, name ? { ...updates, name } : updates));
+      editSpaces(change<Space>(id, name ? { ...updates, name } : updates));
     },
 
     // --- Tareas ---
@@ -329,6 +333,26 @@ export function plannerFor(uid: string) {
       });
     },
 
+    /** De Archivados y de verdad: el archivo de un apunte personal no puede ser para siempre. */
+    deleteArchivedNote(id: string): void {
+      const before = all('archivedNotes');
+      const note = before.find((n) => n.id === id);
+      if (!note) return;
+      const left: Leftovers = { images: note.kind === 'file' ? [`noteFile_${id}`] : [] };
+      const gone = together(() => {
+        edit(uid, 'archivedNotes', without<ArchivedNote>(id));
+        notePurge(uid, left);
+      });
+      if (!gone) return;
+      offerUndo(tr('Recurso eliminado'), undoKeys(), {
+        undo: back(() => {
+          cancelPurge(uid, left);
+          edit(uid, 'archivedNotes', (list) => restoreRecords(list, before, [note]));
+        }, () => tr('Recurso restaurado.')),
+        commit: () => void runPurge(uid, left),
+      });
+    },
+
     // --- Calendario ---
 
     addLocalEvent: (event: Omit<LocalCalendarEvent, 'id'>): string | null => add('localEvents', { ...event, id: crypto.randomUUID() }),
@@ -374,7 +398,10 @@ export function plannerFor(uid: string) {
       };
       return add('habits', habit);
     },
-    updateHabit: (id: string, updates: Partial<Habit>): void => void edit(uid, 'habits', change<Habit>(id, updates)),
+    updateHabit(id: string, updates: Partial<Habit>): void {
+      const habit = all('habits').find((h) => h.id === id);
+      if (habit) edit(uid, 'habits', change<Habit>(id, withHistory(habit, updates)));
+    },
     deleteHabit(id: string): void {
       const before = all('habits');
       const habit = before.find((h) => h.id === id);

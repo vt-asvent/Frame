@@ -87,11 +87,15 @@ export const eventTextClass = (color: string): string =>
 export const eventDisplay = (event: LocalCalendarEvent): LocalEventDisplay =>
   event.display ?? (event.kind === 'libre' || event.kind === 'vacaciones' ? 'casilla' : 'actividad');
 
+/** El último día de un evento. */
+export const eventEnd = (event: Pick<LocalCalendarEvent, 'date' | 'endDate'>): string =>
+  event.endDate && event.endDate > event.date ? event.endDate : event.date;
+
 /** Eventos que cubren un día (soporta rangos date..endDate). */
 export function getEventsForDay(
   events: LocalCalendarEvent[] | undefined,
   dayStr: string
 ): LocalCalendarEvent[] {
   if (!events || events.length === 0) return [];
-  return events.filter((e) => dayStr >= e.date && dayStr <= (e.endDate ?? e.date));
+  return events.filter((e) => dayStr >= e.date && dayStr <= eventEnd(e));
 }

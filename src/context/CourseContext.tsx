@@ -4,6 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 import { useMiniTimer } from '@/context/use-mini-timer';
 import { useMusic } from '@/context/use-music';
 import { useReminders } from '@/context/use-reminders';
+import { goalInMode, usesAdvanced } from '@/data/mode';
 import { plannerFor } from '@/data/planner';
 import { edit, stored, useStored } from '@/data/stored';
 import { study, studied, useStudy } from '@/data/study-clock';
@@ -11,7 +12,7 @@ import { useTodayKey } from '@/hooks/use-today';
 import { usePathname } from '@/lib/navigation';
 import { syncTelemetry, telemetryDue } from '@/lib/telemetry';
 import { useTimerTime } from '@/lib/timer-clock';
-import type { StreakGoal, UserProfile } from '@/types';
+import type { UserProfile } from '@/types';
 
 // ============================================================
 // Lo que comparten todas las pantallas: los datos de la persona, lo que se puede
@@ -57,18 +58,9 @@ function usePlannerData(uid: string) {
     if (twice.size > 0) edit(uid, 'tasks', (list) => list.filter((t) => !twice.has(t.id)));
   }, [uid, twice]);
 
-  // Modo Avanzado (1.7.3). Si nunca se eligió, se deduce del uso: quien ya tiene sesiones en modo Rendimiento, notas del
-  // día o tareas con dificultad, importancia o tiempo propios lo tiene activado y no pierde nada de vista. Sale de datos que
-  // viajan, así que da lo mismo en todos sus equipos.
-  const derived = useMemo(
-    () =>
-      studySessions.some((s) => s.mode === 'rendimiento') || dailyPerformances.length > 0 ||
-      [...tasks, ...archivedTasks].some((t) => (t.estimatedMinutes ?? 0) > 0 || (t.difficulty && t.difficulty !== 'Media') || (t.priority && t.priority !== 'Media')),
-    [studySessions, dailyPerformances, tasks, archivedTasks]
-  );
+  const derived = useMemo(() => usesAdvanced({ studySessions, dailyPerformances, tasks, archivedTasks }), [studySessions, dailyPerformances, tasks, archivedTasks]);
   const advancedMode = chosen ?? derived;
-  // Sin él la app trabaja en modo Tiempo: la sesión se cierra sin enfoque y la racha cuenta minutos. Lo guardado no se toca.
-  const streakGoal = useMemo<StreakGoal>(() => (advancedMode ? storedStreakGoal : { ...storedStreakGoal, mode: 'tiempo' }), [advancedMode, storedStreakGoal]);
+  const streakGoal = useMemo(() => goalInMode(storedStreakGoal, advancedMode), [advancedMode, storedStreakGoal]);
 
   // Las culminadas de cada asignatura salen de su archivo. El contador guardado (que con dos equipos se quedaba corto) solo
   // manda si es mayor: hubo un tiempo en que se contaban sin archivarse.

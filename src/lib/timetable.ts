@@ -3,6 +3,7 @@ import { deleteImage, saveImage } from '@/data/images';
 import { scheduleImageKey } from '@/lib/profile-scope';
 import { safeWrite } from '@/lib/safe-storage';
 import { CLOUD_APPLIED_EVENT, hasTombstone } from '@/lib/sync-merge';
+import { useTodayKey } from '@/hooks/use-today';
 import { intlLocale } from '@/lib/i18n';
 
 // ============================================================
@@ -67,7 +68,7 @@ export function minutesOf(time: string): number | null {
   if (!match) return null;
   const hours = Number(match[1]);
   const minutes = Number(match[2]);
-  return hours <= 24 && minutes < 60 ? hours * 60 + minutes : null;
+  return minutes < 60 && hours * 60 + minutes <= 1440 ? hours * 60 + minutes : null;
 }
 
 export const timeOf = (minutes: number) => `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
@@ -196,7 +197,7 @@ export function normalize(value: string): string {
 /**
  * Ordena y une los bloques seguidos de la misma asignatura (cuatro horas de
  * Historia desde las 8 son UNA tarjeta de 8:00 a 12:00). Un hueco de hasta
- * 5 minutos (el cambio de aula) no las separa.
+ * 5 minutos (el cambio de aula) no las separa; otro docente, sí.
  */
 export function tidyClasses(classes: TimetableClass[]): TimetableClass[] {
   const sorted = classes
@@ -211,10 +212,12 @@ export function tidyClasses(classes: TimetableClass[]): TimetableClass[] {
       last.day === item.day &&
       sameSubject(last.subject, item.subject) &&
       (last.room ?? '') === (item.room ?? '') &&
+      (!last.teacher || !item.teacher || sameSubject(last.teacher, item.teacher)) &&
       minutesOf(item.start)! - minutesOf(last.end)! <= 5 &&
       minutesOf(item.start)! >= minutesOf(last.start)!
     ) {
       if (minutesOf(item.end)! > minutesOf(last.end)!) last.end = item.end;
+      if (item.teacher) last.teacher ??= item.teacher;
       continue;
     }
     out.push({ ...item });
@@ -308,7 +311,8 @@ export async function addTimetable(uid: string, month: string, dataUrl: string):
     writeTimetables(uid, readTimetables(uid).filter((item) => item.id !== id));
     throw error;
   }
-  selectTimetable(uid, id);
+  // El de un mes que aún no llega no se queda en el sitio del que toca hoy.
+  if (month === monthKey(new Date())) selectTimetable(uid, id);
   return timetable;
 }
 
@@ -325,10 +329,10 @@ export async function removeTimetable(uid: string, id: string): Promise<void> {
   await deleteImage(localImageKey(uid, gone), { who: uid }).catch(() => undefined);
 }
 
-export function selectTimetable(uid: string, id: string | null): void {
+/** La elección lleva el mes en que se hizo: con el siguiente, manda su horario. */
+export function selectTimetable(uid: string, id: string): void {
   try {
-    if (id) localStorage.setItem(selectedKey(uid), id);
-    else localStorage.removeItem(selectedKey(uid));
+    localStorage.setItem(selectedKey(uid), `${id}@${monthKey(new Date())}`);
   } catch {
     /* sin almacenamiento: se queda el de por defecto */
   }
@@ -389,19 +393,23 @@ export function defaultTimetable(list: Timetable[], now = new Date()): Timetable
   return upToNow[upToNow.length - 1] ?? sorted[0];
 }
 
-function selectedId(uid: string): string | null {
+/** El que se ve: el elegido (este mes, o mientras el mes en curso no tenga el suyo) o el que toca. */
+function shownTimetable(uid: string, list: Timetable[]): Timetable | null {
+  const current = monthKey(new Date());
+  let kept = '';
   try {
-    return localStorage.getItem(selectedKey(uid));
+    kept = localStorage.getItem(selectedKey(uid)) ?? '';
   } catch {
-    return null;
+    /* sin almacenamiento */
   }
+  const [id, when] = kept.split('@');
+  const chosen = list.find((item) => item.id === id);
+  return chosen && (when === current || chosen.month === current || !list.some((item) => item.month === current)) ? chosen : defaultTimetable(list);
 }
 
 /** La foto del horario que se ve: la del vistazo del borde izquierdo. Sin horarios, la de antes. */
 export function currentTimetableImageKey(uid: string): string {
-  const list = readTimetables(uid);
-  const id = selectedId(uid);
-  const chosen = list.find((item) => item.id === id) ?? defaultTimetable(list);
+  const chosen = shownTimetable(uid, readTimetables(uid));
   return chosen ? localImageKey(uid, chosen) : scheduleImageKey(uid);
 }
 
@@ -424,8 +432,8 @@ export function useTimetables(uid: string | null) {
   }, []);
 
   const list = useMemo(() => (uid ? readTimetables(uid).sort(byMonth) : []), [uid, version]);
-  const chosenId = useMemo(() => (uid ? selectedId(uid) : null), [uid, version]);
-  const selected = list.find((item) => item.id === chosenId) ?? defaultTimetable(list);
+  const today = useTodayKey(); // con el mes nuevo, su horario
+  const selected = useMemo(() => (uid ? shownTimetable(uid, list) : null), [uid, version, list, today]);
   const labels = useMemo(() => timetableLabels(list), [list]);
   const select = useCallback((id: string) => uid && selectTimetable(uid, id), [uid]);
   return { list, selected, labels, select };
@@ -477,8 +485,9 @@ export function occurrences(classes: TimetableClass[], from: Date, days: number)
       out.push({
         key: `${date.toDateString()}-${item.start}-${item.subject}`,
         item,
-        start: date.getTime() + start * 60_000,
-        end: date.getTime() + end * 60_000,
+        // Por reloj, no sumando minutos a la medianoche: el día del cambio de hora saldría corrido.
+        start: new Date(date).setHours(0, start),
+        end: new Date(date).setHours(0, end),
       });
     }
   }

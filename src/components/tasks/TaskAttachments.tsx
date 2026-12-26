@@ -25,7 +25,8 @@ import { cn } from '@/lib/utils';
 import { isTauri } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import type { TaskAttachment } from '@/types';
-import { pickAndStoreFiles, readAttachment, storeDroppedFiles, type StoredPick } from '@/data/attachments';
+import { hasAttachment, pickAndStoreFiles, readAttachment, storeDroppedFiles, type StoredPick } from '@/data/attachments';
+import { webUrl } from '@/lib/web-url';
 import EchoWord, { EchoHeader } from '@/components/shared/EchoWord';
 import { dateLocale, tr } from '@/lib/i18n';
 
@@ -71,13 +72,6 @@ async function openExternal(url: string) {
   }
 }
 
-/** Normaliza lo que escriba el usuario: "clase.com" → "https://clase.com". */
-const normalizeUrl = (raw: string): string => {
-  const value = raw.trim();
-  if (!value) return '';
-  return /^https?:\/\//i.test(value) ? value : `https://${value}`;
-};
-
 // ------------------------------------------------------------
 // Visor del documento
 // ------------------------------------------------------------
@@ -88,7 +82,7 @@ function AttachmentViewer({
   attachment: TaskAttachment | null;
   onClose: () => void;
 }) {
-  const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading');
+  const [state, setState] = useState<'loading' | 'ready' | 'missing' | 'elsewhere'>('loading');
   const [file, setFile] = useState<File | null>(null);
   const [text, setText] = useState<string | null>(null);
   const objectUrlRef = useRef<string | null>(null);
@@ -104,7 +98,7 @@ function AttachmentViewer({
 
     const found = await readAttachment(id);
     if (!found) {
-      setState('missing');
+      setState((await hasAttachment(id)) ? 'missing' : 'elsewhere');
       return;
     }
     setFile(found);
@@ -163,12 +157,14 @@ function AttachmentViewer({
             </div>
           )}
 
-          {state === 'missing' && (
+          {(state === 'missing' || state === 'elsewhere') && (
             <div className="flex h-64 flex-col items-center justify-center gap-2 px-8 text-center">
               <FileWarning className="h-8 w-8 text-muted-foreground/60" />
               <p className="text-sm font-semibold text-foreground">{tr('No se pudo abrir el archivo')}</p>
               <p className="max-w-md text-xs text-muted-foreground">
-                {tr('Puede que lo hayas movido, renombrado o borrado, o que Frame haya perdido el permiso de lectura. Vuelve a adjuntarlo para restablecer el enlace.')}
+                {state === 'elsewhere'
+                  ? tr('El archivo está en el dispositivo donde lo adjuntaste, no en este.')
+                  : tr('Puede que lo hayas movido, renombrado o borrado, o que Frame haya perdido el permiso de lectura. Vuelve a adjuntarlo para restablecer el enlace.')}
               </p>
             </div>
           )}
@@ -355,7 +351,7 @@ export function LinkForm({ onAdd }: { onAdd: (attachment: TaskAttachment) => voi
   const [urlValue, setUrlValue] = useState('');
   const [urlLabel, setUrlLabel] = useState('');
   const add = () => {
-    const url = normalizeUrl(urlValue);
+    const url = webUrl(urlValue);
     if (!url) return;
     onAdd({
       id: crypto.randomUUID(),

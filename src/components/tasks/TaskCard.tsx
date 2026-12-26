@@ -1,6 +1,6 @@
 import { IS_ANDROID } from '@/lib/platform';
 import React, { memo, useState, useEffect, useMemo, useRef } from 'react';
-import { differenceInCalendarDays, format, parseISO } from 'date-fns';
+import { differenceInCalendarDays, format } from 'date-fns';
 import {
   Bell,
   BellOff,
@@ -58,7 +58,7 @@ import {
 import { useCourse } from '@/context/CourseContext';
 import { dateLocale, lowerFirst, tr } from '@/lib/i18n';
 import { difficultyLabel, priorityLabel, taskKindLabel } from '@/lib/enum-labels';
-import { parseIsoSafe } from '@/lib/dates';
+import { localDayKey, noonIso, parseIsoSafe } from '@/lib/dates';
 
 // ============================================================
 // Tarjeta de pendiente.
@@ -180,7 +180,7 @@ const TaskBody = memo(function TaskBody({
   const [editedName, setEditedName] = useState(task.name);
   const [editedDescription, setEditedDescription] = useState(task.description);
   const [editedDueDate, setEditedDueDate] = useState<Date | undefined>(
-    task.dueDate ? parseISO(task.dueDate) : undefined
+    parseIsoSafe(task.dueDate) ?? undefined
   );
   const [editedPriority, setEditedPriority] = useState<TaskPriority>(task.priority || 'Media');
   const [editedKind, setEditedKind] = useState<TaskKind>(task.kind ?? 'Tarea');
@@ -194,7 +194,7 @@ const TaskBody = memo(function TaskBody({
   const resetStateToTask = () => {
     setEditedName(task.name);
     setEditedDescription(task.description || '');
-    setEditedDueDate(task.dueDate ? parseISO(task.dueDate) : undefined);
+    setEditedDueDate(parseIsoSafe(task.dueDate) ?? undefined);
     setEditedPriority(task.priority || 'Media');
     setEditedKind(task.kind ?? 'Tarea');
     setEditedDifficulty(task.difficulty);
@@ -231,7 +231,8 @@ const TaskBody = memo(function TaskBody({
     updateTask(task.id, {
       name: editedName.trim(),
       description: editedDescription ? editedDescription.trim() : '',
-      dueDate: editedDueDate ? editedDueDate.toISOString() : null,
+      // La que no se tocó se queda como estaba.
+      dueDate: !editedDueDate ? null : localDayKey(editedDueDate) === localDayKey(task.dueDate ?? '') ? task.dueDate : noonIso(editedDueDate),
       priority: editedPriority,
       kind: editedKind,
       difficulty: editedDifficulty,

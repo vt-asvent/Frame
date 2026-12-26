@@ -144,7 +144,17 @@ export interface Habit {
    *  anteriores. Ausente en los hábitos creados antes de la 1.4.6. */
   createdAt?: string;
   isArchived?: boolean;
+  /**
+   * Lo que rigió desde cada día ('yyyy-MM-dd'; '' = desde siempre): con qué días, o archivado (`off`). Lo pasado se juzga con
+   * lo de entonces; de hoy en adelante mandan `days` e `isArchived` (lib/habit-schedule.ts). Ausente: nunca cambió.
+   */
+  spans?: HabitSpan[];
   order?: number;
+}
+export interface HabitSpan {
+  from: string;
+  days?: number[];
+  off?: true;
 }
 
 export interface Song {

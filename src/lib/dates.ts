@@ -16,6 +16,12 @@ export function parseIsoSafe(iso: string | null | undefined): Date | null {
   return isValid(date) ? date : null;
 }
 
+/**
+ * Una fecha de entrega, que no lleva hora, como se guarda: al mediodía. A medianoche, en un equipo con un huso más al oeste (un
+ * viaje, una tablet mal puesta) era ya el día anterior.
+ */
+export const noonIso = (day: Date): string => new Date(day.getFullYear(), day.getMonth(), day.getDate(), 12).toISOString();
+
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /**

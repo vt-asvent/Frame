@@ -22,7 +22,7 @@ import { cn } from '@/lib/utils';
 import { goalsByDay, studySince } from '@/data/goals';
 import { gradeForScore } from '@/data/grades';
 import { buildDayIndex, dayKey } from '@/lib/academic-metrics';
-import { formatMinutes } from '@/lib/duration';
+import { formatMinutes, sessionSeconds } from '@/lib/duration';
 import { EchoTileHeader } from '@/components/shared/EchoWord';
 import { dateLocale, decimalText, tr } from '@/lib/i18n';
 import { dayInitial, fromSunday } from '@/lib/day-names';
@@ -54,8 +54,9 @@ export interface WeekPulse {
   minutes: number;
   tasksDone: number;
   activeDays: number;
-  prevMinutes: number;
-  prevTasksDone: number;
+  /** Las de la semana pasada hasta esta misma hora; null si aún no se usaba Frame. */
+  prevMinutes: number | null;
+  prevTasksDone: number | null;
   goalWeek: number;
   /** Media de las notas de la semana (lunes a domingo), o null si no hay. */
   averageScore: number | null;
@@ -75,8 +76,10 @@ export const GradeBadge = ({ grade }: { grade: DailyPerformance['grade'] | null 
   </span>
 );
 
-function DeltaBadge({ value, unit }: { value: number; unit: string }) {
-  const rounded = Math.round(value);
+/** `before`: null si no hay con qué comparar. */
+function DeltaBadge({ now, before, unit }: { now: number; before: number | null; unit: string }) {
+  if (before === null) return <span className="text-[10px] text-muted-foreground">{tr('Sin datos previos')}</span>;
+  const rounded = Math.round(now - before);
   const Icon = rounded > 0 ? ArrowUpRight : rounded < 0 ? ArrowDownRight : ArrowRight;
   return (
     <span
@@ -102,11 +105,9 @@ export function useWeekPulse(): WeekPulse {
     const today = startOfToday();
     const weekStart = startOfISOWeek(today);
     const weekEnd = endOfISOWeek(today);
-    const prevStart = startOfISOWeek(subWeeks(today, 1));
-    const prevEnd = endOfISOWeek(subWeeks(today, 1));
 
-    // Ni los hábitos ni las entregas intervienen en esta franja: se pasan vacíos.
-    const index = buildDayIndex(studySessions ?? [], archivedTasks ?? [], [], []).days;
+    // Las entregas no intervienen en esta franja: van vacías.
+    const index = buildDayIndex(studySessions ?? [], archivedTasks ?? [], []).days;
     const goalOf = goalsByDay(studyGoals, dailyPerformances ?? []);
     const since = studySince(studySessions ?? [], userProfile?.createdAt);
     const scoreByDay = new Map((dailyPerformances ?? []).map((p) => [p.date, p.score]));
@@ -126,7 +127,14 @@ export function useWeekPulse(): WeekPulse {
     };
 
     const week = sumRange(weekStart, weekEnd);
-    const previous = sumRange(prevStart, prevEnd);
+    // La semana pasada, hasta esta misma hora: media semana contra una entera siempre salía perdiendo. null: no la hubo.
+    const lastWeek = [subWeeks(weekStart, 1).getTime(), subWeeks(new Date(), 1).getTime()];
+    const then = (iso: string) => Date.parse(iso) >= lastWeek[0] && Date.parse(iso) <= lastWeek[1];
+    const existed = since < dayKey(weekStart);
+    const previous = {
+      minutes: existed ? (studySessions ?? []).reduce((sum, s) => (then(s.startTime) ? sum + sessionSeconds(s) / 60 : sum), 0) : null,
+      tasksDone: existed ? (archivedTasks ?? []).filter((t) => then(t.archivedAt)).length : null,
+    };
 
     const days: DayColumn[] = eachDayOfInterval({ start: weekStart, end: weekEnd }).map((day) => {
       const key = dayKey(day);
@@ -178,7 +186,6 @@ export function useWeekPulse(): WeekPulse {
  */
 export function WeekRhythmCard({ pulse, showScore, className }: { pulse: WeekPulse; showScore: boolean; className?: string }) {
   const maxColumn = Math.max(1, ...pulse.days.map((d) => Math.max(d.minutes, Math.min(d.goal, 600))));
-  const minutesDelta = pulse.minutes - pulse.prevMinutes;
   const goalPercent = pulse.goalWeek > 0 ? Math.min(999, Math.round((pulse.minutes / pulse.goalWeek) * 100)) : null;
   const scored = showScore ? pulse.days.map((d, i) => ({ i, score: d.score })).filter((d): d is { i: number; score: number } => d.score !== null) : [];
   const step = 100 / pulse.days.length;
@@ -193,7 +200,7 @@ export function WeekRhythmCard({ pulse, showScore, className }: { pulse: WeekPul
               <TrendingUp className="h-4 w-4 text-primary" />
               {tr('Ritmo de estudio')}
             </div>
-            <DeltaBadge value={minutesDelta} unit=" min" />
+            <DeltaBadge now={pulse.minutes} before={pulse.prevMinutes} unit=" min" />
           </div>
         </EchoTileHeader>
 
@@ -343,7 +350,7 @@ export function TasksDoneCard({ pulse, className }: { pulse: WeekPulse; classNam
         </EchoTileHeader>
         <div className="flex flex-1 flex-col items-center justify-center gap-2">
           <p className="font-headline text-4xl font-bold text-primary tabular-nums">{pulse.tasksDone}</p>
-          <DeltaBadge value={pulse.tasksDone - pulse.prevTasksDone} unit="" />
+          <DeltaBadge now={pulse.tasksDone} before={pulse.prevTasksDone} unit="" />
           <p className="text-[11px] text-muted-foreground">{tr('frente a la semana pasada')}</p>
         </div>
       </CardContent>

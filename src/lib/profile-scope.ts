@@ -131,19 +131,36 @@ export function guestsOf(uid: string): string[] {
   return out;
 }
 
+/** Una colección, tal como está guardada. null: no se pudo leer, y no se sabe qué hay. */
+function rowsOf<T>(collection: string, uid: string): T[] | null {
+  try {
+    const list = JSON.parse(read(`${collection}_${uid}`) ?? '[]') as T[];
+    return Array.isArray(list) ? list.filter(Boolean) : null;
+  } catch {
+    return null;
+  }
+}
+
+const ATTACHED = ['tasks', 'archivedTasks', 'incompleteTasks', 'localEvents'];
 /** Los archivos adjuntos (tareas y eventos) de un perfil. */
 export function attachmentsOf(uid: string): Set<string> {
-  const ids = new Set<string>();
-  for (const collection of ['tasks', 'archivedTasks', 'incompleteTasks', 'localEvents']) {
-    try {
-      const list = JSON.parse(read(`${collection}_${uid}`) ?? '[]') as { attachments?: { id?: string; kind?: string }[] }[];
-      for (const row of Array.isArray(list) ? list : []) for (const file of row?.attachments ?? []) if (file?.kind === 'file' && file.id) ids.add(file.id);
-    } catch {
-      /* lista ilegible: sin ids que sacar de ella */
-    }
-  }
-  return ids;
+  const rows = ATTACHED.flatMap((name) => rowsOf<{ attachments?: { id?: string; kind?: string }[] }>(name, uid) ?? []);
+  return new Set(rows.flatMap((row) => (row.attachments ?? []).flatMap((file) => (file?.kind === 'file' && file.id ? [file.id] : []))));
 }
+
+/** Los archivos, documentos e imágenes que algo de este perfil nombra. null: alguna lista no se pudo leer. */
+export function filesNamedBy(uid: string): { adjunto: Set<string>; documento: Set<string>; imagen: Set<string> } | null {
+  const ids = (names: string[]) => names.flatMap((name) => rowsOf<{ id: string }>(name, uid)?.map((row) => row.id) ?? []);
+  const lists = [...ATTACHED, 'notes', 'archivedNotes', ...ENTITY_IMAGES.map(([, name]) => name)];
+  if (lists.some((name) => rowsOf(name, uid) === null)) return null;
+  return {
+    adjunto: attachmentsOf(uid),
+    documento: new Set(ids(['notes', 'archivedNotes'])),
+    imagen: new Set(ENTITY_IMAGES.flatMap(([prefix, name]) => ids([name]).map((id) => prefix + id))),
+  };
+}
+/** ¿Es de una asignatura, una playlist, una colección o un horario? Las demás (la de perfil…) no se van con nada. */
+export const isEntityImage = (key: string): boolean => ENTITY_IMAGES.some(([prefix]) => key.startsWith(prefix));
 
 /** SHA-256 recortado de una imagen guardada (la misma huella que usa la nube). */
 export async function fingerprint(dataUrl: string): Promise<string> {

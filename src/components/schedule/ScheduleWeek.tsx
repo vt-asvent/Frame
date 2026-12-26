@@ -53,7 +53,10 @@ function placeDay(classes: { item: TimetableClass; index: number }[]): Placed[] 
   return out;
 }
 
-type Editing = { index: number | null; draft: TimetableClass };
+/** `was`: la clase como estaba al abrirla (null: es nueva). Por lo que es y no por su sitio: mientras se corrige puede llegar otra versión. */
+type Editing = { was: TimetableClass | null; draft: TimetableClass };
+const sameClass = (a: TimetableClass, b: TimetableClass) =>
+  a.day === b.day && a.start === b.start && a.end === b.end && a.subject === b.subject && (a.room ?? '') === (b.room ?? '') && (a.teacher ?? '') === (b.teacher ?? '');
 
 export default function ScheduleWeek({ classes, onChange }: { classes: TimetableClass[]; onChange: (classes: TimetableClass[]) => void }) {
   const now = useNow(60_000);
@@ -84,18 +87,17 @@ export default function ScheduleWeek({ classes, onChange }: { classes: Timetable
     return map;
   }, [classes]);
 
-  const save = (draft: TimetableClass, index: number | null) => {
-    const next = index == null ? [...classes, draft] : classes.map((item, position) => (position === index ? draft : item));
-    onChange(tidyClasses(next));
+  const save = (draft: TimetableClass, was: TimetableClass | null) => {
+    onChange(tidyClasses([...classes.filter((item) => !was || !sameClass(item, was)), draft]));
     setEditing(null);
   };
-  const remove = (index: number) => {
-    onChange(classes.filter((_, position) => position !== index));
+  const remove = (was: TimetableClass) => {
+    onChange(classes.filter((item) => !sameClass(item, was)));
     setEditing(null);
   };
   const addAt = (day: number, minutes: number) => {
     const start = Math.max(0, Math.min(23 * 60, Math.floor(minutes / 30) * 30));
-    setEditing({ index: null, draft: { day, start: timeOf(start).padStart(5, '0'), end: timeOf(start + 60).padStart(5, '0'), subject: '' } });
+    setEditing({ was: null, draft: { day, start: timeOf(start).padStart(5, '0'), end: timeOf(start + 60).padStart(5, '0'), subject: '' } });
   };
 
   return (
@@ -151,7 +153,7 @@ export default function ScheduleWeek({ classes, onChange }: { classes: Timetable
                   <button
                     key={`${index}-${item.start}`}
                     type="button"
-                    onClick={() => setEditing({ index, draft: { ...item } })}
+                    onClick={() => setEditing({ was: item, draft: { ...item } })}
                     className="absolute overflow-hidden rounded-md border-l-[3px] px-1.5 py-1 text-left transition-[filter] hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     style={{
                       top: y(start) + 1,
@@ -204,8 +206,8 @@ function ClassDialog({
 }: {
   editing: Editing;
   onClose: () => void;
-  onSave: (draft: TimetableClass, index: number | null) => void;
-  onRemove: (index: number) => void;
+  onSave: (draft: TimetableClass, was: TimetableClass | null) => void;
+  onRemove: (was: TimetableClass) => void;
 }) {
   const [draft, setDraft] = useState<TimetableClass>(editing.draft);
   const [confirming, setConfirming] = useState(false);
@@ -222,14 +224,14 @@ function ClassDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{editing.index == null ? tr('Añadir clase') : tr('Editar clase')}</DialogTitle>
+          <DialogTitle>{editing.was === null ? tr('Añadir clase') : tr('Editar clase')}</DialogTitle>
           <DialogDescription>{tr('Los cambios se guardan en este horario y llegan a tus otros dispositivos.')}</DialogDescription>
         </DialogHeader>
         <form
           className="space-y-4"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!problem) onSave({ ...draft, subject: draft.subject.trim(), room: draft.room?.trim() || undefined, teacher: draft.teacher?.trim() || undefined }, editing.index);
+            if (!problem) onSave({ ...draft, subject: draft.subject.trim(), room: draft.room?.trim() || undefined, teacher: draft.teacher?.trim() || undefined }, editing.was);
           }}
         >
           <div className="space-y-1.5">
@@ -278,9 +280,9 @@ function ClassDialog({
           </div>
           {problem && draft.subject && <p className="text-xs text-destructive">{problem}</p>}
           <DialogFooter className="gap-2 sm:justify-between">
-            {editing.index != null ? (
+            {editing.was ? (
               confirming ? (
-                <Button type="button" variant="destructive" onClick={() => onRemove(editing.index!)}>
+                <Button type="button" variant="destructive" onClick={() => onRemove(editing.was!)}>
                   {tr('Sí, quitar la clase')}
                 </Button>
               ) : (

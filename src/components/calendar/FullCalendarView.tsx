@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -112,14 +112,7 @@ function buildItems(
   return items;
 }
 
-export default function FullCalendarView({
-  trailing,
-  className,
-}: {
-  /** Controles extra a la derecha de la fila del mes (el conmutador Google/Local). */
-  trailing?: ReactNode;
-  className?: string;
-}) {
+export default function FullCalendarView({ className }: { className?: string }) {
   const {
     tasks,
     localEvents,
@@ -304,7 +297,6 @@ export default function FullCalendarView({
         onPrev={() => setCursor((c) => shiftMonth(c, -1))}
         onNext={() => setCursor((c) => shiftMonth(c, 1))}
       >
-        {trailing}
         <Button
           variant="fantasma"
           size="sm"

@@ -37,7 +37,7 @@ export default function StreakStatusCard() {
       dailyPerformances: dailyPerformances ?? [],
       studyGoals,
     };
-    const met = streakJudge(streakData);
+    const { met, rest, first: firstKey } = streakJudge(streakData);
     const current = currentStreak(streakData);
 
     // Minutos por día, para el detalle de la tira.
@@ -48,20 +48,12 @@ export default function StreakStatusCard() {
     }
 
     // Mejor racha histórica sobre todos los días con actividad registrada.
-    let firstKey = '';
-    for (const key of minutesByDay.keys()) if (!firstKey || key < firstKey) firstKey = key;
-    for (const p of dailyPerformances ?? []) if (p.date && (!firstKey || p.date < firstKey)) firstKey = p.date;
     let best = 0;
     let run = 0;
-    if (firstKey && firstKey <= todayKey) {
-      for (const day of eachDayOfInterval({ start: new Date(`${firstKey}T00:00:00`), end: today })) {
-        if (met(localDayKey(day))) {
-          run += 1;
-          best = Math.max(best, run);
-        } else if (localDayKey(day) !== todayKey) {
-          run = 0;
-        }
-      }
+    for (const day of eachDayOfInterval({ start: new Date(`${firstKey}T00:00:00`), end: today })) {
+      const key = localDayKey(day);
+      if (met(key)) best = Math.max(best, ++run);
+      else if (key !== todayKey && !rest(key)) run = 0;
     }
 
     const strip = eachDayOfInterval({ start: subDays(today, STRIP_DAYS - 1), end: today }).map(

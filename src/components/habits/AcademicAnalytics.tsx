@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
+  addDays,
+  differenceInCalendarDays,
   eachDayOfInterval,
   eachWeekOfInterval,
   endOfISOWeek,
@@ -49,6 +51,7 @@ import { dateLocale, tr } from '@/lib/i18n';
 import { dayInitial, dayInitials, fromSunday } from '@/lib/day-names';
 import { priorityLabel } from '@/lib/enum-labels';
 import { useTodayKey } from '@/hooks/use-today';
+import { habitViews } from '@/lib/habit-tally';
 
 const otherSubjects = () => tr('Otras');
 const HEAT_LEVELS = ['bg-muted', 'bg-primary/25', 'bg-primary/45', 'bg-primary/70', 'bg-primary'];
@@ -95,12 +98,13 @@ function Delta({
   formatValue,
 }: {
   now: number;
-  before: number;
+  /** null: entonces aún no se usaba Frame. */
+  before: number | null;
   scopeLabel: string;
   formatValue?: (v: number) => string;
 }) {
-  const diff = now - before;
-  if (before === 0 && now === 0) {
+  const diff = now - (before ?? 0);
+  if (before === null) {
     return <span className="text-[11px] text-muted-foreground/70">{tr('Sin datos previos')}</span>;
   }
   if (Math.abs(diff) < 0.5) {
@@ -205,15 +209,14 @@ export default function AcademicAnalytics() {
 
   const scopeLabel = scope === 'week' ? tr('la semana anterior') : tr('el mes anterior');
 
-  const activeHabits = useMemo(() => habits.filter((h) => !h.isArchived), [habits]);
-
   // Una sola pasada sobre TODO el historial: se reutiliza para el periodo
   // actual, el anterior y la tendencia. No depende del periodo elegido.
   const dayIndex: DayIndex = useMemo(
-    () => buildDayIndex(studySessions, archivedTasks, tasks, activeHabits),
-    [studySessions, archivedTasks, tasks, activeHabits]
+    () => buildDayIndex(studySessions, archivedTasks, tasks),
+    [studySessions, archivedTasks, tasks]
   );
 
+  const activeHabits = habits.filter((h) => !h.isArchived).length;
   const todayKey = useTodayKey();
   const { start, end } = useMemo(() => periodRange(scope, offset), [scope, offset, todayKey]);
 
@@ -232,10 +235,10 @@ export default function AcademicAnalytics() {
     () => ({
       goalOf: goalsByDay(studyGoals, dailyPerformances),
       since: studySince(studySessions, userProfile?.createdAt),
-      activeHabits,
+      habits: habitViews(habits),
       performances: dailyPerformances,
     }),
-    [studyGoals, studySessions, userProfile?.createdAt, activeHabits, dailyPerformances]
+    [studyGoals, studySessions, userProfile?.createdAt, habits, dailyPerformances]
   );
 
   const current = useMemo(
@@ -244,9 +247,12 @@ export default function AcademicAnalytics() {
   );
 
   const previous = useMemo(() => {
+    // El periodo en marcha se compara con los mismos días del anterior.
     const range = shiftRange(scope, start, -1);
-    return computeMetrics(dayIndex, range.start, range.end, options);
-  }, [dayIndex, scope, start, options]);
+    const last = offset === 0 ? addDays(range.start, differenceInCalendarDays(new Date(), start)) : range.end;
+    return dayKey(range.end) < options.since ? null : computeMetrics(dayIndex, range.start, last < range.end ? last : range.end, options);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `todayKey`: mañana es un día más
+  }, [dayIndex, scope, start, options, offset, todayKey]);
 
   const periodDays = useMemo(() => eachDayOfInterval({ start, end }), [start, end]);
 
@@ -453,7 +459,7 @@ export default function AcademicAnalytics() {
                   : tr('Sin fechas límite registradas')
               }
             >
-              <Delta now={current.tasksDone} before={previous.tasksDone} scopeLabel={scopeLabel} />
+              <Delta now={current.tasksDone} before={previous?.tasksDone ?? null} scopeLabel={scopeLabel} />
             </KpiCard>
 
             <KpiCard
@@ -464,7 +470,7 @@ export default function AcademicAnalytics() {
             >
               <Delta
                 now={current.minutes}
-                before={previous.minutes}
+                before={previous?.minutes ?? null}
                 scopeLabel={scopeLabel}
                 formatValue={formatMinutes}
               />
@@ -478,7 +484,7 @@ export default function AcademicAnalytics() {
             >
               <Delta
                 now={current.effectiveness}
-                before={previous.effectiveness}
+                before={previous?.effectiveness ?? null}
                 scopeLabel={scopeLabel}
                 formatValue={(v) => `${Math.round(v)}%`}
               />
@@ -490,7 +496,7 @@ export default function AcademicAnalytics() {
               value={`${current.activeDays}/${current.elapsedDays}`}
               hint={tr('Días con estudio registrado')}
             >
-              <Delta now={current.activeDays} before={previous.activeDays} scopeLabel={scopeLabel} />
+              <Delta now={current.activeDays} before={previous?.activeDays ?? null} scopeLabel={scopeLabel} />
             </KpiCard>
           </div>
 
@@ -545,7 +551,7 @@ export default function AcademicAnalytics() {
                   <MetricBar
                     label={tr('Constancia de hábitos')}
                     value={current.habitConsistency}
-                    hint={`${activeHabits.length} ${activeHabits.length === 1 ? tr('hábito activo') : tr('hábitos activos')}`}
+                    hint={`${activeHabits} ${activeHabits === 1 ? tr('hábito activo') : tr('hábitos activos')}`}
                   />
                 )}
               </div>

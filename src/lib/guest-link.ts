@@ -199,7 +199,7 @@ const isRecordList = (value: unknown): value is { id: string }[] =>
   Array.isArray(value) && value.every((row) => typeof (row as { id?: unknown } | null)?.id === 'string');
 
 /** De este equipo y no de la persona, o que se pasa aparte. */
-const NOT_LISTS = /^(telemetry|sync|guestAdoption|filesMoved|listeningMoved|songsAgain|listening|pendingPurge|songs)$|^(telemetry|sync)/i;
+const NOT_LISTS = /^(telemetry|sync|guestAdoption|filesMoved|listeningMoved|songsAgain|listening|pendingPurge|looseFiles|songs)$|^(telemetry|sync)/i;
 
 /** Lo que tiene guardado un perfil: nombre → su clave. */
 function keysOf(uid: string): Map<string, string> {

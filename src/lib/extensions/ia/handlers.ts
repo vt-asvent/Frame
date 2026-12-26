@@ -10,7 +10,7 @@
 import { addDays, format } from 'date-fns';
 import type { useCourse } from '@/context/CourseContext';
 import type { Course, Habit, HabitPhase, LocalCalendarEvent, LocalEventKind, Note, Song, StudySession, Task, TaskDifficulty, TaskKind, TaskPriority } from '@/types';
-import { localDayKey, parseIsoSafe } from '@/lib/dates';
+import { localDayKey, noonIso, parseIsoSafe } from '@/lib/dates';
 import { markHabitDay } from '@/lib/habit-days';
 import { isScheduled } from '@/lib/habit-schedule';
 import { isSessionEditable } from '@/lib/session-edit';
@@ -171,8 +171,9 @@ function dueArg(args: Args, key: string): string | null | undefined {
     const mi = Number(match[3]);
     if (h > 23 || mi > 59) fail(`«${key}»: hora no válida.`);
     date.setHours(h, mi);
+    return date.toISOString();
   }
-  return date.toISOString();
+  return noonIso(date);
 }
 
 function timeArg(args: Args, key: string): string | null | undefined {
@@ -188,7 +189,8 @@ function timeArg(args: Args, key: string): string | null | undefined {
 function dueText(iso: string | null | undefined): string | undefined {
   const date = parseIsoSafe(iso);
   if (!date) return undefined;
-  return date.getHours() === 0 && date.getMinutes() === 0 ? localDayKey(date) : format(date, 'yyyy-MM-dd HH:mm');
+  // A medianoche (hasta la 2.0.4) o al mediodía en punto: una fecha sin hora.
+  return date.getHours() % 12 === 0 && date.getMinutes() === 0 ? localDayKey(date) : format(date, 'yyyy-MM-dd HH:mm');
 }
 
 const withoutEmpty = (value: Record<string, unknown>) =>
@@ -606,6 +608,7 @@ const HANDLERS: Record<string, Handler> = {
     if (ctx.spaces.some((s) => fold(s.name) === fold(name))) fail(`Ya hay una colección «${name}».`);
     const refs = Array.isArray(args.asignaturas) ? (args.asignaturas as unknown[]).filter((r): r is string => typeof r === 'string') : [];
     const ids = [...new Set(refs.map((r) => findCourse(ctx.courses, r).id))];
+    if (ids.length === 0) fail('Indica al menos una asignatura: una colección vacía no existe.');
     ctx.addSpace(name, ids);
     await env.settle();
     const created = env.ctx().spaces.find((s) => s.name === name.trim());
@@ -639,7 +642,7 @@ const HANDLERS: Record<string, Handler> = {
     }
     ctx.updateSpace(space.id, updates);
     env.notice(tr('editó la colección «{name}»', { name: updates.name ?? space.name }));
-    return 'Editada.';
+    return updates.courseIds?.length === 0 ? 'Se quedó sin asignaturas: la colección ya no existe.' : 'Editada.';
   },
 
   // --- Hábitos ---

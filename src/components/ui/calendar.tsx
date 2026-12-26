@@ -2,7 +2,7 @@ import * as React from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { intlLocale } from '@/lib/i18n';
+import { intlLocale, tr } from '@/lib/i18n';
 
 interface CalendarProps {
   selected?: Date
@@ -54,6 +54,20 @@ function CustomCalendar({ selected, onSelect }: CalendarProps) {
     onSelect(newSelectedDate);
   };
 
+  // Las flechas llevan de un día a otro, como en el calendario grande.
+  const grid = React.useRef<HTMLDivElement>(null);
+  const step: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+  const handleKey = (event: React.KeyboardEvent, day: number) => {
+    const to = day + (step[event.key] ?? 0);
+    if (to === day) return;
+    event.preventDefault();
+    if (to >= 1 && to <= daysInMonth) return grid.current?.querySelector<HTMLElement>(`[data-day="${to}"]`)?.focus();
+    const next = new Date(year, month, to);
+    setCurrentDate(next);
+    requestAnimationFrame(() => grid.current?.querySelector<HTMLElement>(`[data-day="${next.getDate()}"]`)?.focus());
+  };
+  const dayName = new Intl.DateTimeFormat(intlLocale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
   const isSameDay = (d1: Date, d2: Date) => {
     return d1.getFullYear() === d2.getFullYear() &&
            d1.getMonth() === d2.getMonth() &&
@@ -63,13 +77,13 @@ function CustomCalendar({ selected, onSelect }: CalendarProps) {
   return (
     <div className="p-3 w-auto">
       <div className="flex items-center justify-between mb-2">
-        <Button variant="ghost" size="icon" onClick={() => changeMonth(-1)} className="h-7 w-7 text-foreground">
+        <Button type="button" variant="ghost" size="icon" onClick={() => changeMonth(-1)} className="h-7 w-7 text-foreground" aria-label={tr('Mes anterior')}>
           <ChevronLeft className="h-4 w-4" />
         </Button>
         <div className="text-sm font-medium text-center">
           {new Intl.DateTimeFormat(intlLocale(), { month: 'long', year: 'numeric' }).format(currentDate)}
         </div>
-        <Button variant="ghost" size="icon" onClick={() => changeMonth(1)} className="h-7 w-7 text-foreground">
+        <Button type="button" variant="ghost" size="icon" onClick={() => changeMonth(1)} className="h-7 w-7 text-foreground" aria-label={tr('Mes siguiente')}>
           <ChevronRight className="h-4 w-4" />
         </Button>
       </div>
@@ -80,7 +94,7 @@ function CustomCalendar({ selected, onSelect }: CalendarProps) {
         ))}
       </div>
       
-      <div className="grid grid-cols-7 gap-1 justify-items-start">
+      <div ref={grid} className="grid grid-cols-7 gap-1 justify-items-start">
         {blanks.map((_, i) => <div key={`blank-${i}`} className="w-8 h-8" />)}
         {days.map(day => {
           const dayDate = new Date(year, month, day);
@@ -88,17 +102,23 @@ function CustomCalendar({ selected, onSelect }: CalendarProps) {
           const isToday = isSameDay(dayDate, today);
 
           return (
-            <div
+            <button
               key={day}
+              type="button"
+              data-day={day}
               onClick={() => handleDayClick(day)}
+              onKeyDown={(event) => handleKey(event, day)}
+              aria-label={dayName.format(dayDate)}
+              aria-pressed={!!isSelected}
+              aria-current={isToday ? 'date' : undefined}
               className={cn(
-                "w-8 h-8 flex items-center justify-center text-sm rounded-md cursor-pointer hover:bg-accent",
+                "w-8 h-8 flex items-center justify-center text-sm rounded-md cursor-pointer hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 isSelected && "border border-primary bg-primary/20 text-primary font-bold",
                 isToday && "bg-primary text-primary-foreground rounded-full"
               )}
             >
               {day}
-            </div>
+            </button>
           );
         })}
       </div>

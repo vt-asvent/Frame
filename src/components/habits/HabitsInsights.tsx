@@ -30,9 +30,8 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useCourse } from '@/context/CourseContext';
 import { cn } from '@/lib/utils';
-import type { Habit } from '@/types';
 import HabitRings from '@/components/habits/HabitRings';
-import { isScheduled } from '@/lib/habit-schedule';
+import { habitViews, tallyDay, type HabitView } from '@/lib/habit-tally';
 import { dateLocale, tr } from '@/lib/i18n';
 import { dayInitials, dayName } from '@/lib/day-names';
 import { localDayKey } from '@/lib/dates';
@@ -60,35 +59,6 @@ type Scope = 'week' | 'month';
 
 const HEATMAP_WEEKS = 12;
 
-/** Cada hábito con sus marcas en un Set y su día de alta, listos para los bucles. */
-interface Prepared {
-  habit: Habit;
-  marks: Set<string>;
-  since: string;
-}
-
-const prepare = (habits: Habit[]): Prepared[] =>
-  habits.map((habit) => ({ habit, marks: new Set(habit.completedOn ?? []), since: habit.createdAt ? localDayKey(habit.createdAt) : '' }));
-
-/**
- * Lo que tocaba un día y lo que se cumplió. Solo cuenta lo programado y desde
- * el alta de cada hábito (como los anillos): antes, crear un hábito hoy volvía
- * fallados todos los días anteriores y hundía la racha y el récord. Una marca
- * en un día programado cuenta siempre, aunque sea anterior al alta.
- */
-function tally(prepared: Prepared[], day: Date, key = localDayKey(day)): { due: number; done: number } {
-  let due = 0;
-  let done = 0;
-  for (const { habit, marks, since } of prepared) {
-    if (!isScheduled(habit, day)) continue;
-    const marked = marks.has(key);
-    if (!marked && since && key < since) continue;
-    due += 1;
-    if (marked) done += 1;
-  }
-  return { due, done };
-}
-
 interface PeriodStats {
   days: Date[];
   compliance: number;
@@ -96,26 +66,26 @@ interface PeriodStats {
   possible: number;
   perfectDays: number;
   activeDays: number;
-  /** Cumplidos por día, en el orden del periodo. */
-  series: { date: Date; done: number }[];
+  /** Cada día en que tocaba algo, en su orden. */
+  series: { date: Date; done: number; due: number }[];
 }
 
-function computePeriod(prepared: Prepared[], days: Date[]): PeriodStats {
+function computePeriod(views: HabitView[], days: Date[]): PeriodStats {
   // Solo cuenta lo que tocaba: un hábito de «solo los sábados» no suma
   // cinco fallos cada semana.
   let possible = 0;
   let done = 0;
   let perfectDays = 0;
   let activeDays = 0;
-  const series: { date: Date; done: number }[] = [];
+  const series: PeriodStats['series'] = [];
 
   for (const day of days) {
-    const { due, done: dayCount } = tally(prepared, day);
+    const { due, done: dayCount, pending } = tallyDay(views, day);
     possible += due;
     done += dayCount;
     if (dayCount > 0) activeDays += 1;
-    if (due > 0 && dayCount === due) perfectDays += 1;
-    series.push({ date: day, done: dayCount });
+    if (due > 0 && dayCount === due && pending === 0) perfectDays += 1;
+    if (due > 0) series.push({ date: day, done: dayCount, due });
   }
 
   return {
@@ -129,19 +99,18 @@ function computePeriod(prepared: Prepared[], days: Date[]): PeriodStats {
   };
 }
 
-function perfectStreaks(prepared: Prepared[], today: Date): { current: number; best: number } {
-  if (prepared.length === 0) return { current: 0, best: 0 };
+function perfectStreaks(views: HabitView[], today: Date): { current: number; best: number } {
   let firstKey = '';
-  for (const { marks } of prepared) for (const d of marks) if (!firstKey || d < firstKey) firstKey = d;
+  for (const { marks } of views) for (const d of marks) if (!firstKey || d < firstKey) firstKey = d;
   if (!firstKey) return { current: 0, best: 0 };
 
   const first = new Date(`${firstKey}T00:00:00`);
-  // Un día es perfecto si se cumplió todo lo que tocaba. Un día sin nada
+  // Un día es perfecto si se cumplió todo lo que tocaba (hoy, también lo de la noche). Un día sin nada
   // programado no es perfecto ni fallido: se salta sin cortar la racha.
   const verdict = (day: Date): 'perfect' | 'broken' | 'skip' => {
-    const { due, done } = tally(prepared, day);
-    if (due === 0) return 'skip';
-    return done === due ? 'perfect' : 'broken';
+    const { due, done, pending } = tallyDay(views, day);
+    if (due + pending === 0) return 'skip';
+    return done === due + pending ? 'perfect' : 'broken';
   };
 
   let best = 0;
@@ -257,21 +226,12 @@ function Gauge({
   );
 }
 
-/** Trazo del ritmo: área con degradado y un punto por día. */
-function RhythmChart({
-  series,
-  total,
-  height = 150,
-}: {
-  series: { date: Date; done: number }[];
-  total: number;
-  height?: number;
-}) {
-  if (series.length === 0 || total === 0) return null;
+/** Trazo del ritmo: área con degradado y un punto por día, sobre lo que tocaba ese día. */
+function RhythmChart({ series, height = 150 }: { series: PeriodStats['series']; height?: number }) {
+  if (series.length === 0) return null;
   const width = 100;
   const step = series.length > 1 ? width / (series.length - 1) : 0;
-  const y = (done: number) => 100 - (done / total) * 100;
-  const points = series.map((d, i) => ({ x: i * step, y: y(d.done), ...d }));
+  const points = series.map((d, i) => ({ x: i * step, y: 100 - (d.done / d.due) * 100, ...d }));
   const line = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x},${p.y}`).join(' ');
   const area = `${line} L${width},100 L0,100 Z`;
 
@@ -313,7 +273,7 @@ function RhythmChart({
                   <span
                     className={cn(
                       'absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-background transition-transform hover:scale-150',
-                      p.done === total ? 'bg-emerald-500' : p.done === 0 ? 'bg-muted-foreground/50' : 'bg-primary'
+                      p.done === p.due ? 'bg-emerald-500' : p.done === 0 ? 'bg-muted-foreground/50' : 'bg-primary'
                     )}
                     style={{ left: `${points.length === 1 ? 50 : (i / (points.length - 1)) * 100}%`, top: `${p.y}%` }}
                   />
@@ -321,7 +281,7 @@ function RhythmChart({
               </TooltipTrigger>
               <TooltipContent side="top">
                 <p className="text-xs">
-                  {format(p.date, tr('d \'de\' MMMM'), { locale: dateLocale() })} — {p.done}{' '}{tr('de')}{' '}{total}
+                  {format(p.date, tr('d \'de\' MMMM'), { locale: dateLocale() })} — {tr('{done} de {due}', { done: p.done, due: p.due })}
                 </p>
               </TooltipContent>
             </Tooltip>
@@ -332,9 +292,10 @@ function RhythmChart({
   );
 }
 
-function Delta({ now, before, suffix = '' }: { now: number; before: number; suffix?: string }) {
-  const diff = Math.round(now - before);
-  if (before === 0 && now === 0) {
+/** `before`: null si entonces no tocaba nada (la primera semana no mejora a otra que no existió). */
+function Delta({ now, before, suffix = '' }: { now: number; before: number | null; suffix?: string }) {
+  const diff = Math.round(now - (before ?? 0));
+  if (before === null) {
     return <span className="text-[11px] text-muted-foreground/70">{tr('Sin datos previos')}</span>;
   }
   const Icon = diff > 0 ? ArrowUpRight : diff < 0 ? ArrowDownRight : ArrowRight;
@@ -429,7 +390,8 @@ export default function HabitsInsights({ weekOffset = 0 }: { weekOffset?: number
   const todayKey = useTodayKey();
   const today = useMemo(() => startOfToday(), [todayKey]);
   const activeHabits = useMemo(() => (habits ?? []).filter((h) => !h.isArchived), [habits]);
-  const active = useMemo(() => prepare(activeHabits), [activeHabits]);
+  // Las cuentas, con todos: uno archivado cuenta en los días en que aún no lo estaba.
+  const views = useMemo(() => habitViews(habits ?? []), [habits]);
 
   const buildDays = useMemo(
     () =>
@@ -444,8 +406,13 @@ export default function HabitsInsights({ weekOffset = 0 }: { weekOffset?: number
     [scope, today]
   );
 
-  const current = useMemo(() => computePeriod(active, buildDays(offset)), [active, buildDays, offset]);
-  const previous = useMemo(() => computePeriod(active, buildDays(offset - 1)), [active, buildDays, offset]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `todayKey`: lo de ayer deja de estar pendiente
+  const current = useMemo(() => computePeriod(views, buildDays(offset)), [views, buildDays, offset, todayKey]);
+  // El periodo en marcha se compara con los mismos días del anterior: media semana contra una entera siempre bajaba.
+  const previous = useMemo(
+    () => computePeriod(views, buildDays(offset - 1).slice(0, offset === 0 ? current.days.length : undefined)),
+    [views, buildDays, offset, current.days.length]
+  );
 
   const periodLabel = useMemo(() => {
     const ref = scope === 'week' ? addWeeks(today, offset) : addMonths(today, offset);
@@ -459,12 +426,11 @@ export default function HabitsInsights({ weekOffset = 0 }: { weekOffset?: number
   }, [scope, offset, today]);
 
   const weekdayProfile = useMemo(() => {
-    if (active.length === 0) return [];
     const done = Array(7).fill(0);
     const possible = Array(7).fill(0);
     for (const day of current.days) {
       const index = (day.getDay() + 6) % 7;
-      const counts = tally(active, day);
+      const counts = tallyDay(views, day);
       possible[index] += counts.due;
       done[index] += counts.done;
     }
@@ -474,7 +440,7 @@ export default function HabitsInsights({ weekOffset = 0 }: { weekOffset?: number
       ratio: possible[index] > 0 ? done[index] / possible[index] : 0,
       counted: possible[index] > 0,
     }));
-  }, [active, current.days]);
+  }, [views, current.days]);
 
   const bestWeekday = useMemo(() => {
     const counted = weekdayProfile.filter((d) => d.counted);
@@ -488,7 +454,6 @@ export default function HabitsInsights({ weekOffset = 0 }: { weekOffset?: number
   }, [weekdayProfile]);
 
   const heatmap = useMemo(() => {
-    if (active.length === 0) return [];
     const end = endOfWeek(today, { weekStartsOn: 1 });
     const start = startOfWeek(subDays(end, HEATMAP_WEEKS * 7 - 1), { weekStartsOn: 1 });
     const weeks: { date: Date; ratio: number; future: boolean; done: number; due: number; isToday: boolean }[][] = [];
@@ -497,7 +462,7 @@ export default function HabitsInsights({ weekOffset = 0 }: { weekOffset?: number
       const week = Array.from({ length: 7 }, (_, i) => {
         const day = addDays(cursor, i);
         const key = localDayKey(day);
-        const { due, done } = tally(active, day, key);
+        const { due, done } = tallyDay(views, day);
         return {
           date: day,
           done,
@@ -511,9 +476,9 @@ export default function HabitsInsights({ weekOffset = 0 }: { weekOffset?: number
       cursor = addDays(cursor, 7);
     }
     return weeks;
-  }, [active, today, todayKey]);
+  }, [views, today, todayKey]);
 
-  const streaks = useMemo(() => perfectStreaks(active, today), [active, today]);
+  const streaks = useMemo(() => perfectStreaks(views, today), [views, today]);
 
   // La semana de los anillos es la que se navega arriba, junto a la tabla.
   // Memorizada (y antes de la salida temprana): un arreglo nuevo en cada
@@ -523,7 +488,7 @@ export default function HabitsInsights({ weekOffset = 0 }: { weekOffset?: number
     return Array.from({ length: 7 }, (_, i) => addDays(monday, i));
   }, [today, weekOffset]);
 
-  if (active.length === 0) {
+  if (activeHabits.length === 0) {
     return (
       <section className="space-y-4">
         <h3 className="text-center text-xl font-semibold text-primary">{tr('Cumplimiento')}</h3>
@@ -582,10 +547,10 @@ export default function HabitsInsights({ weekOffset = 0 }: { weekOffset?: number
           <div className="flex flex-col items-center gap-4">
             <div className="relative">
               <div className="absolute inset-0 rounded-full bg-primary/10 blur-2xl" aria-hidden />
-              <Gauge value={current.compliance} previous={previous.compliance} />
+              <Gauge value={current.compliance} previous={previous.possible > 0 ? previous.compliance : undefined} />
             </div>
             <div className="flex items-center gap-2">
-              <Delta now={current.compliance} before={previous.compliance} suffix=" pts" />
+              <Delta now={current.compliance} before={previous.possible > 0 ? previous.compliance : null} suffix=" pts" />
               <span className="text-[11px] text-muted-foreground">
                 {tr('vs')}{' '}{scope === 'week' ? tr('la semana anterior') : tr('el mes anterior')}
               </span>
@@ -603,10 +568,10 @@ export default function HabitsInsights({ weekOffset = 0 }: { weekOffset?: number
 
         <Panel
           title={tr('Ritmo del periodo')}
-          subtitle={tr('Hábitos cumplidos cada día, sobre {length}', { length: active.length })}
+          subtitle={tr('Hábitos cumplidos cada día, de los que tocaban')}
           className="lg:col-span-2"
         >
-          <RhythmChart series={current.series} total={active.length} />
+          <RhythmChart series={current.series} />
           <div className="mt-3 grid grid-cols-3 gap-2">
             <Stat
               icon={CalendarCheck2}

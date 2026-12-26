@@ -58,7 +58,12 @@ const TEXT_BUTTON =
   'inline-flex items-center gap-1 rounded px-1 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50';
 
 export default function ScheduleBoard({ uid }: { uid: string }) {
-  const { list, selected, labels, select } = useTimetables(uid);
+  const { list, selected: shown, labels, select } = useTimetables(uid);
+  /** El que se acaba de subir se ve mientras se lee y se corrige, aunque sea el del mes que viene. */
+  const [fresh, setFresh] = useState<string | null>(null);
+  const selected = list.find((item) => item.id === fresh) ?? shown;
+  /** El que se va a leer otra vez, encima de las clases que ya tiene. */
+  const [rereading, setRereading] = useState<Timetable | null>(null);
   const [view, setView] = useState<View>('line');
   const [picked, setPicked] = useState<string | null>(null);
   const [removing, setRemoving] = useState<Timetable | null>(null);
@@ -108,6 +113,7 @@ export default function ScheduleBoard({ uid }: { uid: string }) {
       const timetable = await addTimetable(uid, month, picked);
       setPicked(null);
       setView('line');
+      setFresh(timetable.id);
       read(timetable.id);
     } catch (error) {
       const quota = error instanceof Error && error.name === 'QuotaExceededError';
@@ -143,7 +149,13 @@ export default function ScheduleBoard({ uid }: { uid: string }) {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-[13rem]">
               {list.map((item) => (
-                <DropdownMenuItem key={item.id} onSelect={() => select(item.id)}>
+                <DropdownMenuItem
+                  key={item.id}
+                  onSelect={() => {
+                    setFresh(null);
+                    select(item.id);
+                  }}
+                >
                   <Check className={cn('mr-2 h-4 w-4', item.id === selected?.id ? 'opacity-100' : 'opacity-0')} />
                   {labels.get(item.id)}
                 </DropdownMenuItem>
@@ -154,7 +166,7 @@ export default function ScheduleBoard({ uid }: { uid: string }) {
                 {tr('Añadir horario…')}
               </DropdownMenuItem>
               {selected && (
-                <DropdownMenuItem disabled={reading} onSelect={() => read(selected.id)}>
+                <DropdownMenuItem disabled={reading} onSelect={() => (selected.classes.length > 0 ? setRereading(selected) : read(selected.id))}>
                   <RotateCw className="mr-2 h-4 w-4" />
                   {tr('Volver a leer la foto')}
                 </DropdownMenuItem>
@@ -197,6 +209,19 @@ export default function ScheduleBoard({ uid }: { uid: string }) {
 
       {picked && <AddDialog image={picked} onCancel={() => setPicked(null)} onSave={save} existing={list} />}
       {linking.length > 0 && <ScheduleLinkDialog uid={uid} subjects={linking} courses={own} onClose={() => setLinking([])} />}
+
+      <AlertDialog open={!!rereading} onOpenChange={(open) => !open && setRereading(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{tr('¿Volver a leer la foto?')}</AlertDialogTitle>
+            <AlertDialogDescription>{tr('Lo que lea sustituye las clases de este horario, también las que corregiste a mano.')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{tr('Cancelar')}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => rereading && read(rereading.id)}>{tr('Volver a leer la foto')}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={!!removing} onOpenChange={(open) => !open && setRemoving(null)}>
         <AlertDialogContent>

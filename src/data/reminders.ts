@@ -88,9 +88,12 @@ export function remindersOf(uid: string, now = Date.now(), days = 60, repeats = 
 
   for (const event of stored(uid, 'localEvents')) {
     const last = eventEnd(event);
-    for (let i = 0; i < days; i++) {
-      const day = span[i];
-      if (day.key > last) break;
+    // Uno que empieza más allá: su primer aviso, o no sonaría si hasta entonces no se abre Frame.
+    const far = event.date > span[days].key ? Array.from({ length: 7 }, (_, i) => dayOf(addDays(event.date, i))) : [];
+    const before = out.length;
+    for (let i = 0; i < days + far.length; i++) {
+      const day = i < days ? span[i] : far[i - days];
+      if (day.key > last || (i >= days && out.length > before)) break;
       // El recordatorio de ahora, el mismo de las tareas (1.6.8).
       const slots = eventReminderSlots(event, day.key);
       slots.forEach((slot, n) => {
@@ -109,8 +112,8 @@ export function remindersOf(uid: string, now = Date.now(), days = 60, repeats = 
     }
     // El de antes («10 min antes»), en los eventos que aún lo traen. Con su hora en la marca: si el evento se mueve, avisa otra vez.
     if (event.reminderEnabled) continue;
-    for (let i = 0; i <= days; i++) {
-      const day = span[i].key;
+    for (let i = 0; i <= days + Math.min(1, far.length); i++) {
+      const day = (span[i] ?? far[0]).key;
       if (day > last) break;
       const times = day < event.date ? null : reminderTimes(event, day);
       if (!times) continue;

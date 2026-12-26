@@ -21,7 +21,6 @@ import {
 import type {
   ArchivedTask,
   DailyPerformance,
-  Habit,
   StudySession,
   Task,
   TaskPriority,
@@ -29,7 +28,7 @@ import type {
 import { hasFocus } from '@/data/grades';
 import { sessionSeconds } from '@/lib/duration';
 import { tr } from '@/lib/i18n';
-import { isScheduled } from '@/lib/habit-schedule';
+import { tallyDay, type HabitView } from '@/lib/habit-tally';
 import { localDayKey } from '@/lib/dates';
 
 export const PRIORITIES: TaskPriority[] = ['Alta', 'Media', 'Baja'];
@@ -77,7 +76,6 @@ export interface DayBucket {
   perceptionSum: number;
   perceived: number;
   tasksDone: number;
-  habitChecks: number;
   minutesBySubject: Record<string, number>;
   tasksByPriority: Record<TaskPriority, number>;
 }
@@ -94,7 +92,6 @@ const emptyBucket = (): DayBucket => ({
   perceptionSum: 0,
   perceived: 0,
   tasksDone: 0,
-  habitChecks: 0,
   minutesBySubject: {},
   tasksByPriority: { Alta: 0, Media: 0, Baja: 0 },
 });
@@ -102,8 +99,7 @@ const emptyBucket = (): DayBucket => ({
 export function buildDayIndex(
   studySessions: StudySession[],
   archivedTasks: ArchivedTask[],
-  tasks: Task[],
-  activeHabits: Habit[]
+  tasks: Task[]
 ): DayIndex {
   const idx = new Map<string, DayBucket>();
   const at = (k: string): DayBucket => {
@@ -142,10 +138,6 @@ export function buildDayIndex(
     b.tasksByPriority[PRIORITIES.includes(t.priority) ? t.priority : 'Media'] += 1;
   }
 
-  for (const h of activeHabits) {
-    for (const d of h.completedOn) at(d).habitChecks += 1;
-  }
-
   return { days: idx, deadlines: deadlinesOf(archivedTasks, tasks) };
 }
 
@@ -163,7 +155,7 @@ interface PeriodMetrics {
   tasksOnTime: number;
   /** % de entregas hechas dentro de su plazo; null si no tocaba ninguna. */
   punctuality: number | null;
-  /** % de casillas de hábito marcadas; null si no hay hábitos activos. */
+  /** % de lo que tocaba en Hábitos; null si no tocaba nada. */
   habitConsistency: number | null;
   goalMinutes: number;
   /** % de la meta que se estudió: puede pasar de 100. */
@@ -184,8 +176,7 @@ export interface MetricsOptions {
   /** La meta que tuvo cada día, y el primero que cuenta (data/goals.ts). */
   goalOf: (day: Date) => number;
   since: string;
-  /** Los hábitos activos: sus días y su alta deciden qué marcas eran posibles. */
-  activeHabits: Pick<Habit, 'days' | 'createdAt'>[];
+  habits: HabitView[];
   performances: DailyPerformance[];
 }
 
@@ -193,21 +184,20 @@ export function computeMetrics(
   index: DayIndex,
   start: Date,
   end: Date,
-  { goalOf, since, activeHabits, performances }: MetricsOptions
+  { goalOf, since, habits, performances }: MetricsOptions
 ): PeriodMetrics {
   const days = eachDayOfInterval({ start, end });
   const today = dayKey(new Date());
   const { onTime, late, missed } = deliveries(index.deadlines, start, end);
   const tasksWithDue = onTime + late + missed;
-  const habitSince = activeHabits.map((habit) => (habit.createdAt ? localDayKey(habit.createdAt) : ''));
 
   let minutes = 0;
   let sessions = 0;
   let perceptionSum = 0;
   let perceived = 0;
   let tasksDone = 0;
-  let habitChecks = 0;
-  let habitPossible = 0;
+  let habitDone = 0;
+  let habitDue = 0;
   let goalMinutes = 0;
   let activeDays = 0;
   let daysMeetingGoal = 0;
@@ -226,11 +216,9 @@ export function computeMetrics(
         elapsedDays += 1;
         goalMinutes += goal;
       }
-      // Solo lo que tocaba ese día y desde el alta de cada hábito: un hábito de
-      // lunes, miércoles y viernes cumplido entero daba un 43 % (13-oct-2026).
-      activeHabits.forEach((habit, i) => {
-        if (isScheduled(habit, d) && !(habitSince[i] && k < habitSince[i])) habitPossible += 1;
-      });
+      const { due, done } = tallyDay(habits, d);
+      habitDue += due;
+      habitDone += done;
     }
 
     const b = index.days.get(k);
@@ -245,7 +233,6 @@ export function computeMetrics(
     perceptionSum += b.perceptionSum;
     perceived += b.perceived;
     tasksDone += b.tasksDone;
-    habitChecks += b.habitChecks;
     for (const [subject, m] of Object.entries(b.minutesBySubject)) {
       minutesBySubject[subject] = (minutesBySubject[subject] || 0) + m;
     }
@@ -266,8 +253,7 @@ export function computeMetrics(
 
   const goalCompliance = goalMinutes > 0 ? (minutes / goalMinutes) * 100 : minutes > 0 ? 100 : 0;
   const punctuality = tasksWithDue > 0 ? (onTime / tasksWithDue) * 100 : null;
-  const habitConsistency =
-    activeHabits.length > 0 && habitPossible > 0 ? Math.min(100, (habitChecks / habitPossible) * 100) : null;
+  const habitConsistency = habitDue > 0 ? (habitDone / habitDue) * 100 : null;
 
   // Media ponderada renormalizada sobre los sub-indicadores disponibles:
   // así la efectividad sigue siendo comparable aunque falten datos.

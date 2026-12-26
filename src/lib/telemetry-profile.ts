@@ -1,7 +1,8 @@
-import type { DailyPerformance, StreakGoal, StudyGoals, StudySession } from '@/types';
+import type { DailyPerformance, StudyGoals, StudySession } from '@/types';
 import { loadWeatherPlace, type WeatherPlace } from '@/lib/weather';
 import { getLang } from '@/lib/i18n';
 import { currentStreak } from '@/lib/streak';
+import { streakGoalOf } from '@/data/mode';
 import { getThemePreference } from '@/lib/theme';
 
 // ============================================================
@@ -141,7 +142,7 @@ export function buildUsageProfile(uid: string, sessions: StudySession[]): UsageP
     try {
       return currentStreak({
         now: new Date(),
-        streakGoal: read<StreakGoal>(`streakGoal_${uid}`, { mode: 'rendimiento', grade: 'A', minutes: 60 }),
+        streakGoal: streakGoalOf(uid),
         studySessions: sessions,
         dailyPerformances: read<DailyPerformance[]>(`dailyPerformances_${uid}`, []),
         studyGoals: read<StudyGoals | null>(`studyGoals_${uid}`, null),

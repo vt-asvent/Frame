@@ -1,9 +1,10 @@
 import { IS_ANDROID } from '@/lib/platform';
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useReducer, useRef } from 'react';
 import {
   Sun,
   Moon,
   Cloud,
+  CloudOff,
   CloudSun,
   CloudFog,
   CloudDrizzle,
@@ -37,6 +38,8 @@ import {
   locatePlace,
   weatherLabel,
   weatherKind,
+  forecastNow,
+  spotOf,
   getPlaceImage,
   formatCoords,
   needsNameResolution,
@@ -95,13 +98,13 @@ function placeFullLabel(p: WeatherPlace): string {
 // diaria por IP: un colegio entero detrás de una sola IP la agotaba). Ahora,
 // la ubicación una vez por sesión y el pronóstico como mucho cada 30 min.
 let locatedThisSession = false;
-let lastForecast: { key: string; at: number } | null = null;
+let lastForecast: { key: string; at: number } | null = null; // el último que llegó
 const FORECAST_FRESH_MS = 30 * 60 * 1000;
 
 export default function WeatherCard() {
   const { toast } = useToast();
   const [place, setPlace] = useState<WeatherPlace | null>(() => loadWeatherPlace());
-  const [weather, setWeather] = useState<WeatherData | null>(() => loadWeatherCache());
+  const [weather, setWeather] = useState<WeatherData | null>(() => loadWeatherCache(place));
   const [isLoading, setIsLoading] = useState(false);
   const [isPickerOpen, setPickerOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -112,14 +115,22 @@ export default function WeatherCard() {
   const [placeImage, setPlaceImage] = useState<string | null>(null);
   const [isResolvingName, setIsResolvingName] = useState(false);
 
+  const placeRef = useRef(place);
+  useEffect(() => {
+    placeRef.current = place;
+  }, [place]);
   const refresh = useCallback(
     async (p: WeatherPlace) => {
       if (!navigator.onLine) return; // offline: se queda la caché
       setIsLoading(true);
       try {
-        setWeather(await fetchWeather(p));
+        const next = await fetchWeather(p);
+        lastForecast = { key: spotOf(p), at: Date.now() };
+        if (placeRef.current && spotOf(placeRef.current) === next.at) setWeather(next);
       } catch (e: any) {
-        toast({ variant: 'destructive', title: tr('Clima'), description: errorText(e) });
+        // Con uno guardado que aún dice algo de ahora, no hace falta interrumpir a nadie.
+        const kept = loadWeatherCache(p);
+        if (!kept || !forecastNow(kept).now) toast({ variant: 'destructive', title: tr('Clima'), description: errorText(e) });
       } finally {
         setIsLoading(false);
       }
@@ -213,26 +224,27 @@ export default function WeatherCard() {
 
   // El refresco depende sólo de las COORDENADAS: corregir el nombre del lugar no
   // debe disparar una consulta extra a Open-Meteo por el mismo punto.
-  const placeKey = place ? `${place.latitude},${place.longitude}` : null;
-  const placeRef = useRef(place);
-  useEffect(() => {
-    placeRef.current = place;
-  }, [place]);
+  const placeKey = place ? spotOf(place) : null;
+  /** Lo guardado dice cosas distintas según la hora: se vuelve a mirar aunque no llegue nada nuevo. */
+  const [, look] = useReducer((n: number) => n + 1, 0);
 
-  // Refresca al montar y cada 30 minutos.
+  // Refresca al montar, cada 30 minutos y al volver la conexión.
   useEffect(() => {
-    const current = placeRef.current;
-    if (!current) return;
-    const fresh = lastForecast?.key === placeKey && Date.now() - lastForecast.at < FORECAST_FRESH_MS;
-    if (!fresh && placeKey) {
-      lastForecast = { key: placeKey, at: Date.now() };
-      void refresh(current);
-    }
-    const interval = setInterval(() => {
+    if (!placeKey) return;
+    const ask = () => {
       const p = placeRef.current;
-      if (p) void refresh(p);
-    }, 30 * 60 * 1000);
-    return () => clearInterval(interval);
+      const fresh = lastForecast?.key === placeKey && Date.now() - lastForecast.at < FORECAST_FRESH_MS - 1000;
+      if (p && !fresh) void refresh(p);
+      look();
+    };
+    setWeather((now) => (now?.at === placeKey ? now : loadWeatherCache(placeRef.current)));
+    ask();
+    const interval = setInterval(ask, FORECAST_FRESH_MS);
+    window.addEventListener('online', ask);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('online', ask);
+    };
   }, [placeKey, refresh]);
 
   // Foto del lugar: se cachea sola, así que en las próximas visitas aparece al instante.
@@ -297,12 +309,16 @@ export default function WeatherCard() {
     }
   };
 
+  // De lo guardado, lo que vale ahora y en este lugar.
+  const seen = weather && weather.at === placeKey ? forecastNow(weather) : null;
+  const waiting = isLoading || (!weather && navigator.onLine);
+
   return (
     <>
       <Card className="relative overflow-hidden">
         {place && placeImage && (
           <div className="pointer-events-none absolute inset-y-0 right-0 w-36 sm:w-48 md:w-56 android:hidden android:sm:block">
-            <img src={placeImage} alt="" className="h-full w-full object-cover" draggable={false} />
+            <img src={placeImage} alt="" loading="lazy" className="h-full w-full object-cover" draggable={false} />
             <div className="absolute inset-0 bg-gradient-to-r from-card via-card/70 to-transparent" />
           </div>
         )}
@@ -336,22 +352,24 @@ export default function WeatherCard() {
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               {/* Actual */}
               <div className="flex items-center gap-4">
-                {weather ? (
+                {seen?.now ? (
                   <WeatherIcon
-                    code={weather.current.weatherCode}
-                    isDay={weather.current.isDay}
+                    code={seen.now.weatherCode}
+                    isDay={seen.now.isDay}
                     className="h-12 w-12 text-primary"
                   />
-                ) : (
+                ) : waiting ? (
                   <LoaderCircle className="h-12 w-12 animate-spin text-primary" />
+                ) : (
+                  <CloudOff className="h-12 w-12 text-muted-foreground/60" />
                 )}
                 <div>
                   <div className="flex items-baseline gap-2">
                     <span className="text-3xl font-bold text-foreground font-headline">
-                      {weather ? `${weather.current.temperature}°` : '--°'}
+                      {seen?.now ? `${seen.now.temperature}°` : '--°'}
                     </span>
                     <span className="text-sm text-muted-foreground">
-                      {weather ? weatherLabel(weather.current.weatherCode) : tr('Cargando…')}
+                      {seen?.now ? weatherLabel(seen.now.weatherCode) : waiting ? tr('Cargando…') : tr('Sin conexión')}
                     </span>
                   </div>
                   <TooltipProvider delayDuration={200}>
@@ -391,15 +409,15 @@ export default function WeatherCard() {
                     </Tooltip>
                   </TooltipProvider>
                 </div>
-                {weather && (
+                {seen?.measured && (
                   <div className="hidden flex-col gap-1 pl-4 text-xs text-muted-foreground md:flex">
                     <span className="flex items-center gap-1.5">
-                      <Droplets className="h-3.5 w-3.5 text-primary" /> {weather.current.humidity}{tr('% humedad')}
+                      <Droplets className="h-3.5 w-3.5 text-primary" /> {seen.measured.humidity}{tr('% humedad')}
                     </span>
                     <span className="flex items-center gap-1.5">
-                      <Wind className="h-3.5 w-3.5 text-primary" /> {weather.current.windSpeed}{' '}{tr('km/h')}
+                      <Wind className="h-3.5 w-3.5 text-primary" /> {seen.measured.windSpeed}{' '}{tr('km/h')}
                     </span>
-                    <span>{tr('Sensación:')}{' '}{weather.current.apparent}°</span>
+                    <span>{tr('Sensación:')}{' '}{seen.measured.apparent}°</span>
                   </div>
                 )}
               </div>
@@ -408,7 +426,7 @@ export default function WeatherCard() {
                   Truco de ajuste: la fila envuelve y solo se ve la primera
                   línea, así caben tantas horas como ancho haya (4, 6, 8…)
                   sin medir nada ni cortar una tarjeta por la mitad. */}
-              {weather?.hourly && weather.hourly.length > 0 && (
+              {seen && seen.hours.length > 0 && (
                 <div
                   className={cn(
                     'hidden h-[66px] min-w-0 flex-1 flex-wrap justify-center gap-1 overflow-hidden border-x border-border/60 px-3 md:flex',
@@ -416,7 +434,7 @@ export default function WeatherCard() {
                   )}
                   aria-label={tr('Pronóstico de las próximas horas')}
                 >
-                  {weather.hourly.map((hour) => (
+                  {seen.hours.map((hour) => (
                     <div
                       key={hour.time}
                       className="flex h-[66px] w-[52px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-md border border-border/60"
@@ -434,9 +452,9 @@ export default function WeatherCard() {
               )}
 
               {/* Próximos días */}
-              {weather && (
+              {seen && (
                 <div className={cn('flex items-center gap-1', isLoading && 'opacity-60')}>
-                  {weather.daily.slice(1, 6).map((day) => {
+                  {seen.days.map((day) => {
                     const d = new Date(`${day.date}T12:00:00`);
                     return (
                       <div

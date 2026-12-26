@@ -5,8 +5,8 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EchoTileHeader } from '@/components/shared/EchoWord';
 import { PHASE_ICON } from '@/components/habits/HabitPhases';
-import { HABIT_PHASES, phaseStarted } from '@/lib/habit-phases';
-import { isScheduled } from '@/lib/habit-schedule';
+import { HABIT_PHASES } from '@/lib/habit-phases';
+import { habitDay, habitView, type HabitDay } from '@/lib/habit-tally';
 import { cn } from '@/lib/utils';
 import type { Habit, HabitPhase } from '@/types';
 import { lowerFirst, tr } from '@/lib/i18n';
@@ -60,46 +60,24 @@ function sectorPath(outer: number, inner: number, from: number, to: number): str
   ].join(' ');
 }
 
-type DayState = 'done' | 'missed' | 'pending' | 'off';
-
 interface HabitWeek {
   habit: Habit;
   color: string;
-  states: DayState[];
+  states: HabitDay[];
   done: number;
   expected: number;
 }
 
 const dayKey = (date: Date) => format(date, 'yyyy-MM-dd');
 
-function weekOf(habit: Habit, color: string, weekDates: Date[], todayKey: string): HabitWeek {
-  const marks = new Set(habit.completedOn ?? []);
-  let since = '';
-  try {
-    since = habit.createdAt ? dayKey(new Date(habit.createdAt)) : '';
-  } catch {
-    since = '';
-  }
-  let done = 0;
-  let expected = 0;
-  const states = weekDates.map((date): DayState => {
-    const key = dayKey(date);
-    if (marks.has(key)) {
-      done += 1;
-      expected += 1;
-      return 'done';
-    }
-    if (!isScheduled(habit, date) || (since && key < since)) return 'off';
-    if (key > todayKey) return 'pending';
-    // Hoy, antes de que empiece su fase, todavía no es un fallo.
-    if (key === todayKey && !phaseStarted(habit.phase)) return 'pending';
-    expected += 1;
-    return 'missed';
-  });
-  return { habit, color, states, done, expected };
+function weekOf(habit: Habit, color: string, weekDates: Date[]): HabitWeek {
+  const view = habitView(habit);
+  const states = weekDates.map((date) => habitDay(view, date));
+  const done = states.filter((s) => s === 'done').length;
+  return { habit, color, states, done, expected: done + states.filter((s) => s === 'missed').length };
 }
 
-const STATE_FILL: Record<Exclude<DayState, 'done'>, string> = {
+const STATE_FILL: Record<Exclude<HabitDay, 'done'>, string> = {
   missed: 'hsl(var(--muted-foreground) / 0.32)',
   pending: 'hsl(var(--muted-foreground) / 0.16)',
   off: 'hsl(var(--muted-foreground) / 0.05)',
@@ -121,7 +99,8 @@ function PhaseRings({
   const todayIndex = weekDates.findIndex((date) => dayKey(date) === todayKey);
 
   const rows = useMemo(
-    () => habits.slice(0, MAX_RINGS).map((habit, index) => weekOf(habit, RING_COLORS[index], weekDates, todayKey)),
+    () => habits.slice(0, MAX_RINGS).map((habit, index) => weekOf(habit, RING_COLORS[index], weekDates)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `todayKey`: lo de ayer deja de estar pendiente
     [habits, weekDates, todayKey]
   );
   const hidden = Math.max(0, habits.length - MAX_RINGS);

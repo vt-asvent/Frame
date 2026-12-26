@@ -15,7 +15,8 @@ import type { DailyPerformance, StreakGoal, StudyGoals, StudySession } from '@/t
 //
 // Los días pasados se juzgan con lo guardado (minutos o la nota del día); hoy,
 // en vivo. Hoy sin cumplir no cuenta, pero tampoco rompe: la racha se rompe
-// por un día PASADO sin cumplir.
+// por un día PASADO sin cumplir. Ni rompe un día de descanso, el que tiene la
+// meta de estudio en 0: con los domingos libres nunca pasaba de seis.
 // ============================================================
 
 const GRADE_VALUE: Record<DailyPerformance['grade'], number> = { C: 0, B: 1, A: 2, AD: 3 };
@@ -28,8 +29,8 @@ interface StreakData {
   studyGoals: StudyGoals | null | undefined;
 }
 
-/** La regla de un día (`yyyy-MM-dd`): ¿cumplió la meta de racha? */
-export function streakJudge({ now, streakGoal, studySessions, dailyPerformances, studyGoals }: StreakData): (key: string) => boolean {
+/** La regla de un día (`yyyy-MM-dd`): ¿cumplió la meta de racha? Y si no, ¿era de descanso? */
+export function streakJudge({ now, streakGoal, studySessions, dailyPerformances, studyGoals }: StreakData): { met: (key: string) => boolean; rest: (key: string) => boolean; first: string } {
   const todayKey = localDayKey(now);
   const perfMap = new Map(dailyPerformances.map((p) => [p.date, p]));
   const minutesByDay = new Map<string, number>();
@@ -42,23 +43,29 @@ export function streakJudge({ now, streakGoal, studySessions, dailyPerformances,
   // Hoy aún no tiene nota guardada: se calcula en vivo con sus sesiones.
   const live = gradeDay(todayKey, focusByDay(studySessions).get(todayKey), goalOf(studyGoals, now));
 
-  return (key) => {
-    if (streakGoal.mode === 'tiempo') return (minutesByDay.get(key) || 0) >= streakGoal.minutes;
-    const perf = key === todayKey ? live : perfMap.get(key);
-    return Boolean(perf && GRADE_VALUE[perf.grade] >= GRADE_VALUE[streakGoal.grade]);
+  return {
+    met: (key) => {
+      if (streakGoal.mode === 'tiempo') return (minutesByDay.get(key) || 0) >= streakGoal.minutes;
+      const perf = key === todayKey ? live : perfMap.get(key);
+      return Boolean(perf && GRADE_VALUE[perf.grade] >= GRADE_VALUE[streakGoal.grade]);
+    },
+    rest: (key) => {
+      const day = new Date(`${key}T12:00:00`);
+      // (Con todas en 0 no es que descanse siempre: es que no usa metas.)
+      return goalOf(studyGoals, day) === 0 && Array.from({ length: 6 }, (_, i) => goalOf(studyGoals, subDays(day, i + 1))).some((goal) => goal > 0);
+    },
+    first: [...minutesByDay.keys(), ...perfMap.keys()].reduce((a, b) => (b < a ? b : a), todayKey),
   };
 }
 
 /** Días seguidos que se cumple la meta de racha, contando hoy si ya se cumplió. */
 export function currentStreak(data: StreakData): number {
-  const met = streakJudge(data);
+  const { met, rest, first } = streakJudge(data);
   let streak = 0;
-  let day = data.now;
-  // Sin tope de un año: una racha más larga se mostraba como 365.
-  for (let i = 0; i < 36_500; i++) {
-    if (met(localDayKey(day))) streak++;
-    else if (i > 0) break;
-    day = subDays(day, 1);
+  const today = localDayKey(data.now);
+  for (let day = data.now, key = today; key >= first; day = subDays(day, 1), key = localDayKey(day)) {
+    if (met(key)) streak++;
+    else if (key !== today && !rest(key)) break;
   }
   return streak;
 }

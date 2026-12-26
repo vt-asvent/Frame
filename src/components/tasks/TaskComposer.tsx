@@ -29,6 +29,7 @@ import {
   TASK_KIND_META,
   TASK_KINDS,
 } from '@/components/tasks/task-badges';
+import { noonIso } from '@/lib/dates';
 import { cn } from '@/lib/utils';
 import type { Task, TaskAttachment, TaskDifficulty, TaskKind, TaskPriority } from '@/types';
 import { tr } from '@/lib/i18n';
@@ -153,7 +154,7 @@ export default function TaskComposer({
     const saved = onCreate({
       name: name.trim(),
       description,
-      dueDate: dueDate ? dueDate.toISOString() : null,
+      dueDate: dueDate ? noonIso(dueDate) : null,
       priority: priority || 'Media',
       kind: kind ?? 'Tarea',
       difficulty: difficulty ?? 'Media',

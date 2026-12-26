@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTodayKey } from '@/hooks/use-today';
 import { AlertTriangle, CalendarClock, CheckCircle2, Trash2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -10,6 +10,7 @@ import { Separator } from '@/components/ui/separator';
 import { useCourse } from '@/context/CourseContext';
 import { format, parseISO, startOfDay } from 'date-fns';
 import { EchoHeader } from '@/components/shared/EchoWord';
+import { noonIso } from '@/lib/dates';
 import { dateLocale, tr } from '@/lib/i18n';
 
 // ============================================================
@@ -26,7 +27,9 @@ const SNOOZE_KEY = 'overdueAlertSnoozedOn';
 export default function OverdueTasksAlert() {
   const { tasks, userProfile, updateTask, deleteTask, removeTask, advancedMode } = useCourse();
   const [isOpen, setOpen] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
+  /** El día en que se cerró: al siguiente vuelve, si aún quedan. */
+  const [dismissedOn, setDismissedOn] = useState('');
+  const justOpened = useRef(true);
 
   const todayKey = useTodayKey();
   const overdue = useMemo(() => {
@@ -46,12 +49,20 @@ export default function OverdueTasksAlert() {
 
   // Abre una vez al día si hay vencidas (tras cargar los datos del usuario).
   useEffect(() => {
-    if (!userProfile || dismissed || overdue.length === 0) return;
-    const todayStr = new Date().toDateString();
-    if (localStorage.getItem(`${SNOOZE_KEY}_${userProfile.id}`) === todayStr) return;
-    const timer = setTimeout(() => setOpen(true), 2500);
-    return () => clearTimeout(timer);
-  }, [userProfile, overdue.length, dismissed]);
+    if (!userProfile || dismissedOn === todayKey || overdue.length === 0) return;
+    if (localStorage.getItem(`${SNOOZE_KEY}_${userProfile.id}`) === new Date().toDateString()) return;
+    const open = () => setOpen(true);
+    if (justOpened.current) {
+      const timer = setTimeout(() => {
+        justOpened.current = false;
+        open();
+      }, 2500);
+      return () => clearTimeout(timer);
+    }
+    // Con Frame abierta de un día a otro: al volver a ella, no a medianoche encima de lo que se esté haciendo.
+    window.addEventListener('focus', open);
+    return () => window.removeEventListener('focus', open);
+  }, [userProfile, overdue.length, dismissedOn, todayKey]);
 
   // Si el usuario resolvió todas, se cierra sola.
   useEffect(() => {
@@ -62,7 +73,8 @@ export default function OverdueTasksAlert() {
     if (userProfile) {
       localStorage.setItem(`${SNOOZE_KEY}_${userProfile.id}`, new Date().toDateString());
     }
-    setDismissed(true);
+    justOpened.current = false;
+    setDismissedOn(todayKey);
     setOpen(false);
   };
 
@@ -106,7 +118,7 @@ export default function OverdueTasksAlert() {
                         <Calendar
                           selected={undefined}
                           onSelect={(date) => {
-                            if (date) updateTask(task.id, { dueDate: (date as Date).toISOString() });
+                            if (date) updateTask(task.id, { dueDate: noonIso(date) });
                           }}
                         />
                       </PopoverContent>

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { useCourse } from '@/context/CourseContext';
 import { useRouter } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import type { LocalCalendarEvent, Task } from '@/types';
@@ -91,6 +92,7 @@ function DayView({
   onPaint: (color: string | null) => void;
   onNavigate: (href: string) => void;
 }) {
+  const { advancedMode } = useCourse();
   const [confirming, setConfirming] = useState<string | null>(null);
   const dayEvents = useMemo(() => [...getEventsForDay(events, day)].sort(byTime), [events, day]);
   const empty = dayEvents.length === 0 && tasks.length === 0;
@@ -212,7 +214,8 @@ function DayView({
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold text-foreground">{task.name}</p>
                     <p className="truncate text-[11px] text-muted-foreground">
-                      {task.courseName || tr('Sin asignatura')}{' · '}{tr('Importancia {level}', { level: lowerFirst(priorityLabel(task.priority)) })}
+                      {task.courseName || tr('Sin asignatura')}
+                      {advancedMode && ` · ${tr('Importancia {level}', { level: lowerFirst(priorityLabel(task.priority)) })}`}
                     </p>
                   </div>
                   <Button

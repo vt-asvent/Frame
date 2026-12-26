@@ -204,7 +204,9 @@ function KindSelect({
   const [open, setOpen] = useState(false);
   const [writing, setWriting] = useState(false);
   const [draft, setDraft] = useState(customLabel);
-  const legacy = !EVENT_FORM_KINDS.includes(kind) && kind !== 'otro';
+  // Uno que no se ofrece a los demás (el de un recordatorio) sigue en la lista aunque se elija otro.
+  const [own] = useState(kind);
+  const legacy = !EVENT_FORM_KINDS.includes(own) && own !== 'otro';
   const current = kindLabelOf({ kind, kindLabel: customLabel });
 
   const choose = (next: LocalEventKind) => {
@@ -237,7 +239,7 @@ function KindSelect({
       </PopoverTrigger>
       <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] min-w-[12rem] p-1.5">
         <div role="listbox" aria-label={tr('Tipo')} className="flex flex-col">
-          {[...(legacy ? [kind] : []), ...EVENT_FORM_KINDS].map((option) => {
+          {[...(legacy ? [own] : []), ...EVENT_FORM_KINDS].map((option) => {
             const selected = option === kind;
             return (
               <button
@@ -392,7 +394,7 @@ export default function LocalEventForm({
   const isReminder = event ? normalizeKind(event.kind) === 'recordatorio' : preset === 'recordatorio';
 
   const [title, setTitle] = useState(event?.title ?? '');
-  const [kind, setKind] = useState<LocalEventKind>(event ? normalizeKind(event.kind) : 'personal');
+  const [kind, setKind] = useState<LocalEventKind>(event ? normalizeKind(event.kind) : preset === 'recordatorio' ? 'recordatorio' : 'personal');
   const [customKind, setCustomKind] = useState(event?.kindLabel ?? '');
   const [attachments, setAttachments] = useState<TaskAttachment[]>(event?.attachments ?? []);
   const [dates, setDates] = useState<DayRange>(() => (event ? { start: event.date, end: eventEnd(event) } : range));
@@ -410,6 +412,8 @@ export default function LocalEventForm({
     }
     return { ...DEFAULT_REMINDER, time: at };
   });
+  // Lo que no se toca se guarda como estaba: ni las 18:58 pasan a 18:55 ni «10 min antes» se vuelve un aviso cada día.
+  const [asItWas, setAsItWas] = useState(typeof event?.remindBefore === 'number' && !event.reminderEnabled);
   const [color, setColor] = useState(event?.color || DEFAULT_EVENT_COLOR);
   const [pickingColor, setPickingColor] = useState(false);
   const [description, setDescription] = useState(event?.description ?? '');
@@ -445,10 +449,10 @@ export default function LocalEventForm({
       endDate: end > start ? end : undefined,
       color,
       description: isRichNoteEmpty(description) ? undefined : description,
-      time: timed ? `${two(safeHour)}:${two(safeMinute)}` : undefined,
-      // El aviso antiguo queda atrás al guardar: manda el recordatorio nuevo.
-      remindBefore: undefined,
-      ...reminderToTask(timed ? reminder : DEFAULT_REMINDER),
+      time: !timed ? undefined : Number.isFinite(hour) && Number.isFinite(minute) ? time : `${two(safeHour)}:${two(safeMinute)}`,
+      // El aviso antiguo queda atrás en cuanto se toca: manda el recordatorio nuevo.
+      remindBefore: asItWas && timed ? event?.remindBefore : undefined,
+      ...reminderToTask(timed && !asItWas ? reminder : DEFAULT_REMINDER),
       attachments: attachments.length > 0 ? attachments : undefined,
     });
   };
@@ -565,7 +569,13 @@ export default function LocalEventForm({
           {timed && (
             <div className="grid grid-cols-2 items-center gap-2 duration-200 animate-in fade-in-0 slide-in-from-top-1 motion-reduce:animate-none">
               <TimeField hour={safeHour} minute={safeMinute} onChange={setTime} />
-              <ReminderField value={reminder} onChange={setReminder} />
+              <ReminderField
+                value={reminder}
+                onChange={(next) => {
+                  setReminder(next);
+                  setAsItWas(false);
+                }}
+              />
             </div>
           )}
         </div>

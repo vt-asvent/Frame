@@ -29,6 +29,8 @@ import { useCardImageStyle, useReportReferenceWidth } from '@/lib/card-image-hei
 import { cn } from '@/lib/utils';
 import { intlLocale, tr } from '@/lib/i18n';
 import { priorityLabel } from '@/lib/enum-labels';
+import { byUrgency, isOverdue } from '@/lib/task-due';
+import { useTodayKey } from '@/hooks/use-today';
 
 const PRIORITY_COLOR: Record<TaskPriority, string> = {
   Alta: 'text-red-400',
@@ -52,7 +54,7 @@ function CourseCard({
 }) {
   // Se relee sola: también cuando la imagen llega de otro dispositivo.
   const [image] = useStoredImage(`courseImage_${course.id}`);
-  const { userProfile } = useCourse();
+  const { userProfile, advancedMode } = useCourse();
   const [isPickerOpen, setPickerOpen] = useState(false);
   // El encuadre usa la proporción real del hueco de la imagen en esta tarjeta.
   const imageBoxRef = useRef<HTMLDivElement>(null);
@@ -68,13 +70,9 @@ function CourseCard({
     await setEntityImage(userProfile?.id, `courseImage_${course.id}`, dataUrl, source);
   };
 
-  const nextTask = useMemo(() => {
-    const dated = pendingTasks.filter((t) => t.dueDate);
-    if (dated.length === 0) return null;
-    return dated.reduce((a, b) =>
-      new Date(a.dueDate!).getTime() <= new Date(b.dueDate!).getTime() ? a : b
-    );
-  }, [pendingTasks]);
+  const todayKey = useTodayKey();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `todayKey`: la que toca cambia al cambiar de día
+  const nextTask = useMemo(() => byUrgency(pendingTasks)[0], [pendingTasks, todayKey]);
 
   return (
     <Card
@@ -158,10 +156,14 @@ function CourseCard({
         {nextTask && (
           <span className="flex items-center gap-1.5">
             <CalendarClock className="h-3.5 w-3.5 text-primary" />
-            {new Date(nextTask.dueDate!).toLocaleDateString(intlLocale(), { day: 'numeric', month: 'short' })}
-            <span className={cn('font-semibold', PRIORITY_COLOR[nextTask.priority])}>
-              · {priorityLabel(nextTask.priority)}
+            <span className={cn(isOverdue(nextTask) && 'text-red-400')}>
+              {new Date(nextTask.dueDate!).toLocaleDateString(intlLocale(), { day: 'numeric', month: 'short' })}
             </span>
+            {advancedMode && (
+              <span className={cn('font-semibold', PRIORITY_COLOR[nextTask.priority])}>
+                · {priorityLabel(nextTask.priority)}
+              </span>
+            )}
           </span>
         )}
       </div>

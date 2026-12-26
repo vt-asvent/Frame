@@ -83,6 +83,7 @@ import { EchoHeader } from '@/components/shared/EchoWord';
 
 import { dateLocale, errorText, tr } from '@/lib/i18n';
 import { parseIsoSafe } from '@/lib/dates';
+import { webUrl } from '@/lib/web-url';
 
 function fileIconFor(mime?: string, fileName?: string) {
   const ext = (fileName ?? '').split('.').pop()?.toLowerCase();
@@ -339,7 +340,7 @@ const SortableNoteCard = ({
                           <AlertDialogHeader>
                             <AlertDialogTitle>{tr('¿Estás seguro?')}</AlertDialogTitle>
                             <AlertDialogDescription>
-                              {tr('Esto eliminará permanentemente esta nota. Esta acción se puede deshacer durante un breve período de tiempo.')}
+                              {tr('«{name}» pasará a los Archivados de la asignatura. Podrás deshacerlo durante unos segundos.', { name: resourceTitleFor(note) })}
                             </AlertDialogDescription>
                           </AlertDialogHeader>
                           <AlertDialogFooter>
@@ -390,7 +391,7 @@ const SortableNoteCard = ({
                 )
               ) : kind === 'url' ? (
                 <a
-                  href={note.url}
+                  href={webUrl(note.url)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-primary transition-colors hover:bg-primary/10"
@@ -474,7 +475,7 @@ const ManageResourcesDialog = ({
     const patch: NotePatch = { content: (draft.content ?? '').trim() };
     // Enlace y nombre de archivo son obligatorios: si se vacían, se conserva
     // el valor anterior para no dejar el recurso inservible.
-    if (kind === 'url') patch.url = (draft.url ?? '').trim() || note.url;
+    if (kind === 'url') patch.url = webUrl(draft.url) || note.url;
     if (kind === 'file') patch.fileName = (draft.fileName ?? '').trim() || note.fileName;
     onUpdate(note.id, patch);
     cancelEdit();
@@ -675,6 +676,7 @@ export default function CourseDetailsClient({ id }: { id: string }) {
     addNote,
     updateNote,
     deleteNote,
+    deleteArchivedNote,
     updateNotesOrder,
     userProfile,
     studySessions,
@@ -710,6 +712,8 @@ export default function CourseDetailsClient({ id }: { id: string }) {
   );
   // Vista de Archivados (tareas culminadas + recursos eliminados).
   const [showArchived, setShowArchived] = useState(false);
+  /** El recurso archivado que se va a eliminar del todo. */
+  const [gone, setGone] = useState<Note | null>(null);
 
 
   const sensors = useDragSensors();
@@ -838,7 +842,7 @@ export default function CourseDetailsClient({ id }: { id: string }) {
       const text = newNoteContent.trim();
       const saved =
         newNoteKind === 'text' ? await addNote(id, text)
-        : newNoteKind === 'url' ? await addNote(id, text, { kind: 'url', url: newNoteUrl.trim() })
+        : newNoteKind === 'url' ? await addNote(id, text, { kind: 'url', url: webUrl(newNoteUrl) })
         : newNoteFile && (await addNote(id, text, { kind: 'file', fileName: newNoteFile.name, fileMime: newNoteFile.type, file: newNoteFile }));
       if (saved) resetNoteForm(); // si no cabía, lo escrito sigue aquí
     } finally {
@@ -1147,6 +1151,23 @@ export default function CourseDetailsClient({ id }: { id: string }) {
         </div>
       </div>
 
+      <AlertDialog open={!!gone} onOpenChange={(open) => !open && setGone(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{tr('¿Eliminar este recurso?')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {tr('«{name}» se eliminará del todo, también de tus otros dispositivos.', { name: gone ? resourceTitleFor(gone) : '' })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{tr('Cancelar')}</AlertDialogCancel>
+            <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => gone && deleteArchivedNote(gone.id)}>
+              {tr('Eliminar del todo')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       {/* Gestión de recursos: editar contenido/enlace/nombre o eliminar */}
       <ManageResourcesDialog
         open={isManageNotesOpen}
@@ -1157,9 +1178,9 @@ export default function CourseDetailsClient({ id }: { id: string }) {
       />
 
       {showArchived ? (
-        /* ===== ARCHIVADOS: tareas culminadas y recursos eliminados (sin
-           desarchivar). El botón de basura purga TODO el archivo de la
-           asignatura tras una confirmación con cuenta regresiva. ===== */
+        /* ===== ARCHIVADOS: tareas culminadas y recursos eliminados. Las
+           tareas se quedan (son la base de los informes); un recurso, que
+           puede ser un apunte personal, se puede eliminar del todo. ===== */
         <div className="mt-8 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="flex items-center gap-2 text-lg font-semibold text-foreground">
@@ -1261,7 +1282,7 @@ export default function CourseDetailsClient({ id }: { id: string }) {
                           ) : (
                             <StickyNote className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                           )}
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-semibold text-foreground">
                               {n.kind === 'file' ? n.fileName ?? tr('Archivo') : n.kind === 'url' ? n.url : richNoteToLine(n.content ?? '')}
                             </p>
@@ -1269,6 +1290,16 @@ export default function CourseDetailsClient({ id }: { id: string }) {
                               <p className="truncate text-xs text-muted-foreground">{n.content}</p>
                             )}
                           </div>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="-mr-1.5 -mt-1.5 h-7 w-7 shrink-0 text-red-500/80 hover:text-red-500"
+                            onClick={() => setGone(n)}
+                            title={tr('Eliminar del todo')}
+                            aria-label={tr('Eliminar del todo')}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
                         </div>
                         <p className="mt-2 border-t border-border/60 pl-1.5 pt-2 text-[10px] text-muted-foreground/90">
                           {tr('Archivado el')}{' '}

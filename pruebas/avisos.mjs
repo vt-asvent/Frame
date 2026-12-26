@@ -48,6 +48,9 @@ try {
   pon('localEvents', [evento('e1', { reminderEnabled: true, reminderTime: '08:00', time: '10:00' }), evento('viejo', { time: '15:00', remindBefore: 10 }), evento('recordar', { kind: 'recordatorio', reminderEnabled: true, reminderTime: '09:00', endDate: '2026-12-29' })]);
   r = remindersOf(YO, ahora);
   mirar('un «Recordatorio», solo sus días', de('recordar').map((x) => hora(x.at)).join(' ') === '12-28 09:00 12-29 09:00');
+  pon('localEvents', [evento('julio', { kind: 'recordatorio', date: '2027-07-10', reminderEnabled: true, reminderTime: '09:00', time: '09:00' }), evento('sabados', { kind: 'recordatorio', date: '2027-07-01', endDate: '2027-07-31', reminderEnabled: true, reminderTime: '09:00', reminderDays: [6] }), evento('antiguo', { date: '2027-07-10', time: '15:00', remindBefore: 10 })]);
+  const lejos = remindersOf(YO, ahora).map((x) => `${x.mark.split('#').find((y) => /^[a-z]{3,}$/.test(y))} ${hora(x.at)}`).join(' | ');
+  mirar('uno de dentro de siete meses se encarga ya, una vez', lejos === 'sabados 07-03 09:00 | julio 07-10 09:00 | antiguo 07-10 14:50', lejos);
   const diez = r.find((x) => x.mark.startsWith('viejo#'));
   mirar('«10 min antes» dice la verdad según cuándo se dé', hora(diez.at) === '12-28 14:50' && diez.text(diez.at).body.startsWith('En 10 min') && diez.text(a('2026-12-28T15:05:00')).body.startsWith('Ahora') && hora(diez.until) === '12-28 15:15', diez.text(diez.at).body);
 

@@ -96,7 +96,6 @@ export default function MonthGrid({
   onOpenItem,
   onClearRequest,
   onMonthChange,
-  focusRequest,
   ariaLabel,
   className,
 }: {
@@ -115,8 +114,6 @@ export default function MonthGrid({
   /** Supr: vaciar la selección (o el día enfocado). */
   onClearRequest?: (range: DayRange) => void;
   onMonthChange: (cursor: MonthCursor) => void;
-  /** Pide el foco para un día (p. ej. al pulsar «Hoy»). */
-  focusRequest?: { day: string; nonce: number } | null;
   ariaLabel: string;
   className?: string;
 }) {
@@ -177,18 +174,6 @@ export default function MonthGrid({
     pendingFocus.current = null;
     focusCell(day, true);
   }, [first, last, focusCell]);
-
-  useEffect(() => {
-    if (!focusRequest) return;
-    setFocusDay(focusRequest.day);
-    pendingFocus.current = focusRequest.day;
-    if (focusRequest.day >= first && focusRequest.day <= last) {
-      pendingFocus.current = null;
-      focusCell(focusRequest.day, true);
-    }
-    // Solo reacciona a una petición nueva.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusRequest?.nonce]);
 
   // ---- Ratón: arrastrar para seleccionar, clic para abrir ----
   const dayAt = (x: number, y: number, rects: DOMRect[]): string => {

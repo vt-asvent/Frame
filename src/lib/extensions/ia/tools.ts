@@ -145,14 +145,14 @@ export const IA_TOOLS: IaTool[] = [
     'crear_coleccion',
     'Crear colección',
     'Crea una colección de asignaturas.',
-    { nombre: text('Nombre.'), asignaturas: { type: 'array', items: { type: 'string' }, description: 'Asignaturas (id o nombre).' } },
-    ['nombre'],
+    { nombre: text('Nombre.'), asignaturas: { type: 'array', items: { type: 'string' }, description: 'Asignaturas (id o nombre), al menos una.' } },
+    ['nombre', 'asignaturas'],
     WRITE
   ),
   tool(
     'editar_coleccion',
     'Editar colección',
-    'Cambia el nombre o las asignaturas de una colección (la lista de asignaturas reemplaza a la anterior).',
+    'Cambia el nombre o las asignaturas de una colección (la lista de asignaturas reemplaza a la anterior; vacía, la colección deja de existir).',
     { id: ID, nombre: text('Nombre nuevo.'), asignaturas: { type: 'array', items: { type: 'string' }, description: 'Asignaturas (id o nombre).' } },
     ['id'],
     WRITE

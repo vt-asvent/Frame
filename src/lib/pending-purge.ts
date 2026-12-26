@@ -1,8 +1,8 @@
-import { dropFile } from '@/data/files';
+import { dropFile, filesHere } from '@/data/files';
 import { deleteImage } from '@/data/images';
 import { dropSongFiles } from '@/lib/music-store';
-import { attachmentsOf } from '@/lib/profile-scope';
-import { safeRemove, safeWrite } from '@/lib/safe-storage';
+import { attachmentsOf, filesNamedBy, isEntityImage } from '@/lib/profile-scope';
+import { safeRead, safeRemove, safeWrite } from '@/lib/safe-storage';
 
 // ============================================================
 // Lo que un borrado no puede devolver: archivos, imágenes y audios.
@@ -65,4 +65,27 @@ export async function runPurge(uid: string, what: Leftovers = read(uid)): Promis
     }
   }
   cancelPurge(uid, done);
+}
+
+const LOOSE_MS = 7 * 86_400_000;
+/**
+ * Los que ya no nombra nadie: el documento de una tarea que no se llegó a crear, el que se quitó al editar un evento, la foto de
+ * una colección que se quedó vacía. Al abrir el perfil se apuntan y, si una semana después siguen igual, se van. Con esa espera,
+ * lo que aún viene de camino desde otro equipo llega a nombrarlos.
+ */
+export async function dropLoose(uid: string): Promise<void> {
+  const named = filesNamedBy(uid);
+  if (!named) return;
+  const key = `looseFiles_${uid}`;
+  const [since, now] = [safeRead<Record<string, number>>(key, {}), Date.now()];
+  const loose: Record<string, number> = {};
+  for (const kind of ['adjunto', 'documento', 'imagen'] as const)
+    for (const id of filesHere(kind, uid)) {
+      if (named[kind].has(id) || (kind === 'imagen' && !isEntityImage(id))) continue;
+      const name = `${kind}/${id}`;
+      if (now - (since[name] ?? now) < LOOSE_MS) loose[name] = since[name] ?? now;
+      else await (kind === 'imagen' ? deleteImage(id, { who: uid }) : dropFile(kind, id, uid)).catch(() => (loose[name] = since[name]));
+    }
+  if (Object.keys(loose).length > 0) safeWrite(key, loose);
+  else safeRemove(key);
 }

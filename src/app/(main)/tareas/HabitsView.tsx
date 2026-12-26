@@ -5,8 +5,9 @@ import { PHASE_ICON, PhaseMenu } from '@/components/habits/HabitPhases';
 import ScheduleMenu from '@/components/habits/ScheduleMenu';
 import NewHabitDialog, { MAX_HABITS_PER_PHASE } from '@/components/habits/NewHabitDialog';
 import { isScheduled } from '@/lib/habit-schedule';
+import { habitStreak, habitView, habitViews, tallyDay, type DayTally } from '@/lib/habit-tally';
 import { markHabitDay } from '@/lib/habit-days';
-import { HABIT_PHASES, phaseLabel, phaseRank, phaseStarted, usesPhases } from '@/lib/habit-phases';
+import { HABIT_PHASES, phaseLabel, phaseRank, usesPhases } from '@/lib/habit-phases';
 import { Button } from '@/components/ui/button';
 import {
   AlertDialog,
@@ -29,16 +30,23 @@ import {
   startOfWeek,
   isAfter,
   isBefore,
-  parseISO,
   startOfToday,
+  subDays,
   addDays,
   format
 } from 'date-fns';
 import { useTodayKey } from '@/hooks/use-today';
 import HabitsInsights from '@/components/habits/HabitsInsights';
-import { tr } from '@/lib/i18n';
+import { dateLocale, tr } from '@/lib/i18n';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { dayInitials } from '@/lib/day-names';
+
+/** Qué parte de lo que tocaba se cumplió (0 a 100). null: no tocaba nada todavía. */
+const rateOf = (days: DayTally[]): number | null => {
+  const due = days.reduce((sum, day) => sum + day.due, 0);
+  return due > 0 ? (days.reduce((sum, day) => sum + day.done, 0) / due) * 100 : null;
+};
+const rateText = (rate: number | null): string => (rate === null ? '—' : `${Math.round(rate)}%`);
 
 /** Un hábito puede llamarse con una frase entera: si no cabe, se desplaza solo. */
 const HABIT_NAME_MAX = 140;
@@ -131,62 +139,11 @@ function HabitRowCells({ habit, isEditing, index, weekDates, weekOffset, isStrea
     updateHabit(habit.id, { isArchived: false, order: Date.now() });
   }
   
-  const successRate = useMemo(() => {
-      // Solo cuentan los días ya vividos y posteriores al alta del hábito: dividir
-      // siempre entre 7 daba «14 %» el lunes con todo cumplido, y un hábito creado
-      // el jueves no podía pasar del 57 %.
-      const todayKey = format(new Date(), 'yyyy-MM-dd');
-      let sinceKey = '';
-      try {
-        sinceKey = habit.createdAt ? format(parseISO(habit.createdAt), 'yyyy-MM-dd') : '';
-      } catch {
-        sinceKey = '';
-      }
-      const done = new Set(habit.completedOn);
-      let possible = 0;
-      let hit = 0;
-      for (const date of weekDates) {
-        const key = format(date, 'yyyy-MM-dd');
-        if (key > todayKey) continue;
-        // Los días que no le tocan no cuentan: ni suman ni restan.
-        if (!isScheduled(habit, date) && !done.has(key)) continue;
-        if (done.has(key)) {
-          possible += 1;
-          hit += 1;
-        } else if (key === todayKey && !phaseStarted(habit.phase)) {
-          // Hoy todavía no le toca (su fase del día no ha empezado): no es un fallo.
-          continue;
-        } else if (!sinceKey || key >= sinceKey) {
-          possible += 1;
-        }
-      }
-      return possible > 0 ? Math.round((hit / possible) * 100) : 0;
-  }, [habit, weekDates]);
-
-  const streak = useMemo(() => {
-    if (!isStreakView || habit.completedOn.length === 0) return 0;
-
-    const completedOnSet = new Set(habit.completedOn);
-    let longestStreak = 0;
-    let currentStreak = 0;
-
-    for (const date of weekDates) {
-      const key = format(date, 'yyyy-MM-dd');
-      if (completedOnSet.has(key)) {
-        currentStreak++;
-      } else if (!isScheduled(habit, date)) {
-        // Un día que no le toca no corta la racha.
-        continue;
-      } else {
-        longestStreak = Math.max(longestStreak, currentStreak);
-        currentStreak = 0;
-      }
-    }
-    longestStreak = Math.max(longestStreak, currentStreak); // Check streak at the end of the week
-
-    return longestStreak;
-  }, [habit, isStreakView, weekDates]);
-
+  const view = useMemo(() => habitView(habit), [habit]);
+  // Solo lo que ya tocaba de esta semana. null: aún nada.
+  const successRate = rateOf(weekDates.map((date) => tallyDay([view], date)));
+  /** Hasta el último día de la semana que se mira: con sesenta días seguidos, el lunes decía 1. */
+  const streak = isStreakView ? habitStreak(view, isAfter(weekDates[6], today) ? today : weekDates[6]) : 0;
 
   return (
     <Fragment>
@@ -266,17 +223,9 @@ function HabitRowCells({ habit, isEditing, index, weekDates, weekOffset, isStrea
         const dateString = format(date, 'yyyy-MM-dd');
         const isChecked = habit.completedOn.includes(dateString);
         
-        const isPastDayOfCurrentWeek = weekOffset === 0 && isBefore(date, today);
-        const isPastWeek = weekOffset < 0;
-        
-        let isDisabled = false;
-        if (showArchived || isAfter(date, today)) { // archivados y días futuros: un hábito no se cumple por adelantado
-            isDisabled = true;
-        } else if (isPastWeek) {
-          isDisabled = true;
-        } else if (isPastDayOfCurrentWeek) {
-          isDisabled = !isEditing;
-        }
+        // Archivados y días futuros, no: un hábito no se cumple por adelantado. Lo de los últimos siete días se corrige con el
+        // lápiz, también lo del domingo cuando ya es lunes.
+        const isDisabled = showArchived || isAfter(date, today) || (isBefore(date, today) && !(isEditing && isAfter(date, subDays(today, 7))));
 
         // «Cada cierto tiempo»: los días que no le tocan no tienen casilla.
         // (Si ya hay una marca ese día —de antes de cambiar la frecuencia—,
@@ -299,6 +248,7 @@ function HabitRowCells({ habit, isEditing, index, weekDates, weekOffset, isStrea
                     checked={isChecked}
                     onCheckedChange={() => handleCheckboxChange(dayIndex)}
                     disabled={isDisabled}
+                    aria-label={`${habit.name}, ${format(date, tr("EEEE d 'de' MMMM"), { locale: dateLocale() })}`}
                 />
             </div>
         );
@@ -309,7 +259,7 @@ function HabitRowCells({ habit, isEditing, index, weekDates, weekOffset, isStrea
         {isStreakView ? (
           <span className="text-primary">{streak}</span>
         ) : (
-          <span className="text-muted-foreground">{`${successRate}%`}</span>
+          <span className="text-muted-foreground">{rateText(successRate)}</span>
         )}
       </div>
     </Fragment>
@@ -362,50 +312,17 @@ export default function HabitsView({ weekOffset }: { weekOffset: number }) {
 
   const handleCreate = (name: string, phase: HabitPhase, days: number[] | undefined) => isLimitReached || addHabit(name, phase, days) !== null;
 
-  const weeklyDailySuccessRates = useMemo(() => {
-    if (activeHabits.length === 0) {
-      return Array(7).fill(0);
-    }
-    const todayString = format(new Date(), 'yyyy-MM-dd');
-    return weekDates.map((date) => {
-      const dateString = format(date, 'yyyy-MM-dd');
-      // Solo los hábitos que tocan ese día (más los que se hicieron igual).
-      const due = activeHabits.filter(
-        habit => isScheduled(habit, date) || habit.completedOn.includes(dateString)
-      );
-      const done = due.filter(habit => habit.completedOn.includes(dateString)).length;
-      // HOY se mide contra lo que ya tocaba (fases empezadas) más lo ya hecho:
-      // a las nueve de la mañana, los hábitos de la noche no son un fallo.
-      const expected = dateString === todayString
-        ? due.filter(habit => phaseStarted(habit.phase) || habit.completedOn.includes(dateString)).length
-        : due.length;
-      return expected > 0 ? Math.round((done / expected) * 100) : 0;
-    });
-  }, [activeHabits, weekDates]);
-  
-
-  const finalAverageSuccessRate = useMemo(() => {
-    if (activeHabits.length === 0) {
-      return 0;
-    }
-    // Solo los días ya vividos de la semana: los futuros no son fallos.
-    const todayKeyLocal = format(new Date(), 'yyyy-MM-dd');
-    const livedDates = weekDates.filter(d => format(d, 'yyyy-MM-dd') <= todayKeyLocal);
-    const livedCount = Math.max(1, livedDates.length);
-    const avgDailyRate = weeklyDailySuccessRates.slice(0, livedDates.length).reduce((sum, rate) => sum + rate, 0) / livedCount;
-
-    const weekDateStrings = new Set(livedDates.map(d => format(d, 'yyyy-MM-dd')));
-    const habitSuccessRates = activeHabits.map(habit => {
-        const completedThisPeriod = habit.completedOn.filter(d => weekDateStrings.has(d));
-        // Cada hábito se mide contra SUS días: el de «solo sábados» tiene uno.
-        const dueDays = Math.max(1, livedDates.filter(d => isScheduled(habit, d)).length);
-        return Math.min(100, (completedThisPeriod.length / dueDays) * 100);
-    });
-    const avgHabitRate = habitSuccessRates.reduce((sum, rate) => sum + rate, 0) / activeHabits.length;
-
-    const finalAvg = (avgDailyRate * 0.75) + (avgHabitRate * 0.25);
-    return Math.round(finalAvg);
-  }, [activeHabits, weeklyDailySuccessRates, weekDates]);
+  const views = useMemo(() => habitViews(habits), [habits]); // uno archivado cuenta en los días en que no lo estaba
+  const dailyTallies = weekDates.map((date) => tallyDay(views, date));
+  const dailyRates = dailyTallies.map((day) => rateOf([day]));
+  // El de la semana: tres partes, la media de los días; una, la de los hábitos, cada uno contra SUS días.
+  const average = (rates: (number | null)[]): number | null => {
+    const known = rates.filter((rate): rate is number => rate !== null);
+    return known.length > 0 ? known.reduce((sum, rate) => sum + rate, 0) / known.length : null;
+  };
+  const byDay = average(dailyRates);
+  const byHabit = average(views.map((view) => rateOf(weekDates.map((date) => tallyDay([view], date)))));
+  const weekRate = byDay === null || byHabit === null ? null : byDay * 0.75 + byHabit * 0.25;
 
   return (
     <div className="px-6 pb-8 phone:px-4 md:px-8 space-y-16">
@@ -532,18 +449,18 @@ export default function HabitsView({ weekOffset }: { weekOffset: number }) {
                 )}
                  {(isEditing || showArchived || isArchiveMode) && <div className="h-full p-2">&nbsp;</div>}
             </div>
-            {weeklyDailySuccessRates.map((rate, index) => (
+            {dailyRates.map((rate, index) => (
                 <div key={index} className={cn(
                   "border-b border-r flex items-center justify-center text-sm font-semibold text-muted-foreground min-h-[48px]",
                   )}>
-                    {`${rate}%`}
+                    {rateText(rate)}
                 </div>
             ))}
             <div className="border-l border-b flex items-center justify-center min-h-[48px] text-sm font-semibold">
               {isStreakView ? (
                   <span className="text-muted-foreground">-</span>
               ) : (
-                  <span className="text-primary font-semibold">{`${finalAverageSuccessRate}%`}</span>
+                  <span className="text-primary font-semibold">{rateText(weekRate)}</span>
               )}
             </div>
         </div>

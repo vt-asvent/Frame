@@ -12,7 +12,7 @@
 // ============================================================
 
 import type { CalendarDayColor, LocalCalendarEvent, Task } from '@/types';
-import { EVENT_COLOR_ROWS, eventDisplay, normalizeKind } from '@/lib/calendar-events';
+import { EVENT_COLOR_ROWS, eventDisplay, eventEnd, normalizeKind } from '@/lib/calendar-events';
 import { getLang, intlLocale, lowerFirst, tr, type Lang } from '@/lib/i18n';
 import { dayName, fromSunday } from '@/lib/day-names';
 import { describeReminder, reminderFromTask } from '@/components/tasks/ReminderEditor';
@@ -51,8 +51,7 @@ export const inRange = (key: string, range: DayRange | null | undefined): boolea
   !!range && key >= range.start && key <= range.end;
 
 /** Último día de un evento (los guardados con el rango invertido se toleran). */
-export const eventEnd = (event: Pick<LocalCalendarEvent, 'date' | 'endDate'>): string =>
-  event.endDate && event.endDate > event.date ? event.endDate : event.date;
+export { eventEnd };
 
 // ---------------------------------------------------------------------------
 // Rejilla del mes (lunes primero)

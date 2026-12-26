@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { parseISO, startOfToday, subDays } from 'date-fns';
+import { subDays } from 'date-fns';
 import { ArrowUpRight, CheckCircle2, Flame, Hourglass, ListMusic, Pause, Play, Square, Timer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -15,11 +15,12 @@ import { useTimerTime } from '@/lib/timer-clock';
 import { study } from '@/data/study-clock';
 import { formatHMS, formatMinutes, sessionSeconds } from '@/lib/duration';
 import { localDayKey } from '@/lib/dates';
+import { byUrgency } from '@/lib/task-due';
 import { easedMask } from '@/lib/eased-fade';
 import { formatListened, topPlaylist, useListening } from '@/lib/listening';
 import { tr } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import type { Song, Task } from '@/types';
+import type { Song } from '@/types';
 
 // ============================================================
 // Inicio (1.8.0): las piezas que van junto al horario y debajo de él.
@@ -351,33 +352,21 @@ export function StreakCard({ streak, className }: { streak: number; className?: 
 }
 
 // ------------------------------------------------------------
-// Tareas pendientes: las dos que vencen antes, con su tarjeta de siempre.
+// Tareas pendientes: las dos que vencen antes, con su tarjeta de siempre. Si
+// no hay dos de hoy en adelante, el sitio lo ocupan las vencidas.
 // ------------------------------------------------------------
 
 export function PendingTasks({ className, columns }: { className?: string; columns: 1 | 2 }) {
-  const { tasks, courses } = useCourse();
+  const { tasks } = useCourse();
   const router = useRouter();
   const todayKey = useTodayKey();
 
   const { next, total } = useMemo(() => {
-    const courseIds = new Set(courses.map((c) => c.id));
-    const today = startOfToday();
-    const pending = tasks.filter((t) => courseIds.has(t.courseId) && (t.progress ?? 0) < 100);
-    const dated: { task: Task; at: number }[] = [];
-    for (const task of pending) {
-      if (!task.dueDate) continue;
-      try {
-        const at = parseISO(task.dueDate).getTime();
-        if (Number.isFinite(at) && at >= today.getTime()) dated.push({ task, at });
-      } catch {
-        // fecha ilegible: no entra
-      }
-    }
-    dated.sort((a, b) => a.at - b.at);
-    return { next: dated.slice(0, 2).map((d) => d.task), total: pending.length };
+    const pending = tasks.filter((t) => (t.progress ?? 0) < 100);
+    return { next: byUrgency(pending).slice(0, 2), total: pending.length };
     // `todayKey`: lo que vence «desde hoy» cambia al cambiar de día.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tasks, courses, todayKey]);
+  }, [tasks, todayKey]);
 
   return (
     <section className={cn('min-w-0 space-y-3', className)}>

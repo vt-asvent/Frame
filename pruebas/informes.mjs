@@ -41,8 +41,8 @@ const barras = (m) => m.blocks.find((b) => b.kind === 'bars');
 /** «Progreso académico», con lo que cada versión le pase. */
 const pantalla = (dia, hasta, { studySessions = [], archivedTasks = [], tasks = [], performances = [], goals = METAS } = {}) => {
   const [a, b] = [new Date(`${dia}T00:00:00`), new Date(`${hasta}T23:59:59`)];
-  const indice = metricas.buildDayIndex.length === 4 ? metricas.buildDayIndex(studySessions, archivedTasks, tasks, []) : metricas.buildDayIndex(studySessions, archivedTasks, []);
-  return metricas.computeMetrics(indice, a, b, { studyGoals: goals, goalOf: metas.goalsByDay?.(goals, performances), since: metas.studySince?.(studySessions), activeHabits: [], performances });
+  const indice = metricas.deadlinesOf ? metricas.buildDayIndex(studySessions, archivedTasks, tasks, []) : metricas.buildDayIndex(studySessions, archivedTasks, []);
+  return metricas.computeMetrics(indice, a, b, { studyGoals: goals, goalOf: metas.goalsByDay?.(goals, performances), since: metas.studySince?.(studySessions), activeHabits: [], habits: [], performances });
 };
 
 // Desde el 10 de noviembre, cada día su meta entera.

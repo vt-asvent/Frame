@@ -14,7 +14,7 @@ import { reviewStoredSong } from '@/lib/music-review';
 import { songTitle } from '@/lib/music-search';
 import { addToLibrary, saveCover, songOf } from '@/lib/music-store';
 import { adoptPlatformMusic } from '@/lib/old-music';
-import { cancelPurge, notePurge, runPurge, type Leftovers } from '@/lib/pending-purge';
+import { cancelPurge, dropLoose, notePurge, runPurge, type Leftovers } from '@/lib/pending-purge';
 import { IS_ANDROID } from '@/lib/platform';
 import { together } from '@/lib/safe-storage';
 import { favoritesToApply, setSongFavorite } from '@/lib/song-favorites';
@@ -107,6 +107,7 @@ export function useMusic(uid: string) {
       if (!on) return;
       setAreSongsLoading(false);
       await runPurge(uid); // borrados que quedaron a medias al cerrar
+      await dropLoose(uid);
       await moveOldFiles(uid, alive);
       await reviewLibrary(uid, alive);
     };

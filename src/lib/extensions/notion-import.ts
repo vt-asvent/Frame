@@ -1,4 +1,5 @@
 import { parseCsv } from '@/lib/csv';
+import { noonIso } from '@/lib/dates';
 import { listZip, readZipEntry, readZipText } from '@/lib/zip-read';
 import { LANGS, tr } from '@/lib/i18n';
 import type { Course, TaskKind, TaskPriority } from '@/types';
@@ -512,5 +513,5 @@ export function findDuplicates(items: NotionItem[], as: 'tasks' | 'events', here
 /** yyyy-MM-dd → ISO del inicio de ese día local (como guarda Frame las entregas). */
 export function dueIso(date: string): string {
   const [y, m, d] = date.split('-').map(Number);
-  return new Date(y, m - 1, d).toISOString();
+  return noonIso(new Date(y, m - 1, d));
 }

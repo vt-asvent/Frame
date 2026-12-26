@@ -86,10 +86,11 @@ export async function readTimetable(uid: string, id: string, courses: readonly {
       if (error instanceof NubeAuthError) throw new Error(error.problem === 'signed-out' ? ERRORS.account() : sessionProblemText(error.problem));
       return null;
     });
-    const data = response ? await response.json().catch(() => null) : null;
-    if (!response?.ok) {
+    if (!response) throw new Error(tr('Sin conexión: vuelve a intentarlo cuando tengas internet.'));
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
       // 404: el lector aún no está publicado.
-      const code = response?.status === 404 ? 'not_configured' : typeof data?.error === 'string' ? data.error : '';
+      const code = response.status === 404 ? 'not_configured' : typeof data?.error === 'string' ? data.error : '';
       throw new Error((ERRORS[code] ?? ERRORS.busy)());
     }
     const classes = tidyClasses(Array.isArray(data?.classes) ? data.classes : []);

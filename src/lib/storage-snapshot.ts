@@ -43,7 +43,7 @@ export const SCOPED_KEYS = [
   'advancedMode',
   'completedTasks',
   'completedTasksByCourse',
-  'taskSortMode',
+  'taskSortMode', // solo lo usan versiones anteriores
   'isPlayerVisible',
   // Índice de las imágenes que viajan entre dispositivos por la nube (foto de
   // perfil y horario). Los archivos van a Supabase Storage; aquí solo qué

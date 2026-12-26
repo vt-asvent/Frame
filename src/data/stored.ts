@@ -56,7 +56,8 @@ const READ = {
   studySessions: list<StudySession>(completeSession),
   dailyPerformances: list<DailyPerformance>((p) => (p.id ? p : null)),
   sessionNotes: list<SessionNote>(),
-  spaces: list<Space>(),
+  /** Las que dejó vacías una versión anterior ya no son nada (data/planner.ts). */
+  spaces: list<Space>((s) => (s.courseIds?.length ? s : null)),
   playlists: (key: string) => byOrder(safeReadArray<Playlist>(key)),
   /** Su música en este equipo. No viaja. */
   songs: list<StoredSong>(),

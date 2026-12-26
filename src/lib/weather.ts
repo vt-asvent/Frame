@@ -45,6 +45,24 @@ export interface WeatherData {
   /** Próximas horas, de tres en tres. Opcional: la caché anterior a la 1.4.8 no lo trae. */
   hourly?: WeatherHour[];
   fetchedAt: number;
+  /** De qué lugar es (sus coordenadas) y cuántos segundos se aparta su hora de la universal. Hasta la 2.0.4 no se anotaban. */
+  at?: string;
+  utcOffset?: number;
+}
+
+/** De qué lugar es un pronóstico. */
+export const spotOf = (place: { latitude: number; longitude: number }): string => `${place.latitude},${place.longitude}`;
+
+/**
+ * Lo que un pronóstico guardado puede decir de AHORA. Tres horas vale lo medido; hasta el día siguiente, lo que se previó para
+ * esta hora; después, nada. Ni horas ni días que ya pasaron: sin conexión se enseñaban los del lunes un jueves.
+ */
+export function forecastNow(weather: WeatherData, now = Date.now()): { now: Omit<WeatherHour, 'time' | 'precipProb'> | null; measured: WeatherCurrent | null; hours: WeatherHour[]; days: WeatherDay[] } {
+  const there = new Date(now + (weather.utcOffset ?? 0) * 1000).toISOString().slice(0, 16);
+  const hours = weather.hourly ?? [];
+  const measured = Math.abs(now - weather.fetchedAt) < HOURLY_STEP * 3_600_000 ? weather.current : null;
+  const planned = now - weather.fetchedAt < 27 * 3_600_000 ? hours.filter((h) => h.time <= there).at(-1) : undefined;
+  return { now: measured ?? planned ?? null, measured, hours: hours.filter((h) => h.time > there), days: weather.daily.filter((d) => d.date > there.slice(0, 10)).slice(0, 5) };
 }
 
 /** Cada cuántas horas se muestra un punto del pronóstico del día. */
@@ -105,10 +123,11 @@ export function saveWeatherPlace(place: WeatherPlace) {
   window.dispatchEvent(new Event(WEATHER_PLACE_EVENT));
 }
 
-export function loadWeatherCache(): WeatherData | null {
+/** El último, si es de ese lugar. */
+export function loadWeatherCache(place: WeatherPlace | null): WeatherData | null {
   try {
-    const raw = localStorage.getItem(cacheKey());
-    return raw ? JSON.parse(raw) : null;
+    const kept = JSON.parse(localStorage.getItem(cacheKey()) ?? 'null') as WeatherData | null;
+    return kept && place && kept.at === spotOf(place) ? kept : null;
   } catch {
     return null;
   }
@@ -321,8 +340,14 @@ export async function fetchWeather(place: WeatherPlace): Promise<WeatherData> {
       // El índice 0 es la hora en curso (ya la cuenta «actual»): +3 h, +6 h…
       .filter((_, i) => i > 0 && i % HOURLY_STEP === 0),
     fetchedAt: Date.now(),
+    at: spotOf(place),
+    utcOffset: Number(data.utc_offset_seconds) || 0,
   };
-  localStorage.setItem(cacheKey(), JSON.stringify(weather));
+  try {
+    localStorage.setItem(cacheKey(), JSON.stringify(weather));
+  } catch {
+    /* sin sitio: se ve igual, y se pedirá al volver */
+  }
   return weather;
 }
 
@@ -341,6 +366,16 @@ function loadPlaceImageCache(): Record<string, string> {
   } catch {
     return {};
   }
+}
+
+/** Marca las direcciones que ya son de este tamaño: hasta la 2.0.4 se guardaba la de la foto original. */
+const SIZED = '#500';
+/** La foto del tamaño en que se ve: la original pesa varios megas y su hueco mide 224 px. */
+function sizedPhoto(d: { originalimage?: { source?: string; width?: number }; thumbnail?: { source?: string } }): string | undefined {
+  const full = d.originalimage?.source;
+  const small = (d.originalimage?.width ?? 0) > 500 ? d.thumbnail?.source?.replace(/\/\d+px-/, '/500px-') : undefined;
+  const url = small ?? full ?? d.thumbnail?.source;
+  return url && url + SIZED;
 }
 
 function savePlaceImage(place: WeatherPlace, url: string) {
@@ -364,8 +399,8 @@ export async function getPlaceImage(place: WeatherPlace): Promise<string | null>
   if (place.resolved === false) return null;
   const cache = loadPlaceImageCache();
   const key = placeImageCacheKey(place);
-  if (cache[key]) return cache[key];
-  if (!navigator.onLine) return null;
+  if (cache[key]?.endsWith(SIZED)) return cache[key];
+  if (!navigator.onLine) return cache[key] ?? null;
 
   const candidates = [
     place.name,
@@ -380,7 +415,7 @@ export async function getPlaceImage(place: WeatherPlace): Promise<string | null>
       );
       if (!resp.ok) continue;
       const d = await resp.json();
-      const url: string | undefined = d.originalimage?.source || d.thumbnail?.source;
+      const url = sizedPhoto(d);
       if (url) {
         savePlaceImage(place, url);
         return url;
