@@ -355,15 +355,15 @@ function AppController({ children }: { children: React.ReactNode }) {
       // que repetirla nunca duplica ni borra nada.
       //
       // Solo vale para la cuenta que la estrenó.
-      let pending = guestLinkFor(user.id, fresh);
+      let pending = guestLinkFor(user);
       // Quien entró con Google desde la pantalla de acceso y tiene en este equipo un perfil de invitado con datos: se le
       // ofrece sumarlo. Si dice que sí, queda la misma marca, y si algo se corta se termina al abrir.
       let asked = false;
       if (!pending && fresh && !guestLinkInFlight) {
         const guest = findGuestToAdopt(user.id);
         if (guest && (await askToBringGuest(guest.username ? usernameLabel(guest.username) : undefined))) {
-          markGuestLinkPending(guest);
-          pending = guestLinkFor(user.id, true);
+          markGuestLinkPending(guest, {}, { account: user.id });
+          pending = guestLinkFor(user);
           asked = true;
         } else if (guest) rememberAdoptionAnswer(user.id, guest.id);
       }
