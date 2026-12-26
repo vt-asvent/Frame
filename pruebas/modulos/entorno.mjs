@@ -31,7 +31,8 @@ const FALSOS = {
   '@/components/ui/toast': `export const ToastAction = () => null;`,
   '@/lib/telemetry': `export const trackEvent = () => {};`,
   'react/jsx-runtime': `export const jsx = () => null; export const jsxs = jsx; export const Fragment = null;`,
-  '@/lib/supabase/sync': `export const CLOUD_APPLIED_EVENT = 'frame:cloud-applied';`,
+  '@/lib/supabase/sync': `export const CLOUD_APPLIED_EVENT = 'frame:cloud-applied'; export const printOfLocal = () => 'x'; export const readCursor = () => ({ localPrint: globalThis.__alDia ? 'x' : 'y' });`,
+  '@/lib/supabase/client': `export const isSupabaseConfigured = false; export const getSupabase = () => globalThis.__nube ?? null;`,
 };
 const enCarpeta = (raiz, nombre) => ['.ts', '.tsx', '/index.ts'].map((fin) => path.join(raiz, nombre + fin)).find(existsSync);
 registerHooks({

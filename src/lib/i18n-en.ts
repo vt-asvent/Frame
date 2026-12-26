@@ -1086,7 +1086,6 @@ const EN: Record<string, string> = {
   "Llevas {streak} días de racha": "You’re on a {streak}-day streak",
   "Llovizna": "Drizzle",
   "Lluvia": "Rain",
-  "Lo de esta cuenta es igual en todos tus dispositivos.": "Everything in this account is the same on all your devices.",
   "Lo elegido está en {formats}, que Frame no reproduce. Frame importa MP3, M4A, AAC, OGG, Opus, FLAC, WAV y WebM.": "What you chose is in {formats}, which Frame doesn’t play. Frame imports MP3, M4A, AAC, OGG, Opus, FLAC, WAV and WebM.",
   "Lo mide el reloj: no se edita": "Measured by the clock: it can’t be edited",
   "Lo que no quieres olvidar": "What you don’t want to forget",
@@ -1489,7 +1488,6 @@ const EN: Record<string, string> = {
   "Repetir esta canción": "Repeat this song",
   "Repite la contraseña": "Repeat the password",
   "Reportar un error": "Report a bug",
-  "Reproducciones": "Plays",
   "Reproduciendo": "Now playing",
   "Reproducir": "Play",
   "Reproducir en orden aleatorio": "Play in random order",
@@ -3149,6 +3147,9 @@ const EN: Record<string, string> = {
   "Avance borrado: empiezas de cero": "Progress cleared: you’re starting from scratch",
   "Pantalla completa": "Full screen",
   "La grabación está a salvo dentro de Frame. Al abrir el archivo desde su ficha, se crea otra vez.": "The recording is safe inside Frame. Opening the file from its card creates it again.",
+  "Lo de este equipo es igual a lo de la nube.": "What’s on this device matches the cloud.",
+  "Está todo en este equipo. La copia en la nube se hará sola en cuanto haya conexión.": "Everything is on this device. The cloud copy will be made on its own as soon as there’s a connection.",
+  "Reproducciones": "Plays",
 };
 
 export default EN;

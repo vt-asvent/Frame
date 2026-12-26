@@ -81,7 +81,7 @@ export default function SyncIssuesDialog() {
         {issues.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-6 text-center">
             <CheckCircle2 className="h-8 w-8 text-primary" />
-            <p className="text-sm text-muted-foreground">{tr('Lo de esta cuenta es igual en todos tus dispositivos.')}</p>
+            <p className="text-sm text-muted-foreground">{tr('Lo de este equipo es igual a lo de la nube.')}</p>
           </div>
         ) : (
           <div className="max-h-[min(26rem,60vh)] space-y-4 overflow-y-auto pr-1">

@@ -263,11 +263,16 @@ export function readTimetables(uid: string): Timetable[] {
  * campos en otro orden y la sincronización reconoce «editado» por el texto
  * (sync-merge.ts, printOf): reescribirlas todas con el orden de `sanitize` las
  * hacía parecer editadas ahora, y le ganaban a lo que otro equipo había
- * cambiado antes en otro mes.
+ * cambiado antes en otro mes. Las que cambian conservan los campos que esta
+ * versión no conoce: los puso una más nueva.
  */
 function writeTimetables(uid: string, list: Timetable[]): void {
-  const stored = new Map(storedList(uid).map((raw) => [JSON.stringify(sanitize(raw)), raw] as const));
-  safeWrite(listKey(uid), list.map((item) => stored.get(JSON.stringify(item)) ?? item));
+  const stored = new Map(storedList(uid).map((raw) => [sanitize(raw)?.id, raw as object]));
+  const written = list.map((item) => {
+    const raw = stored.get(item.id);
+    return raw && JSON.stringify(sanitize(raw)) === JSON.stringify(item) ? raw : { ...raw, error: undefined, ...item };
+  });
+  safeWrite(listKey(uid), written);
   changed();
 }
 

@@ -89,7 +89,6 @@ const SCALARS: Record<string, { where: () => string; what: () => string; route: 
   completedTasksByCourse: { where: () => tr('Tareas'), what: () => tr('Tareas culminadas'), route: '/tareas' },
   taskSortMode: { where: () => tr('Tareas'), what: () => tr('Orden de las tareas'), route: '/tareas' },
   isPlayerVisible: { where: () => tr('Música'), what: () => tr('Reproductor'), route: '/music' },
-  playCount: { where: () => tr('Música'), what: () => tr('Reproducciones'), route: '/music' },
   appSettings: { where: () => tr('Ajustes'), what: () => tr('Idioma y preferencias'), route: '/settings' },
 };
 

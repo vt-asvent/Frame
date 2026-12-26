@@ -1084,7 +1084,6 @@ const DICT: Record<string, string> = {
   "Llevas {streak} días de racha": "{streak} 日連続です",
   "Llovizna": "霧雨",
   "Lluvia": "雨",
-  "Lo de esta cuenta es igual en todos tus dispositivos.": "このアカウントの内容はすべてのデバイスで同じです。",
   "Lo elegido está en {formats}, que Frame no reproduce. Frame importa MP3, M4A, AAC, OGG, Opus, FLAC, WAV y WebM.": "選んだファイルは Frame で再生できない形式（{formats}）です。Frame は MP3・M4A・AAC・OGG・Opus・FLAC・WAV・WebM を読み込めます。",
   "Lo mide el reloj: no se edita": "タイマーが計測します（編集不可）",
   "Lo que no quieres olvidar": "忘れたくないこと",
@@ -1487,7 +1486,6 @@ const DICT: Record<string, string> = {
   "Repetir esta canción": "この曲をリピート",
   "Repite la contraseña": "パスワードを再入力",
   "Reportar un error": "不具合を報告",
-  "Reproducciones": "再生回数",
   "Reproduciendo": "再生中",
   "Reproducir": "再生",
   "Reproducir en orden aleatorio": "シャッフル再生",
@@ -3147,6 +3145,9 @@ const DICT: Record<string, string> = {
   "Avance borrado: empiezas de cero": "進み具合を消しました。最初から始めます",
   "Pantalla completa": "全画面",
   "La grabación está a salvo dentro de Frame. Al abrir el archivo desde su ficha, se crea otra vez.": "録音は Frame 内に安全に保存されています。カードからファイルを開くと、もう一度作成されます。",
+  "Lo de este equipo es igual a lo de la nube.": "この端末の内容はクラウドと同じです。",
+  "Está todo en este equipo. La copia en la nube se hará sola en cuanto haya conexión.": "すべてこの端末にあります。接続が戻りしだい、クラウドへのコピーは自動で行われます。",
+  "Reproducciones": "再生回数",
 };
 
 export default DICT;

@@ -89,9 +89,10 @@ const COLLECTION_KEYS = [
  *   · playHistory: la bitácora de reproducciones, sin escribirse desde la 1.5.4;
  *   · headerQuote: la frase propia de la barra, retirada en la 1.6.2;
  *   · school: el colegio del perfil de Aether OS;
- *   · competencyCourseIds: las asignaturas de la matriz de competencias, retirada en la 1.9.0.
+ *   · competencyCourseIds: las asignaturas de la matriz de competencias, retirada en la 1.9.0;
+ *   · playCount: un total de reproducciones que nadie leía (lo que se escucha está en listening.ts).
  */
-export const RETIRED_KEYS: ReadonlySet<string> = new Set(['classSessions', 'schedules', 'playHistory', 'headerQuote', 'school', 'competencyCourseIds']);
+export const RETIRED_KEYS: ReadonlySet<string> = new Set(['classSessions', 'schedules', 'playHistory', 'headerQuote', 'school', 'competencyCourseIds', 'playCount']);
 
 /**
  * Colecciones que una versión anterior no conoce como tales (`studyVideos` e
@@ -131,6 +132,8 @@ export function withForeign(uid: string, state: SyncState): SyncState {
 /** Las lápidas se conservan dos meses: tiempo de sobra para que un
  *  dispositivo apagado se entere del borrado sin engordar el respaldo. */
 const TOMBSTONE_TTL_MS = 60 * 24 * 60 * 60 * 1000;
+/** Con un solo equipo no hay fusión que las retire: medio año, por si vuelve uno con una versión anterior, que las necesita. */
+const ALONE_TTL_MS = 3 * TOMBSTONE_TTL_MS;
 
 type Iso = string;
 
@@ -436,6 +439,8 @@ export function buildLocalState(uid: string, data: LocalSnapshot, now: Iso, sent
       for (const id of gone) {
         if (!seen.has(id) && previous[id] === undefined) marks[id] = { d: stamp(edited?.[id], null, marks[id]?.d ?? marks[id]?.u) };
       }
+      const spent = new Date(Date.parse(now) - ALONE_TTL_MS).toISOString();
+      for (const [id, mark] of Object.entries(marks)) if (mark.d && mark.d < spent && !seen.has(id) && !gone.has(id) && previous[id] === undefined) delete marks[id];
     } else if (first || base?.scalars[key] !== printOf(data[key]) || !meta.scalars[key]) {
       meta.scalars[key] = stamp(edits?.s?.[key], printOf(data[key]), meta.scalars[key]);
     }

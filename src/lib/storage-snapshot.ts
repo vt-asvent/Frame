@@ -1,4 +1,5 @@
 import { toCloudSongIds, toLocalSongIds } from '@/lib/song-keys';
+import { wellFormed } from '@/lib/json-text';
 import { safeWrite, together } from '@/lib/safe-storage';
 
 // Claves de estado de negocio sincronizables (sufijo `_<uid>`).
@@ -44,9 +45,6 @@ export const SCOPED_KEYS = [
   'completedTasksByCourse',
   'taskSortMode',
   'isPlayerVisible',
-  // Acumulado real de reproducciones: sin respaldo, al reinstalar se resembraba
-  // con la longitud del registro rodante y la cifra del expediente bajaba.
-  'playCount',
   // Índice de las imágenes que viajan entre dispositivos por la nube (foto de
   // perfil y horario). Los archivos van a Supabase Storage; aquí solo qué
   // versión tiene cada una (image-sync.ts).
@@ -92,7 +90,7 @@ const read = (key: string): unknown => {
   const raw = window.localStorage.getItem(key);
   if (raw === null) return undefined;
   try {
-    return JSON.parse(raw);
+    return JSON.parse(wellFormed(raw));
   } catch {
     return raw;
   }

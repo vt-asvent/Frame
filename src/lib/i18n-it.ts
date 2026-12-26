@@ -1084,7 +1084,6 @@ const DICT: Record<string, string> = {
   "Llevas {streak} días de racha": "Sei a una serie di {streak} giorni",
   "Llovizna": "Pioviggine",
   "Lluvia": "Pioggia",
-  "Lo de esta cuenta es igual en todos tus dispositivos.": "Il contenuto di questo account è uguale su tutti i tuoi dispositivi.",
   "Lo elegido está en {formats}, que Frame no reproduce. Frame importa MP3, M4A, AAC, OGG, Opus, FLAC, WAV y WebM.": "Ciò che hai scelto è in {formats}, che Frame non riproduce. Frame importa MP3, M4A, AAC, OGG, Opus, FLAC, WAV e WebM.",
   "Lo mide el reloj: no se edita": "Lo misura l’orologio: non si modifica",
   "Lo que no quieres olvidar": "Quello che non vuoi dimenticare",
@@ -1487,7 +1486,6 @@ const DICT: Record<string, string> = {
   "Repetir esta canción": "Ripeti questo brano",
   "Repite la contraseña": "Ripeti la password",
   "Reportar un error": "Segnala un errore",
-  "Reproducciones": "Riproduzioni",
   "Reproduciendo": "In riproduzione",
   "Reproducir": "Riproduci",
   "Reproducir en orden aleatorio": "Riproduzione casuale",
@@ -3147,6 +3145,9 @@ const DICT: Record<string, string> = {
   "Avance borrado: empiezas de cero": "Progressi cancellati: ricominci da zero",
   "Pantalla completa": "Schermo intero",
   "La grabación está a salvo dentro de Frame. Al abrir el archivo desde su ficha, se crea otra vez.": "La registrazione è al sicuro in Frame. Aprendo il file dalla sua scheda, viene ricreato.",
+  "Lo de este equipo es igual a lo de la nube.": "Ciò che è su questo dispositivo è uguale al cloud.",
+  "Está todo en este equipo. La copia en la nube se hará sola en cuanto haya conexión.": "È tutto su questo dispositivo. La copia nel cloud si farà da sola appena ci sarà connessione.",
+  "Reproducciones": "Riproduzioni",
 };
 
 export default DICT;

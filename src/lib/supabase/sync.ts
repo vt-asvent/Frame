@@ -353,7 +353,12 @@ function recordSyncAttempt(uid: string, ok: boolean, error: string | null): void
   }
 }
 
-async function run(uid: string): Promise<SyncResult> {
+let last: Promise<unknown> = Promise.resolve();
+/** De una en una: dos a la vez (al abrir, el arranque y el canal) bajaban la cuenta dos veces y se cruzaban la contabilidad. */
+const run = (uid: string): Promise<SyncResult> => (last = last.then(() => cycle(uid))) as Promise<SyncResult>;
+
+async function cycle(uid: string): Promise<SyncResult> {
+  if (isAccountDeletionInProgress()) return { ok: false, applied: false, error: null }; // nada vuelve a escribir en la nube
   markSyncStarted();
   let result: SyncResult;
   try {
@@ -372,11 +377,7 @@ async function run(uid: string): Promise<SyncResult> {
  * Conserva el nombre de siempre: lo llaman el ciclo automático, el cierre de
  * sesión y la creación de perfil.
  */
-export async function pushToCloud(uid: string): Promise<SyncResult> {
-  // Cuenta en proceso de borrado: nada vuelve a escribir en la nube.
-  if (isAccountDeletionInProgress()) return { ok: false, applied: false, error: null };
-  return run(uid);
-}
+export const pushToCloud = run;
 
 /**
  * Aviso a la interfaz viva de que el disco cambió por debajo de ella (llegó
@@ -390,6 +391,4 @@ export { CLOUD_APPLIED_EVENT } from '@/lib/sync-merge';
  * Trae lo que haya en la nube fusionándolo con lo local. Es el MISMO ciclo:
  * bajar sin fusionar destruiría el trabajo hecho sin conexión.
  */
-export async function pullFromCloud(uid: string): Promise<SyncResult> {
-  return run(uid);
-}
+export const pullFromCloud = run;

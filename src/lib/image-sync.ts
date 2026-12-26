@@ -1,5 +1,6 @@
 import { getSupabase } from '@/lib/supabase/client';
-import { CLOUD_APPLIED_EVENT } from '@/lib/supabase/sync';
+import { CLOUD_APPLIED_EVENT, printOfLocal, readCursor } from '@/lib/supabase/sync';
+import { hasTombstone } from '@/lib/sync-merge';
 import { SYNC_NOW_EVENT } from '@/lib/sync-status';
 import { fileIds, hasFile } from '@/data/files';
 import { IMAGE_EDITED_EVENT, deleteImage, imageRecord, saveImage, type ImageEdited } from '@/data/images';
@@ -123,6 +124,24 @@ const manifestStorageKey = (uid: string) => `${MANIFEST_KEY}_${uid}`;
 const baseStorageKey = (uid: string) => `imageSyncBase_${uid}`;
 /** Imágenes que el usuario borró aquí y aún no se avisó a la nube (clave → ms). */
 const deletedStorageKey = (uid: string) => `imageSyncDeleted_${uid}`;
+/** Las versiones sustituidas que aún están en la nube (clave, huella). */
+const replacedStorageKey = (uid: string) => `imageSyncReplaced_${uid}`;
+
+/**
+ * Lo sustituido se quita cuando la nube ya dice qué hay ahora. Quitarlo en el acto, y que Frame se cerrara antes de subir
+ * el índice, dejaba a los demás equipos pidiendo una foto que no estaba.
+ */
+async function dropReplaced(uid: string, manifest: Map<string, ManifestEntry>): Promise<void> {
+  const replaced = readJson<[string, string][]>(replacedStorageKey(uid), []);
+  if (replaced.length === 0 || readCursor(uid)?.localPrint !== printOfLocal(uid)) return;
+  const left: [string, string][] = [];
+  for (const [key, hash] of replaced) if (manifest.get(key)?.h !== hash && !(await dropObject(uid, key, hash))) left.push([key, hash]);
+  if (left.length > 0) writeJson(replacedStorageKey(uid), left);
+  else localStorage.removeItem(replacedStorageKey(uid));
+}
+
+/** ¿Es la foto de un horario que se borró, aquí o en otro equipo? */
+const ofDeletedTimetable = (uid: string, key: string): boolean => key.startsWith('timetableImage_') && hasTombstone(uid, 'timetables', key.slice('timetableImage_'.length));
 
 /** ¿Gana la versión de este dispositivo frente a la de la nube? */
 function localWinsTie(localAt: number, entry: ManifestEntry): boolean {
@@ -220,10 +239,13 @@ async function reconcile(uid: string, onlyKeys?: Set<string>): Promise<Reconcile
   let allOk = true;
 
   const deleted = readJson<Record<string, number>>(deletedStorageKey(uid), {});
+  await dropReplaced(uid, manifest);
+  const replaced: [string, string][] = [];
+  const replace = (key: string, hash: string | null | undefined) => void (hash && replaced.push([key, hash]));
 
   /** Imagen de otro perfil que llegó a esta nube por error: fuera de ella. La copia local no se toca: es de su dueño. */
   const retract = (key: string, entry: ManifestEntry) => {
-    if (entry.h) void dropObject(uid, key, entry.h);
+    replace(key, entry.h);
     manifest.set(key, { id: key, t: new Date().toISOString(), m: Date.now(), src: DEVICE_KIND, gone: true });
     base[key] = { l: null, r: null };
     delete deleted[key];
@@ -236,6 +258,14 @@ async function reconcile(uid: string, onlyKeys?: Set<string>): Promise<Reconcile
     // Solo lo de este perfil (1.6.7). Lo de otro perfil del equipo, nunca a
     // esta nube; lo que aún no se sabe de quién es, se deja para luego.
     const ownership = imageOwnership(uid, key);
+    // La de un horario borrado ya no tiene dueño que la nombre: se va de aquí y de la nube.
+    if (ownership === 'unknown' && (key in deleted || entry?.gone || ofDeletedTimetable(uid, key))) {
+      await deleteImage(localKeyOf(uid, key), { who: uid, fromSync: true });
+      if (entry && !entry.gone) retract(key, entry);
+      else base[key] = { l: null, r: null };
+      delete deleted[key];
+      continue;
+    }
     if (ownership !== 'mine') {
       if (ownership === 'other' && entry && !entry.gone) retract(key, entry);
       else if (ownership === 'unknown' && onlyKeys) postponed.push(key);
@@ -275,9 +305,9 @@ async function reconcile(uid: string, onlyKeys?: Set<string>): Promise<Reconcile
           const previous = entry && !entry.gone ? entry.h : undefined;
           manifest.set(key, { id: key, h: uploaded, t: new Date().toISOString(), m: localAt, src: DEVICE_KIND });
           base[key] = { l: localHash, r: uploaded };
-          if (previous && previous !== uploaded) void dropObject(uid, key, previous);
+          if (previous !== uploaded) replace(key, previous);
         } else {
-          if (remoteHash) void dropObject(uid, key, remoteHash);
+          replace(key, remoteHash);
           manifest.set(key, { id: key, t: new Date().toISOString(), m: localAt || Date.now(), src: DEVICE_KIND, gone: true });
           base[key] = { l: null, r: null };
         }
@@ -336,6 +366,7 @@ async function reconcile(uid: string, onlyKeys?: Set<string>): Promise<Reconcile
     }
   }
 
+  if (replaced.length > 0) writeJson(replacedStorageKey(uid), [...readJson<[string, string][]>(replacedStorageKey(uid), []), ...replaced]);
   writeJson(deletedStorageKey(uid), deleted);
   writeJson(baseStorageKey(uid), base);
   if (manifestChanged) {
@@ -364,12 +395,12 @@ async function upload(uid: string, key: string, dataUrl: string): Promise<string
   return hash;
 }
 
-/** La versión anterior ya no la pide nadie: fuera, para no ocupar cuota. */
-async function dropObject(uid: string, key: string, hash: string): Promise<void> {
+/** Fuera de la nube, para no ocupar cuota. `false`: habrá que volver a intentarlo. */
+async function dropObject(uid: string, key: string, hash: string): Promise<boolean> {
   try {
-    await getSupabase()?.storage.from(BUCKET).remove([objectPath(uid, key, hash)]);
+    return !(await getSupabase()?.storage.from(BUCKET).remove([objectPath(uid, key, hash)]))?.error;
   } catch {
-    /* quedaría un archivo huérfano; no afecta a nada */
+    return false;
   }
 }
 

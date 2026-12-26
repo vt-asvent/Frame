@@ -223,6 +223,8 @@ class Query {
     cloud.onWrite?.(this.dev); // para provocar un cambio justo mientras se sube otro
     const body = JSON.stringify(this.payload.data);
     cloud.up += body.length; // el cuerpo viaja aunque la condición no encaje
+    // Como Postgres: medio emoji o un nulo, y rechaza la fila entera (comprobado con la base real en local).
+    if (/\\u(0000|d[89a-f][0-9a-f]{2})/.test(body)) return { data: null, error: { code: 'PGRST102', message: 'Empty or invalid json' } };
     if (this.mode === 'insert' && row) {
       cloud.lost++;
       return { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "backups_pkey"' } };
@@ -421,7 +423,9 @@ const bus = {
     bus.bytes += text.length;
     for (const other of bus.channels) {
       if (other === channel || other.dev === channel.dev || other.topic !== channel.topic || !other.joined) continue;
-      later(() => bus.deliver(other, event, JSON.parse(text)));
+      const arrive = () => bus.deliver(other, event, JSON.parse(text));
+      if (bus.held?.from === channel.dev) bus.held.queue.push(arrive);
+      else later(arrive);
     }
     return 'ok';
   },
@@ -468,28 +472,31 @@ function supabaseFor(dev) {
 // ------------------------------------------------------------
 const alive = new Set();
 
-/** Un reloj adelantado o atrasado `offset` ms (como el de un equipo sin hora de red). */
+/** Un reloj adelantado o atrasado `offset()` ms (como el de un equipo sin hora de red). */
 function skewedDate(offset) {
   const Real = Date;
   return class SkewedDate extends Real {
     constructor(...args) {
-      if (args.length === 0) super(Real.now() + offset);
+      if (args.length === 0) super(Real.now() + offset());
       else super(...args);
     }
     static now() {
-      return Real.now() + offset;
+      return Real.now() + offset();
     }
   };
 }
+/** Lo que se ha adelantado la hora de todos, nube incluida: medio año en un segundo. */
+const world = { shift: 0 };
+globalThis.Date = skewedDate(() => world.shift);
 
-function device(name, version = 'actual', { clockOffset = 0 } = {}) {
+function device(name, version = 'actual', { clockOffset = 0, disk = null } = {}) {
   // Cada equipo entra con su propia sesión (Dispositivos, 1.9.2); `jwt: false`, su llave ya no vale.
   const dev = { name, version, offline: false, asleep: false, session: crypto.randomUUID(), jwt: true, sessionDown: false, authListeners: new Set() };
   /** Un aviso de supabase-js sobre la sesión (TOKEN_REFRESHED, SIGNED_IN…). */
   dev.authEvent = (event) => dev.authListeners.forEach((listener) => listener(event, null));
   cloud.sessions.add(dev.session);
   const sandbox = {
-    ...(clockOffset ? { Date: skewedDate(clockOffset) } : {}),
+    Date: skewedDate(() => clockOffset),
     console,
     setTimeout,
     clearTimeout,
@@ -514,13 +521,14 @@ function device(name, version = 'actual', { clockOffset = 0 } = {}) {
     __supabase: supabaseFor(dev),
   };
   if (version === 'actual') {
-    const disco = crearDisco();
+    const disco = (dev.disk = disk ?? crearDisco());
     Object.assign(sandbox, { FrameAlmacen: { pedir: disco.pedir }, fetch: disco.fetch, location: { href: 'http://frame/' }, __alEntrar: () => entrar(sandbox, disco) });
   }
   vm.createContext(sandbox);
   engines[version].runInContext(sandbox);
   dev.frame = sandbox.frame;
   dev.read = (key) => sandbox.localStorage.getItem(key);
+  dev.write = (key, text) => sandbox.localStorage.setItem(key, text);
   alive.add(dev);
   return dev;
 }
@@ -537,6 +545,18 @@ function resetWorld() {
   Object.assign(cloud, { devices: new Map(), sessions: new Set(), calls: [], delayRpc: null, seq: 0, failing: null, failed: 0 });
   bus.sent = { changed: 0, delta: 0 };
   bus.bytes = 0;
+  bus.held = null;
+  world.shift = 0;
+}
+
+/** Cierra Frame en ese equipo y la vuelve a abrir, con su disco. */
+function reopen(dev, offline = false) {
+  dev.frame.stop();
+  alive.delete(dev);
+  const again = device(dev.name, dev.version, { disk: dev.disk });
+  if (offline) setOffline(again, true);
+  again.frame.start();
+  return again;
 }
 
 /** Sin red: ni nube ni canal (que se cae, como en un equipo de verdad). */
@@ -579,10 +599,10 @@ function wakeUp(dev) {
 const RECORD_KEYS = new Set([
   'courses', 'tasks', 'notes', 'archivedTasks', 'incompleteTasks', 'archivedNotes', 'localEvents', 'dayColors', 'habits',
   'studySessions', 'dailyPerformances', 'playlists', 'spaces', 'syncedImages', 'looseNotes', 'studyVideos', 'imageRefs',
-  'schedules', 'classSessions', 'songFavorites', 'timetables', 'loreFavorites', 'subjectLinks', 'loreStudy',
+  'schedules', 'classSessions', 'songFavorites', 'timetables', 'loreFavorites', 'subjectLinks', 'loreStudy', 'recordings',
 ]);
 // Igual que RETIRED_KEYS de src/lib/sync-merge.ts (competencyCourseIds, desde la 1.9.0).
-const RETIRED = new Set(['classSessions', 'schedules', 'playHistory', 'headerQuote', 'school', 'competencyCourseIds']);
+const RETIRED = new Set(['classSessions', 'schedules', 'playHistory', 'headerQuote', 'school', 'competencyCourseIds', 'playCount']);
 
 function canonical(value) {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
@@ -2131,10 +2151,132 @@ async function crossed() {
   shutdown();
 }
 
+/** Lo que un día falló de verdad (diagnóstico de diciembre de 2026): cada caso fue una pérdida o una resurrección. */
+async function onceBroken() {
+  console.log('\n▶ Lo que ya falló una vez');
+  const DAY = 86_400_000;
+  const two = async () => {
+    resetWorld();
+    const laptop = device('laptop');
+    const tablet = device('tablet');
+    load(laptop, fixture());
+    laptop.frame.start();
+    await sleep(120);
+    tablet.frame.start();
+    await settle();
+    return [laptop, tablet];
+  };
+  const inCloud = (key, id) => (cloud.row.data.data[key] ?? []).find((record) => record.id === id);
+
+  console.log('\n 1. Una lista ilegible en el disco de la laptop, y un cambio en otra cosa');
+  let [laptop, tablet] = await two();
+  laptop.frame.stop();
+  alive.delete(laptop);
+  laptop.write(`tasks_${UID}`, '[{"id":"t1","title":"Resol');
+  laptop = reopen(laptop);
+  add(laptop, 'habits', { id: 'h9', name: 'Dormir ocho horas' });
+  check(await settle(), 'se calma');
+  check(cloud.row.data.data.tasks.length === 3 && !!inCloud('habits', 'h9'), 'la nube no se queda sin tareas');
+  check(laptop.frame.get('tasks')?.length === 3 && tablet.frame.get('tasks').length === 3, 'y la laptop las recupera');
+
+  console.log('\n 2. Un mensaje de la tablet llega tarde, cuando la laptop ya cambió lo mismo');
+  bus.held = { from: tablet, queue: [] };
+  edit(tablet, 'tasks', 't1', { title: 'Primero, desde la tablet' });
+  await settle();
+  drop(tablet, 'tasks', 't3');
+  await settle();
+  edit(laptop, 'tasks', 't1', { title: 'Después, desde la laptop' });
+  await settle();
+  const late = bus.held.queue;
+  bus.held = null;
+  setOffline(tablet, true); // la tablet ya no puede corregirlo
+  late.forEach((arrive) => arrive());
+  await settle();
+  check(find(laptop, 'tasks', 't1').title === 'Después, desde la laptop' && inCloud('tasks', 't1').title === 'Después, desde la laptop', 'lo atrasado no deshace lo nuevo');
+  setOffline(tablet, false);
+  check((await settle()) && differences(laptop, tablet).length === 0, 'y acaban iguales');
+
+  console.log('\n 3. Algo creado y borrado mientras su subida va en camino');
+  edit(tablet, 'courses', 'c1', { name: 'Matemática II' });
+  await settle();
+  cloud.onWrite = (dev) => {
+    if (dev !== laptop) return;
+    cloud.onWrite = null;
+    drop(laptop, 'songFavorites', 'k:una');
+  };
+  add(laptop, 'songFavorites', { id: 'k:una' });
+  check(await settle(), 'se calma');
+  check(!find(laptop, 'songFavorites', 'k:una') && !find(tablet, 'songFavorites', 'k:una') && !inCloud('songFavorites', 'k:una'), 'no reaparece');
+
+  console.log('\n 4. Editado sin red a las ocho; Frame se cierra y se reabre a las doce');
+  setOffline(laptop, true);
+  edit(laptop, 'tasks', 't2', { title: 'Laptop, a las ocho' });
+  await sleep(700);
+  world.shift += 2 * 3_600_000;
+  edit(tablet, 'tasks', 't2', { title: 'Tablet, a las diez' });
+  await settle();
+  world.shift += 2 * 3_600_000;
+  laptop = reopen(laptop, true);
+  await sleep(700);
+  setOffline(laptop, false);
+  check(await settle(), 'se calma');
+  check([laptop, tablet].every((dev) => find(dev, 'tasks', 't2').title === 'Tablet, a las diez'), 'reabrir no la convierte en la más reciente');
+
+  console.log('\n 5. Un equipo apagado siete meses');
+  let old = device('pc');
+  old.frame.start();
+  await settle();
+  setOffline(old, true);
+  add(old, 'tasks', { id: 't9', title: 'Apuntada antes de apagarlo', courseId: 'c1' });
+  await sleep(700);
+  old.frame.stop();
+  alive.delete(old);
+  drop(laptop, 'tasks', 't2');
+  drop(laptop, 'habits', 'h1');
+  await settle();
+  world.shift += 200 * DAY;
+  edit(tablet, 'courses', 'c2', { name: 'Historia mundial' });
+  await settle();
+  edit(laptop, 'courses', 'c2', { name: 'Historia del mundo' });
+  await settle();
+  check(!cloud.row.data.meta.collections.tasks.t2, 'la señal de lo borrado ya caducó en la nube');
+  world.shift += 10 * DAY;
+  old = reopen(old);
+  check(await settle(), 'se calma');
+  const three = [laptop, tablet, old];
+  check(three.every((dev) => !find(dev, 'tasks', 't2') && !find(dev, 'habits', 'h1')), 'lo borrado no resucita');
+  check(three.every((dev) => !!find(dev, 'tasks', 't9')), 'y lo que se apuntó antes de apagarlo sigue');
+
+  console.log('\n 6. Un título cortado por la mitad de un emoji, y un nulo pegado de un PDF');
+  [laptop, tablet] = await two();
+  edit(laptop, 'tasks', 't1', { title: 'Repasar 😀'.slice(0, 9), description: 'De un PDF\0, tal cual' });
+  await settle();
+  check(laptop.frame.status()?.phase === 'idle' && find(tablet, 'tasks', 't1').title === 'Repasar ' && find(tablet, 'tasks', 't1').description === 'De un PDF, tal cual', `la cuenta sigue sincronizando ${JSON.stringify([laptop.frame.status()?.phase, find(tablet, 'tasks', 't1').title])}`);
+  const quiet = counters();
+  await sleep(6_000);
+  check(since(quiet).writes === 0, 'y sin reenviarlo sin fin');
+
+  console.log('\n 7. Un solo equipo durante un año: las señales de lo borrado no se acumulan');
+  resetWorld();
+  laptop = device('laptop');
+  load(laptop, fixture());
+  laptop.frame.start();
+  await settle();
+  drop(laptop, 'tasks', 't1');
+  await settle();
+  check(!!cloud.row.data.meta.collections.tasks.t1?.d, 'recién borrado, la señal viaja');
+  world.shift += 200 * DAY;
+  edit(laptop, 'tasks', 't2', { title: 'Un cambio cualquiera' });
+  await settle();
+  check(!cloud.row.data.meta.collections.tasks.t1, 'a los doscientos días ya no');
+  world.shift = 0;
+  shutdown();
+}
+
 const started = Date.now();
-// --solo=dos|tres|playlists|relojes|cruces|convivencia|anterior|futuro|imagenes|corazon|recuperacion|dispositivos|referencia corre solo ese grupo.
+// --solo=dos|tres|playlists|relojes|cruces|fallos|convivencia|anterior|futuro|imagenes|corazon|recuperacion|dispositivos|referencia corre solo ese grupo.
 const only = process.argv.find((arg) => arg.startsWith('--solo='))?.slice('--solo='.length);
-const groups = { dos: twoDevices, tres: threeDevices, playlists: playlistsAcross, relojes: clockSkew, cruces: crossed, convivencia: withOldVersion, anterior: withPrevious, futuro: futureKeys, imagenes: images, corazon: favorites, recuperacion: recovery, dispositivos: devicesAcross, grabaciones: recordingsAcross, referencia: oldPair };
+const groups = { dos: twoDevices, tres: threeDevices, playlists: playlistsAcross, relojes: clockSkew, cruces: crossed, fallos: onceBroken, convivencia: withOldVersion, anterior: withPrevious, futuro: futureKeys, imagenes: images, corazon: favorites, recuperacion: recovery, dispositivos: devicesAcross, grabaciones: recordingsAcross, referencia: oldPair };
 for (const [name, run] of Object.entries(groups)) {
   if (only ? only === name : name !== 'referencia' || !process.argv.includes('--sin-referencia')) await run();
 }

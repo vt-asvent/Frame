@@ -379,12 +379,8 @@ function AppController({ children }: { children: React.ReactNode }) {
           clearGuestLinkPending();
           if (!asked) linkedGuest = pending;
           setGuestLinkState({ phase: 'uploading', result });
-          try {
-            await Promise.race([pushToCloud(user.id), new Promise((resolve) => setTimeout(resolve, 15_000))]);
-          } catch {
-            /* el ciclo automático lo subirá en un minuto */
-          }
-          setGuestLinkState({ phase: 'done', result });
+          const sent = await Promise.race([pushToCloud(user.id), new Promise<null>((resolve) => setTimeout(() => resolve(null), 15_000))]);
+          setGuestLinkState({ phase: 'done', result, backedUp: sent?.ok === true }); // si no, el ciclo automático lo sube después
         } catch (e: any) {
           console.error('No se pudo vincular el invitado', e);
           setGuestLinkState({ phase: 'error', message: e?.message ? String(e.message) : undefined });

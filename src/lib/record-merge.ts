@@ -25,7 +25,7 @@ const TOGETHER: readonly (readonly string[])[] = [
 /** Lo que se escribe largo. */
 const TEXTS = new Set(['content', 'description', 'notes', 'text']);
 /** Cuentas: cada versión suma lo suyo. */
-const COUNTS = new Set(['completedTasks', 'completedTasksByCourse', 'playCount']);
+const COUNTS = new Set(['completedTasks', 'completedTasksByCourse']);
 
 /** Qué línea de `b` es cada línea de `a` (−1: ya no está). La parte común más larga; en textos enormes, solo las puntas. */
 function matching(a: string[], b: string[]): number[] {

@@ -71,6 +71,8 @@ interface ImportResult {
 type GuestLinkPhase = 'idle' | 'ask' | 'merging' | 'uploading' | 'done' | 'error';
 
 interface GuestLinkState {
+  /** Con todo ya en la cuenta: si también llegó a la nube. */
+  backedUp?: boolean;
   phase: GuestLinkPhase;
   message?: string;
   result?: ImportResult;

@@ -11,7 +11,7 @@ import { tr } from '@/lib/i18n';
 // ============================================================
 
 export default function GuestLinkOverlay() {
-  const { phase, message, result, answer } = useGuestLinkState();
+  const { phase, message, result, answer, backedUp } = useGuestLinkState();
 
   // El «listo» se retira solo.
   useEffect(() => {
@@ -80,6 +80,10 @@ export default function GuestLinkOverlay() {
           {(phase === 'merging' || phase === 'uploading') &&
             tr('Solo tarda unos segundos. No cierres Frame: tus datos de invitado siguen guardados en este equipo.')}
           {phase === 'done' &&
+            !backedUp &&
+            tr('Está todo en este equipo. La copia en la nube se hará sola en cuanto haya conexión.')}
+          {phase === 'done' &&
+            backedUp &&
             (brought.length > 0
               ? tr('Se trajo a tu cuenta: {p}. Ya está respaldado en la nube.', { p: brought.join(', ') })
               : tr('Tu cuenta de Google ya está vinculada y respaldada en la nube.'))}

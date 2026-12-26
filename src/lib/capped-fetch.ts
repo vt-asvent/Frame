@@ -18,8 +18,10 @@
 // falla como cualquier fallo de red, que es algo que todo lo de arriba ya
 // sabe reintentar.
 //
-// Sin dependencias: lo prueba scripts/probar-sesion.mjs con una red simulada.
+// Lo prueba scripts/probar-sesion.mjs con una red simulada.
 // ============================================================
+
+import { wellFormed } from './json-text';
 
 export interface CapRule {
   /** Hasta que el servidor contesta (sin contar lo que tarde en subir el cuerpo). */
@@ -82,7 +84,8 @@ export function cappedFetchWith(ruleFor: (url: string) => CapRule): typeof fetch
     if (outer?.aborted) onOuterAbort();
     else outer?.addEventListener('abort', onOuterAbort, { once: true });
 
-    return fetch(input, { ...init, signal: controller.signal }).then(
+    const body = typeof init?.body === 'string' ? wellFormed(init.body) : init?.body;
+    return fetch(input, { ...init, ...(body === undefined ? {} : { body }), signal: controller.signal }).then(
       (response) => {
         // Contestó. Queda leer el cuerpo, que también puede quedarse a medias: el
         // plazo sigue corriendo (cancelar una respuesta ya leída no hace nada).
