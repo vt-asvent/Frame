@@ -18,7 +18,7 @@ import type { Recording } from '@/types';
 // duerme a media clase, la noche no es grabación.
 // ============================================================
 
-export type StopReason = 'user' | 'max' | 'error';
+type StopReason = 'user' | 'max' | 'error';
 type Phase = 'idle' | 'asking' | 'recording' | 'paused' | 'stopping' | 'ready' | 'saving';
 
 /** Cada cuánto entrega audio el motor web. */

@@ -22,7 +22,7 @@ import { tr } from '@/lib/i18n';
 // cierra a mitad, el horario queda «sin leer» y se puede repetir.
 // ============================================================
 
-export const READING_CHANGED = 'frame:timetable-reading';
+const READING_CHANGED = 'frame:timetable-reading';
 const reading = new Set<string>();
 
 export function useReading(id: string | null | undefined): boolean {

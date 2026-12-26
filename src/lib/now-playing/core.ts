@@ -80,7 +80,7 @@ export interface NowPlayingOutput {
   clear: () => Promise<void>;
 }
 
-export interface NowPlayingEnv {
+interface NowPlayingEnv {
   open: () => Promise<NowPlayingOutput>;
   /** La portada lista para el sistema, en base64; null si no se puede leer. */
   cover: (src: string, video: boolean) => Promise<string | null>;

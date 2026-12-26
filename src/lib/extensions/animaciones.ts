@@ -36,7 +36,7 @@ export interface AnimationChoice {
   from: string | null;
 }
 
-export const officialAnimations = (): AnimationChoice[] => [
+const officialAnimations = (): AnimationChoice[] => [
   { id: 'constelacion', name: tr('Constelación'), base: 'constelacion', params: {}, from: null },
   { id: 'olas', name: tr('Olas'), base: 'olas', params: {}, from: null },
   { id: 'aurora', name: tr('Aurora'), base: 'aurora', params: {}, from: null },
@@ -63,7 +63,7 @@ export interface ChromeLook {
   strength: number;
 }
 
-export type HeadingFont = 'poppins' | 'serif' | 'mono' | 'sistema' | 'condensada';
+type HeadingFont = 'poppins' | 'serif' | 'mono' | 'sistema' | 'condensada';
 
 /**
  * Tipografías de los títulos: solo fuentes que ya trae el sistema (Windows y
@@ -99,11 +99,11 @@ export interface LookSettings {
   corners: number;
 }
 
-export const DEFAULT_CHROME: ChromeLook = { pattern: 'none', where: 'ambas', strength: 0.5 };
+const DEFAULT_CHROME: ChromeLook = { pattern: 'none', where: 'ambas', strength: 0.5 };
 export const DEFAULT_CORNERS = 8;
 export const MAX_CORNERS = 24;
 
-export const DEFAULT_LOOK: LookSettings = {
+const DEFAULT_LOOK: LookSettings = {
   chosen: ['constelacion'],
   rotate: 'day',
   intensity: 0.6,
@@ -128,7 +128,7 @@ let cache: LookSettings | null = null;
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((fn) => fn());
 
-export function readLook(): LookSettings {
+function readLook(): LookSettings {
   if (!cache) {
     const saved = extRead<Partial<LookSettings>>(ANIMACIONES, 'settings', {});
     const look: LookSettings = { ...DEFAULT_LOOK, ...saved, chrome: { ...DEFAULT_CHROME, ...(saved.chrome ?? {}) } };
@@ -217,7 +217,7 @@ export function effectiveLook(look: LookSettings, mods: { id: string; value: App
 }
 
 /** Parámetros que entiende cada base; lo demás se ignora y todo se acota. */
-export interface AnimationParams {
+interface AnimationParams {
   intensity: number;
   speed: number;
   density: number;

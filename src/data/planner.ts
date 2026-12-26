@@ -34,7 +34,7 @@ import type {
 type Filed = { attachments?: { id: string; kind: string }[] };
 type Extra = { kind?: NoteKind; url?: string; fileName?: string; fileMime?: string; file?: Blob };
 /** Varios cambios del calendario a la vez. `forget`: días que se quedan sin color. */
-export type EventChanges = {
+type EventChanges = {
   remove?: string[]; update?: { id: string; changes: Partial<Omit<LocalCalendarEvent, 'id'>> }[]; add?: Omit<LocalCalendarEvent, 'id'>[]; forget?: string[];
 };
 type NewSession = Omit<StudySession, 'id' | 'startTime' | 'endTime' | 'duration' | 'durationSec'> & { durationSec: number; endedAt?: string };

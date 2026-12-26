@@ -28,8 +28,8 @@ import type { InterruptedSession } from '@/types';
 // Si la computadora se duerme (tapa cerrada), se queda en pausa con lo que llevaba.
 // ============================================================
 
-export type TimerMode = 'focus' | 'stopwatch';
-export interface StudyState {
+type TimerMode = 'focus' | 'stopwatch';
+interface StudyState {
   mode: TimerMode;
   /** Segundos elegidos en el temporizador. */
   goal: number;

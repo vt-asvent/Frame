@@ -5,8 +5,7 @@
 // `--primary`, `--primary-foreground`, `--ring` y `--primary-2` (el segundo
 // tono, para degradados y animaciones). La interfaz solo usa esas variables
 // (vía Tailwind: `bg-primary`, `text-primary`, `ring`…), así que cambiar de
-// acento repinta toda la app sin tocar componentes. La extensión Animaciones
-// lee estos mismos tokens con `readAccentTokens()`.
+// acento repinta toda la app sin tocar componentes.
 //
 // - Cada acento tiene su versión clara y oscura (el oscuro, más luminoso y
 //   con texto oscuro encima, para que conserve el contraste).
@@ -34,7 +33,7 @@ interface AccentTone {
   second: string;
 }
 
-export interface AccentDef {
+interface AccentDef {
   id: AccentId;
   /** Nombre en español; la interfaz lo pasa por `tr`. */
   name: string;
@@ -95,13 +94,13 @@ export const ACCENTS: readonly AccentDef[] = [
   },
 ];
 
-export const DEFAULT_ACCENT: AccentId = 'marino';
+const DEFAULT_ACCENT: AccentId = 'marino';
 const STORAGE_KEY = 'frameAccent';
 /** Color propio (1.7.6): el hex que eligió el usuario en el selector. */
 const CUSTOM_KEY = 'frameAccentCustom';
 /** El ámbar salió de la lista en la 1.7.6: quien lo tenía pasa a su color propio. */
 const AMBAR_HEX = '#9E5B0A';
-export const DEFAULT_CUSTOM_HEX = '#2C7BE5';
+const DEFAULT_CUSTOM_HEX = '#2C7BE5';
 
 // ---- Color propio: de un hex a sus tonos claro y oscuro ----
 
@@ -241,14 +240,6 @@ export function setAccent(id: AccentId): void {
       /* fuera de Tauri basta con el evento 'storage' */
     }
   })();
-}
-
-/** Valores efectivos ahora mismo (según claro/oscuro), como `hsl(...)`.
- *  Para lienzos y animaciones que no pueden usar variables CSS. */
-export function readAccentTokens(): { primary: string; foreground: string; second: string } {
-  const css = getComputedStyle(document.documentElement);
-  const v = (name: string) => `hsl(${css.getPropertyValue(name).trim()})`;
-  return { primary: v('--primary'), foreground: v('--primary-foreground'), second: v('--primary-2') };
 }
 
 /** Una vez al arrancar EN CADA VENTANA (lo llama `initTheme`). */

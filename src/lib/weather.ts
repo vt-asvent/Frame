@@ -13,7 +13,7 @@ import { getLang, tr, type Lang } from '@/lib/i18n';
 export { formatCoords };
 export type { GeoSource };
 
-export interface WeatherCurrent {
+interface WeatherCurrent {
   temperature: number;
   apparent: number;
   humidity: number;
@@ -22,7 +22,7 @@ export interface WeatherCurrent {
   windSpeed: number;
 }
 
-export interface WeatherDay {
+interface WeatherDay {
   date: string; // YYYY-MM-DD
   tMax: number;
   tMin: number;
@@ -31,7 +31,7 @@ export interface WeatherDay {
 }
 
 /** Un punto del pronóstico por horas (hora local del lugar). */
-export interface WeatherHour {
+interface WeatherHour {
   time: string; // YYYY-MM-DDTHH:00
   temperature: number;
   weatherCode: number;

@@ -112,7 +112,7 @@ function humanError(message: string): string {
 }
 
 /** Todo lo que no está sincronizado ahora mismo. */
-export async function computeSyncIssues(uid: string): Promise<SyncIssue[]> {
+async function computeSyncIssues(uid: string): Promise<SyncIssue[]> {
   const issues: SyncIssue[] = [];
   const status = getSyncStatus();
 

@@ -50,7 +50,7 @@ import { APP_VERSION } from '@/lib/version';
 export type DeviceKind = 'laptop' | 'phone' | 'tablet';
 export type IssueKind = SyncIssue['kind'];
 
-export interface DeviceSync {
+interface DeviceSync {
   v: 1;
   /** Versión de la nube (`backups.updated_at`) con la que este equipo quedó igual por última vez. */
   cloudAt: string | null;
@@ -76,7 +76,7 @@ export interface DeviceRow {
 
 export type DeviceState = 'synced' | 'waiting' | 'behind' | 'unlinked' | 'inactive';
 
-export interface DevicesSnapshot {
+interface DevicesSnapshot {
   /** null: todavía no se sabe (o no hay sesión). */
   rows: DeviceRow[] | null;
   /** El último latido no llegó. */

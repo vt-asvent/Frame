@@ -53,16 +53,16 @@ pub fn pedir(pedido: &Pedido, saco: &mut Saco) -> Result<(u16, String), String> 
             van += trozo.len() as u64;
             son = total;
             if van.max(total.unwrap_or(0)) > pedido.tope {
-                return Err("La respuesta es demasiado grande.".into());
+                return Err("La página es demasiado grande.".into());
             }
             if Instant::now() > fin {
-                return Err("sin conexión: tardó demasiado".into());
+                return Err("Sin conexión: tardó demasiado".into());
             }
             saco(estado, trozo, total)
         })?;
         if !(300..400).contains(&estado) {
             // Hay servidores que cortan a medias y se despiden bien.
-            return if son.is_some_and(|son| van < son) { Err("sin conexión: la descarga se cortó".into()) } else { Ok((estado, url)) };
+            return if son.is_some_and(|son| van < son) { Err("Sin conexión: la descarga se cortó".into()) } else { Ok((estado, url)) };
         }
         let a = if a.starts_with('/') { format!("https://{sitio}{a}") } else { a };
         vuelta += 1;

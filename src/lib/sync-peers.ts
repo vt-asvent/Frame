@@ -9,7 +9,7 @@
 // a la nube.
 // ============================================================
 
-export type PeerMessage = Record<string, unknown>;
+type PeerMessage = Record<string, unknown>;
 type Handler = (message: PeerMessage) => void;
 
 const handlers = new Set<Handler>();

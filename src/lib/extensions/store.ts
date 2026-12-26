@@ -18,7 +18,7 @@ import type { ExtensionContributions, ExtensionManifest, PermissionId } from './
 // ============================================================
 
 const INSTALLED_KEY = 'frameExt:installed';
-export const EXTENSIONS_CHANGED = 'frame-extensions-changed';
+const EXTENSIONS_CHANGED = 'frame-extensions-changed';
 
 export interface InstalledExtension {
   id: string;

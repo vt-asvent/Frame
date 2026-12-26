@@ -26,7 +26,7 @@ interface LyricLine {
 
 type LyricsSource = 'lrclib' | 'youtube' | 'netease' | 'kugou' | 'qq' | 'lyricsovh';
 
-export interface LyricsQuery {
+interface LyricsQuery {
   title: string;
   artist: string;
   album?: string;
@@ -560,7 +560,7 @@ async function lyricsOvh(q: LyricsQuery, ctx: SearchContext): Promise<FoundLyric
 
 const PROVIDERS: ((q: LyricsQuery, ctx: SearchContext) => Promise<FoundLyrics | null>)[] = [lrclib, youtubeMusic, netease, kugou, qq, lyricsOvh];
 
-export interface SongLyricsText {
+interface SongLyricsText {
   /** LRC si tiene tiempos; si no, el texto. */
   text: string;
   synced: boolean;

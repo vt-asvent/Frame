@@ -45,7 +45,7 @@ export interface LogEntry {
   texts?: Partial<Record<Lang, EntryText>>;
 }
 
-export interface EntryText {
+interface EntryText {
   title: string;
   detail: string;
 }

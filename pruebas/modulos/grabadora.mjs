@@ -83,7 +83,7 @@ zona('Su copia en Documentos');
   const abiertos = [];
   let cabe = false;
   globalThis.__ordenes = {
-    save_recording: () => { if (!cabe) throw new Error('no cabe'); return { path: 'C:/Documentos/clase.webm', format: 'webm' }; },
+    save_recording: () => { if (!cabe) throw new Error('no cabe'); return ['C:/Documentos/clase.webm', 'webm']; },
     open_local_file: ({ path }) => { if (!cabe) throw new Error('El archivo ya no está en el disco.'); abiertos.push(path); },
   };
   const ficha = () => app.guardado.stored(ANA, 'recordings')[0];

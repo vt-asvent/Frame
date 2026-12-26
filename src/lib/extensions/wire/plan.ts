@@ -38,7 +38,7 @@ export const parseUpdate = (key: string): { base: string; at: number } | null =>
 };
 /** Lo que pesa menos y se espera antes va primero: un documento no hace cola detrás de sesenta canciones. */
 const TURN: Record<ItemKind, number> = { update: 0, attachment: 0, note: 1, image: 2, recording: 3, song: 4 };
-export const byTurn = (a: { kind: ItemKind; size?: number }, b: { kind: ItemKind; size?: number }): number => TURN[a.kind] - TURN[b.kind] || (a.size ?? 0) - (b.size ?? 0);
+const byTurn = (a: { kind: ItemKind; size?: number }, b: { kind: ItemKind; size?: number }): number => TURN[a.kind] - TURN[b.kind] || (a.size ?? 0) - (b.size ?? 0);
 
 export interface DeviceRecord {
   id: string;
@@ -81,7 +81,7 @@ export interface LocalView {
   uploadable: Map<string, ItemKind>;
 }
 
-export interface CyclePlan {
+interface CyclePlan {
   /** Equipos activos además de este. */
   activeOthers: DeviceRecord[];
   /** Fichas de equipos inactivos más de una semana: se quitan. */

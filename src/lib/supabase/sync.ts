@@ -78,7 +78,7 @@ interface SyncCursor {
   cloudPrint?: string;
 }
 
-export interface SyncResult {
+interface SyncResult {
   ok: boolean;
   /** Llegó algo de otro dispositivo y cambió lo de aquí. */
   applied: boolean;

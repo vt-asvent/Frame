@@ -29,7 +29,7 @@ function coreName(name: string): string {
 // El vídeo de una canción de un CSV
 // ------------------------------------------------------------
 
-export interface SongWanted {
+interface SongWanted {
   title: string;
   artist: string;
   /** Segundos (los del CSV); 0 si no se sabe. */
@@ -203,7 +203,7 @@ export function songOfVideo(video: Pick<EngineVideo, 'title' | 'channel' | 'arti
 // Sin una coincidencia fiable: undefined (y se usa la imagen del vídeo).
 
 /** La edición oficial de la canción. */
-export interface OfficialRelease {
+interface OfficialRelease {
   /** Portada como data URL. */
   cover: string;
   /** El título en el catálogo: «See You Again (feat. Charlie Puth)». */

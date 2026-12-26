@@ -22,7 +22,7 @@ import { getLang, intlLocale, tr } from '@/lib/i18n';
 // ============================================================
 
 export type DocTone = 'ink' | 'muted' | 'accent' | 'danger' | 'warn' | 'ok';
-export type DocAlign = 'left' | 'center' | 'right';
+type DocAlign = 'left' | 'center' | 'right';
 
 /** Paleta del documento impreso. Única para los cuatro informes. */
 const COLOR: Record<DocTone, string> = {
@@ -68,7 +68,7 @@ export interface DocCell {
   fill?: DocTone;
 }
 
-export interface DocKpi {
+interface DocKpi {
   label: string;
   value: string;
   note?: string;
@@ -76,7 +76,7 @@ export interface DocKpi {
   delta?: { dir: 'up' | 'down' | 'flat'; text: string };
 }
 
-export interface DocBarItem {
+interface DocBarItem {
   label: string;
   /** Lo que se imprime a la derecha de la barra (ya formateado). */
   value: string;

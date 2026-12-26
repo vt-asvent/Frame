@@ -16,7 +16,7 @@ interface Annotations {
   openWorldHint?: boolean;
 }
 
-export interface IaTool {
+interface IaTool {
   name: string;
   title: string;
   description: string;

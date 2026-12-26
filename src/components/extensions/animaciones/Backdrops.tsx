@@ -129,7 +129,7 @@ export function useBackgroundImage(look: LookSettings, enabled: boolean): string
   return mods.find((m) => m.id === source)?.value.background?.image ?? null;
 }
 
-export interface ContentRect {
+interface ContentRect {
   left: number;
   top: number;
   width: number;
@@ -176,7 +176,7 @@ export function useContentRect(enabled: boolean): ContentRect | null {
  * La imagen colocada en su caja con el encuadre elegido (lo mismo que se ve
  * en el panel de Animaciones). Hasta saber su tamaño, cubre la caja centrada.
  */
-export function FramedImage({ src, width, height, focus, blur }: { src: string; width: number; height: number; focus?: BackgroundFocus; blur: boolean }) {
+function FramedImage({ src, width, height, focus, blur }: { src: string; width: number; height: number; focus?: BackgroundFocus; blur: boolean }) {
   const [natural, setNatural] = useState<{ src: string; width: number; height: number } | null>(null);
   const size = natural?.src === src ? natural : null;
   const place = size ? placeCover(size.width, size.height, width, height, focus ?? DEFAULT_FOCUS) : null;

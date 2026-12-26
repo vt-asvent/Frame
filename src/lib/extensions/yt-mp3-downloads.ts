@@ -64,7 +64,7 @@ import type { Playlist, Song } from '@/types';
 // La cola es de cada perfil (localStorage `musicDownloads_<uid>`).
 // ============================================================
 
-export type DownloadState =
+type DownloadState =
   /** Tarjeta añadida, sin empezar. */
   | 'pending'
   /** Empezada: espera su turno. */
@@ -154,12 +154,12 @@ export interface DownloadItem {
   finishedAt?: number;
 }
 
-export type DownloadProblem = 'engine' | 'outdated' | 'extension' | 'offline' | null;
+type DownloadProblem = 'engine' | 'outdated' | 'extension' | 'offline' | null;
 
 /** Por qué se pausó sola: varias descargas seguidas fallaron, o el equipo se quedó sin espacio. */
-export type SelfPause = 'failing' | 'storage';
+type SelfPause = 'failing' | 'storage';
 
-export interface DownloadsSnapshot {
+interface DownloadsSnapshot {
   items: DownloadItem[];
   paused: boolean;
   /** La pausa la puso la propia cola (y su motivo, para decirlo). Se va al reanudar. */
@@ -317,7 +317,7 @@ const songKey = (title: string | undefined) => foldName(cleanTitle(title ?? ''))
 const artistKey = (artist: string | undefined) => foldName(firstArtist(artist ?? '') || (artist ?? ''));
 
 /** Lo que identifica una canción pedida. */
-export interface WantedSong {
+interface WantedSong {
   title: string;
   artist: string;
   /** Segundos, si se sabe. */
@@ -466,7 +466,7 @@ function findInLibrary(songs: Song[], title: string, artist: string, duration?: 
 // Lo que Frame le presta a la cola (el contexto de la biblioteca)
 // ------------------------------------------------------------
 
-export interface DownloadsHost {
+interface DownloadsHost {
   uid: string;
   /** El programa de una fuente, o null si la extensión ya no está activa. */
   clientFor: (sourceId: string) => EngineClient | null;
@@ -755,7 +755,7 @@ export const MUSIC_ADD_ROUTE = '/music/anadir';
 // ------------------------------------------------------------
 
 /** Lo que ocupará (o ya ocupa) en disco: MP3 de 320 kbps con portada, letra y datos, y su .lrc. */
-export function itemBytes(item: DownloadItem): number {
+function itemBytes(item: DownloadItem): number {
   if (item.finalBytes) return item.finalBytes;
   return songBytes(item.duration ?? DEFAULT_SECONDS, item.coverBytes, item.lyricsBytes, item.lyricsBytes ? !!item.synced : true);
 }
@@ -834,7 +834,7 @@ export function itemProgress(item: DownloadItem): number {
   }
 }
 
-export interface DownloadSummary {
+interface DownloadSummary {
   /** Canciones del lote en curso. */
   total: number;
   done: number;

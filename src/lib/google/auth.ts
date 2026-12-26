@@ -13,7 +13,6 @@
 // ============================================================
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getLang, tr } from '@/lib/i18n';
 import { IS_ANDROID, openOutside } from '@/lib/platform';
 
@@ -110,7 +109,9 @@ let watchingFocus = false;
 function watchWindowFocus(): void {
   if (watchingFocus) return;
   watchingFocus = true;
-  void getCurrentWindow().onFocusChanged(({ payload }) => (windowFocused = payload)).catch(() => undefined);
+  const watch = (event: string, focused: boolean) => void listen(event, () => (windowFocused = focused), { target: { kind: 'Window', label: 'main' } }).catch(() => undefined);
+  watch('tauri://focus', true);
+  watch('tauri://blur', false);
 }
 
 // Con el foco, la actividad está delante aunque la visibilidad tarde en enterarse.

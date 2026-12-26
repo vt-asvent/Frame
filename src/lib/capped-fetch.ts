@@ -23,7 +23,7 @@
 
 import { wellFormed } from './json-text';
 
-export interface CapRule {
+interface CapRule {
   /** Hasta que el servidor contesta (sin contar lo que tarde en subir el cuerpo). */
   answerMs: number;
   /** Para leer una respuesta que no dice cuánto pesa. */

@@ -27,7 +27,7 @@ export const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const STEP = 8 * 1024 * 1024;
 const FIELDS = 'id,name,mimeType,size,sha256Checksum,appProperties,createdTime,modifiedTime';
 
-export type DriveErrorKind = 'auth' | 'rate' | 'quota' | 'notFound' | 'server' | 'network' | 'other';
+type DriveErrorKind = 'auth' | 'rate' | 'quota' | 'notFound' | 'server' | 'network' | 'other';
 
 export class DriveError extends Error {
   constructor(

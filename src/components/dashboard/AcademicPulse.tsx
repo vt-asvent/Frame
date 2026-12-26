@@ -46,7 +46,7 @@ interface DayColumn {
   isFuture: boolean;
 }
 
-export interface WeekPulse {
+interface WeekPulse {
   weekStart: Date;
   weekEnd: Date;
   days: DayColumn[];
@@ -70,7 +70,7 @@ const GRADE_TONE: Record<DailyPerformance['grade'], string> = {
   C: 'bg-red-500/15 text-red-400',
 };
 
-export const GradeBadge = ({ grade }: { grade: DailyPerformance['grade'] | null }) => (
+const GradeBadge = ({ grade }: { grade: DailyPerformance['grade'] | null }) => (
   <span className={cn('rounded-md px-1.5 py-0.5 text-xs font-bold', grade ? GRADE_TONE[grade] : 'bg-secondary text-muted-foreground')}>
     {grade ?? '—'}
   </span>

@@ -31,7 +31,7 @@ const completeSession = (s: StudySession): StudySession | null => {
 /** Los de una versión vieja no dicen su sitio. */
 const completeHabit = (h: Habit, index: number): Habit => (typeof h.order === 'number' ? h : { ...h, order: index });
 
-export const DEFAULT_STUDY_GOALS: StudyGoals = { monday: 240, tuesday: 90, wednesday: 240, thursday: 90, friday: 240, saturday: 120, sunday: 360 };
+const DEFAULT_STUDY_GOALS: StudyGoals = { monday: 240, tuesday: 90, wednesday: 240, thursday: 90, friday: 240, saturday: 120, sunday: 360 };
 const DEFAULT_STREAK_GOAL: StreakGoal = { mode: 'rendimiento', grade: 'A', minutes: 60 };
 
 /**

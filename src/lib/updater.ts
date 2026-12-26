@@ -33,7 +33,7 @@ export { UPDATE_STEPS, type UpdateStep };
  *  estudio, la música o la grabación (o, en Android, de que la persona vuelva a
  *  pulsar «Instalar ahora»). `permission`: Android espera a que se permita
  *  instalar desde Frame. */
-export type UpdatePhase = 'idle' | 'checking' | 'available' | 'downloading' | 'verifying' | 'ready' | 'installing' | 'permission';
+type UpdatePhase = 'idle' | 'checking' | 'available' | 'downloading' | 'verifying' | 'ready' | 'installing' | 'permission';
 
 /** De dónde sale la velocidad con la que se estima la descarga. */
 export type SpeedSource = 'medida' | 'anterior' | 'conexion' | 'supuesta';

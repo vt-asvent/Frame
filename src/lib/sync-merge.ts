@@ -124,7 +124,7 @@ const versionIn = (meta: SyncMeta, path: string, stamp: Iso | undefined): Versio
  *   · school: el colegio del perfil de Aether OS;
  *   · competencyCourseIds: las asignaturas de la matriz de competencias, retirada en la 1.9.0.
  */
-export const RETIRED_KEYS: ReadonlySet<string> = new Set(['classSessions', 'schedules', 'playHistory', 'headerQuote', 'school', 'competencyCourseIds']);
+const RETIRED_KEYS: ReadonlySet<string> = new Set(['classSessions', 'schedules', 'playHistory', 'headerQuote', 'school', 'competencyCourseIds']);
 
 /**
  * Colecciones que una versión anterior no conoce como tales (`studyVideos` e
@@ -192,7 +192,7 @@ export interface SyncState {
 }
 
 /** Lo de este equipo (`buildLocalState`). */
-export interface LocalState extends SyncState {
+interface LocalState extends SyncState {
   changed: Changed[];
   /** De cada cosa cambiada (`pathOf`): la versión de ahora y la de la última sincronización. */
   mine: Map<string, { now: Version; synced: Version }>;
@@ -1049,7 +1049,7 @@ export function localStatePrint(uid: string, data: LocalSnapshot): string {
 }
 
 /** Un cambio de este dispositivo que aún no está en la nube (para el verificador). */
-export interface PendingChange {
+interface PendingChange {
   key: string;
   /** Registro cambiado o nuevo; ausente si se borró o si es un valor suelto. */
   record?: Record<string, unknown>;

@@ -96,7 +96,7 @@ export interface OldFile {
 }
 
 /** Un archivo enlazado al de la persona, que solo el motor web sabía dónde está. */
-export interface OldLink {
+interface OldLink {
   handle: FileSystemFileHandle;
 }
 
@@ -153,7 +153,6 @@ export async function oldIds(kind: FileKind): Promise<string[]> {
 // --- Las fichas de las canciones, que iban con su audio ---
 
 export const oldSongs = async (): Promise<Song[]> => (await run(MUSIC_DB, SONGS, 'readonly', (s) => s.getAll() as IDBRequest<Song[]>)) ?? [];
-export const oldSaveSong = (song: Song): Promise<unknown> => run(MUSIC_DB, SONGS, 'readwrite', (s) => s.put(song), true);
 export const oldDropSong = (id: string): Promise<unknown> => run(MUSIC_DB, SONGS, 'readwrite', (s) => s.delete(id));
 
 /** Una operación en una base que tenía lo suyo aparte. Nada, si no existe. */

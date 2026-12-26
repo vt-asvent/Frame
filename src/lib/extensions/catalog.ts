@@ -9,7 +9,7 @@ import { MANIFEST_FORMAT, type ExtensionManifest } from './manifest';
 
 export type OfficialId = 'frame.notion' | 'frame.wire' | 'frame.animaciones' | 'frame.aklore' | 'frame.ia';
 
-export interface OfficialExtension {
+interface OfficialExtension {
   id: OfficialId;
   manifest: () => ExtensionManifest;
   /**

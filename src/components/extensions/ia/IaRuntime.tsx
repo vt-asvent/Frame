@@ -65,7 +65,7 @@ const REPLY_MS = 2000;
 const MAX_LOG = 30;
 
 /** El nombre de la IA tal como lo verá el usuario. */
-export function clientLabel(raw: string | undefined): string {
+function clientLabel(raw: string | undefined): string {
   const name = (raw ?? '').toLowerCase();
   if (name.includes('claude')) return 'Claude';
   if (name.includes('gemini')) return 'Gemini';

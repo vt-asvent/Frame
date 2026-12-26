@@ -19,7 +19,7 @@ import { useCourse } from '@/context/CourseContext';
 // esté activo. Dentro de un grupo las opciones se suman; entre grupos, se cruzan.
 // ============================================================
 
-export type DueFilter = 'overdue' | 'today' | 'week' | 'none';
+type DueFilter = 'overdue' | 'today' | 'week' | 'none';
 
 export interface TaskFilterState {
   query: string;

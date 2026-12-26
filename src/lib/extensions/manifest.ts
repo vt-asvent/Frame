@@ -50,9 +50,9 @@ import { tr } from '@/lib/i18n';
 
 export const MANIFEST_FORMAT = 1;
 /** Un manifiesto es texto corto: más que esto no es un manifiesto. */
-export const MAX_MANIFEST_BYTES = 64 * 1024;
+const MAX_MANIFEST_BYTES = 64 * 1024;
 /** Con una imagen de fondo dentro (data URI), hasta esto. */
-export const MAX_MOD_BYTES = 4 * 1024 * 1024;
+const MAX_MOD_BYTES = 4 * 1024 * 1024;
 
 export type PermissionId =
   | 'tasks.write'
@@ -166,11 +166,11 @@ function extensionApp(value: unknown): ExtensionApp | null {
   return { updates, exe, ...(args.length ? { args } : {}), ...(minVersion ? { minVersion } : {}) };
 }
 
-export const MUSIC_ENGINES = ['yt-mp3/1'] as const;
-export type MusicEngine = (typeof MUSIC_ENGINES)[number];
+const MUSIC_ENGINES = ['yt-mp3/1'] as const;
+type MusicEngine = (typeof MUSIC_ENGINES)[number];
 
 /** Animaciones de Frame que un mod puede variar (extensión Animaciones). */
-export const ANIMATION_BASES = ['constelacion', 'olas', 'aurora', 'matrix', 'mosaico', 'boreal', 'tipoaurora'] as const;
+const ANIMATION_BASES = ['constelacion', 'olas', 'aurora', 'matrix', 'mosaico', 'boreal', 'tipoaurora'] as const;
 export type AnimationBase = (typeof ANIMATION_BASES)[number];
 
 export interface AppearanceContribution {
@@ -199,7 +199,7 @@ export interface ExtensionManifest {
 }
 
 /** Ids de extensión: «autor.nombre», 2 a 5 partes, 64 caracteres como mucho. */
-export const EXTENSION_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*){1,4}$/;
+const EXTENSION_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*){1,4}$/;
 /** Reservados para las de Asvent. */
 const RESERVED_PREFIXES = ['frame.', 'asvent.'];
 const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
@@ -217,7 +217,7 @@ const HEX = /^#[0-9a-fA-F]{6}$/;
 const IMAGE_DATA = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
 const PARAM_KEY = /^[a-zA-Z][a-zA-Z0-9]{0,23}$/;
 
-export type ManifestResult = { ok: true; manifest: ExtensionManifest } | { ok: false; error: string };
+type ManifestResult = { ok: true; manifest: ExtensionManifest } | { ok: false; error: string };
 
 const fail = (error: string): ManifestResult => ({ ok: false, error });
 
@@ -227,7 +227,7 @@ const text = (value: unknown, max: number): string | null =>
     : null;
 
 /** ¿Es la página de un programa de ESTE equipo? (http, 127.0.0.1 o localhost, puerto alto). */
-export function isLocalPage(raw: unknown): raw is string {
+function isLocalPage(raw: unknown): raw is string {
   if (typeof raw !== 'string' || raw.length > 300) return false;
   try {
     const url = new URL(raw);

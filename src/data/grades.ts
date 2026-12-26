@@ -26,7 +26,7 @@ export const hasFocus = (s: Pick<StudySession, 'mode' | 'perception'>): boolean 
 /** La letra de una nota. */
 export const gradeForScore = (score: number): DailyPerformance['grade'] => (score >= 18 ? 'AD' : score >= 14 ? 'A' : score >= 11 ? 'B' : 'C');
 
-export interface DayStudy {
+interface DayStudy {
   sessions: StudySession[];
   minutes: number;
   /** Suma de los enfoques. */
@@ -48,7 +48,7 @@ export function focusByDay(sessions: StudySession[]): Map<string, DayStudy> {
   return days;
 }
 
-export const scoreOf = (day: DayStudy, goal: number): number => Math.min(20, (day.focus / day.sessions.length) * (day.minutes / goal));
+const scoreOf = (day: DayStudy, goal: number): number => Math.min(20, (day.focus / day.sessions.length) * (day.minutes / goal));
 
 export function gradeDay(key: string, day: DayStudy | undefined, goal: number): DailyPerformance | null {
   if (!day || goal <= 0) return null;

@@ -50,7 +50,7 @@ export const nativeStore = (): NativeStore | undefined =>
   typeof window === 'undefined' ? undefined : (window as { __almacen?: NativeStore }).__almacen;
 
 /** Lo que no se pudo guardar, para decirlo: sin sitio en el almacén del navegador, en el disco, o un disco que no deja escribir. */
-export type SaveFailure = 'storage' | 'disk' | 'blocked';
+type SaveFailure = 'storage' | 'disk' | 'blocked';
 /** `undone`: el cambio que lo pidió volvió atrás. Si no, Frame lo tiene en memoria y sigue intentando guardarlo. */
 type FailureListener = (why: SaveFailure, undone: boolean) => void;
 let failureListener: FailureListener | null = null;

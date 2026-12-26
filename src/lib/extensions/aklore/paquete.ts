@@ -21,7 +21,7 @@ import { AKLORE, demoOn, fromCloud } from './source';
 /** Carpeta de Descargas donde queda el paquete (la fija el núcleo nativo, `save_file_in_folder`; aquí, para decirla). */
 export const CARPETA = 'Biblioteca de Frame';
 
-export interface PackState {
+interface PackState {
   status: 'idle' | 'running' | 'done' | 'stopped';
   done: number;
   total: number;

@@ -12,7 +12,7 @@ import { parseManifest, type ExtensionApp, type ExtensionManifest } from '@/lib/
 // instalada a mano. Sin sesión, o sin red, se usa la última copia guardada.
 // ============================================================
 
-export interface CatalogEntry {
+interface CatalogEntry {
   id: string;
   manifest: ExtensionManifest;
   /** Vista previa para su tarjeta (https), si la tiene. */

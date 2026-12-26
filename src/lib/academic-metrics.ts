@@ -69,7 +69,7 @@ export function deliveries(list: Deadline[], start: Date, end: Date): { onTime: 
   return count;
 }
 
-export interface DayBucket {
+interface DayBucket {
   minutes: number;
   sessions: number;
   /** Suma de los enfoques, y de cuántas sesiones: las del modo Tiempo no llevan. */

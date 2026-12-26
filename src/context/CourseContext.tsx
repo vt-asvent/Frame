@@ -150,7 +150,7 @@ function useEverything(userProfile: UserProfile) {
   };
 }
 
-export type CourseContextType = ReturnType<typeof useEverything>;
+type CourseContextType = ReturnType<typeof useEverything>;
 
 /** Lo último de todo, y quién quiere saber que cambió. */
 interface Hub {

@@ -90,14 +90,14 @@ for (const file of files) {
 
 // ---- Mensajes del núcleo nativo ----
 const nativeFiles = [];
-for (const full of roots.flatMap((base) => ['src-tauri/src', 'src-tauri/gen/android/app/src/main/java'].map((dir) => path.join(base, dir)))) {
+for (const full of roots.flatMap((base) => ['src-tauri/src', 'src-tauri/comun/src', 'src-tauri/gen/android/app/src/main/java'].map((dir) => path.join(base, dir)))) {
   if (!fs.existsSync(full)) continue;
   (function walk(d) {
     for (const entry of fs.readdirSync(d, { withFileTypes: true })) {
       const f = path.join(d, entry.name);
       if (entry.isDirectory()) {
         if (entry.name !== 'generated') walk(f);
-      } else if (/\.(rs|kt)$/.test(entry.name)) nativeFiles.push(f);
+      } else if (/\.(rs|kt)$/.test(entry.name) && !/^(diario|pruebas|visible)\.rs$/.test(entry.name)) nativeFiles.push(f); // esos hablan solo con el registro
     }
   })(full);
 }
@@ -144,6 +144,11 @@ const english = readDictionary(DICTIONARY);
 
 const variables = (text) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
 const missing = [...wanted].filter(([key]) => !english.has(key) && !english.has(key.split('|').pop()));
+// «Prefijo: detalle»: errorText() (src/lib/i18n.ts) traduce el prefijo.
+for (const [key, where] of [...nativeWanted]) {
+  const prefix = key.replace(/: .*$/, ': {e}');
+  if (!english.has(key) && prefix !== key && english.has(prefix) && nativeWanted.delete(key)) nativeWanted.set(prefix, where);
+}
 const missingNative = [...nativeWanted].filter(([key]) => !english.has(key));
 const mismatched = [...english].filter(([key, value]) => variables(key.split('|').pop()) !== variables(value));
 const unused = [...english.keys()].filter((key) => {

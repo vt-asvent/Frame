@@ -40,7 +40,7 @@ export interface EngineVideo {
   audioSize?: number | null;
 }
 
-export type EngineJobStatus = 'queued' | 'running' | 'paused' | 'done' | 'failed' | 'cancelled';
+type EngineJobStatus = 'queued' | 'running' | 'paused' | 'done' | 'failed' | 'cancelled';
 
 export interface EngineJob {
   id: number;

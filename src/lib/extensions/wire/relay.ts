@@ -126,7 +126,7 @@ const SONGS_SAFE_FROM = 2;
 const RECORDINGS_FROM = 3;
 const UPDATES_FROM = 4;
 
-export interface WireConnection {
+interface WireConnection {
   email: string;
   connectedAt: string;
   /** Perfil de Frame que conectó este Drive (2.0.3): en este equipo solo releva para esa persona. */
@@ -148,7 +148,7 @@ export interface WireItemView {
   pinned: boolean;
 }
 
-export interface WireDeviceView {
+interface WireDeviceView {
   id: string;
   name: string;
   lastSeen: number;
@@ -156,13 +156,13 @@ export interface WireDeviceView {
   active: boolean;
 }
 
-export interface WireActivity {
+interface WireActivity {
   at: number;
   kind: 'up' | 'down' | 'remove' | 'info' | 'error';
   text: string;
 }
 
-export interface WireStatus {
+interface WireStatus {
   phase: 'off' | 'idle' | 'syncing' | 'error';
   account: string | null;
   lastSync: number | null;

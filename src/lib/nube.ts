@@ -49,7 +49,7 @@ export const cupoText = (): string => tr('La nube de Frame llegó a su tope de h
  *   · `ended`: la sesión se cerró en la nube; la campana ofrece volver a conectar.
  *   · `unverified`: no se pudo comprobar ahora (la red, el servidor): la sesión sigue ahí.
  */
-export type NubeAuthProblem = 'signed-out' | 'ended' | 'unverified';
+type NubeAuthProblem = 'signed-out' | 'ended' | 'unverified';
 
 export class NubeAuthError extends Error {
   constructor(public readonly problem: NubeAuthProblem) {

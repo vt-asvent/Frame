@@ -29,14 +29,14 @@ import { foldName, withoutTrack } from './song-names.ts';
 // Android, y lo prueba scripts/probar-musica.ts.
 // ============================================================
 
-export interface MatchFile {
+interface MatchFile {
   /** Ruta relativa dentro de lo elegido, con «/» («Letras/x.lrc»). */
   rel: string;
   name: string;
 }
 
 export const AUDIO_EXTENSIONS = /\.(mp3|m4a|m4b|aac|ogg|oga|opus|flac|wav|webm|weba)$/i;
-export const IMAGE_EXTENSIONS = /\.(jpe?g|jpe|jfif|png|webp|bmp|gif)$/i;
+const IMAGE_EXTENSIONS = /\.(jpe?g|jpe|jfif|png|webp|bmp|gif)$/i;
 
 const LYRICS_FOLDER = /^(letras?|lyrics?|lrcs?|karaoke|subtitulos?|textos?)$/;
 const COVERS_FOLDER = /^(portadas?|covers?|caratulas?|artworks?|arte|art|scans?|images?|imagenes?|fotos?|pictures?)$/;
@@ -69,7 +69,7 @@ const fold = (text: string) => foldName(text) || text.normalize('NFC').trim().to
  * artista). Una mitad solo casa con un nombre entero: si no, «Shakira -
  * Antología» se llevaría la letra de «Shakira - Otra».
  */
-export function matchKeys(fileName: string): { strong: string[]; weak: string[] } {
+function matchKeys(fileName: string): { strong: string[]; weak: string[] } {
   const base = baseName(fileName).normalize('NFC').trim();
   const strong: string[] = [];
   const weak: string[] = [];
@@ -206,7 +206,7 @@ function folderCoverIndex<F extends MatchFile>(images: F[], songCovers: Set<stri
   };
 }
 
-export interface Companions<F> {
+interface Companions<F> {
   lrc?: F;
   txt?: F;
   /** Imagen con el nombre de la canción. */

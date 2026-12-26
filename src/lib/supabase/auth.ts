@@ -261,7 +261,7 @@ export function storedSessionUserId(): string | null {
 // (ReconnectDialog). Sin nada anotado se ofrecen las dos.
 const METHODS_KEY = 'frameSignInMethods_';
 
-export interface SignInMethods {
+interface SignInMethods {
   google: boolean;
   password: boolean;
 }

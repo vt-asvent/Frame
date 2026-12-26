@@ -45,7 +45,7 @@ export const EXTENSION_PANELS: Partial<Record<OfficialId, ComponentType<PanelPro
 };
 
 /** Carpeta de descargas de una fuente de música (se elige una vez, se cambia aquí). */
-export function SourceFolderRow({ id, manifest }: PanelProps) {
+function SourceFolderRow({ id, manifest }: PanelProps) {
   const { toast } = useToast();
   const [folder, setFolder] = useState<string | null>(null);
   useEffect(() => {

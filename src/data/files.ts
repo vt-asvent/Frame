@@ -24,7 +24,7 @@ export type FileKind = 'cancion' | 'portada' | 'letra' | 'grabacion' | 'imagen' 
 /** Conservan el nombre que les puso la persona: su programa los abre en su sitio. */
 const WITH_NAME: ReadonlySet<FileKind> = new Set(['documento', 'adjunto']);
 
-export interface StoredFile {
+interface StoredFile {
   /** Como está en el disco. */
   path: string;
   size: number;
@@ -223,7 +223,7 @@ export function fileUrl(kind: FileKind, id: string, who?: string | null, label?:
 /** Lo que se lee de una vez: ni la página ni el programa cargan con una grabación de cuatro horas entera. */
 const READ_CHUNK = 8 * 1024 * 1024;
 
-export interface FileContent {
+interface FileContent {
   blob: Blob;
   /** Cómo se llama y cuándo cambió el de verdad: de un enlace, los del archivo de la persona. */
   name: string;
@@ -504,7 +504,7 @@ export const passFiles = (from: string, to: string): void => {
 // Avisos
 // ------------------------------------------------------------
 
-export interface FileChange {
+interface FileChange {
   kind: FileKind;
   id: string;
   who: string;

@@ -4,7 +4,8 @@
   "description": "Permisos base de las ventanas de Frame (principal, flotante de Enfoque y vistazo al horario).",
   "windows": ["main", "minitimer", "schedulepeek"],
   "permissions": [
-    "core:default",
+    "core:event:default",
+    "core:window:allow-get-all-windows",
     "core:window:allow-start-dragging",
     "core:webview:allow-set-webview-zoom"
   ]

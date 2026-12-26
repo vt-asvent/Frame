@@ -50,7 +50,7 @@ export const isLang = (value: unknown): value is Lang => typeof value === 'strin
 /** Los que Frame conocía antes de 1.7.3 (y Frame móvil, por ahora). */
 export const isClassicLang = (lang: Lang): boolean => lang === 'es' || lang === 'en';
 
-export const LANG_STORAGE_KEY = 'appLanguage';
+const LANG_STORAGE_KEY = 'appLanguage';
 
 const readStored = (): Lang => {
   try {

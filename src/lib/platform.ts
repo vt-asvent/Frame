@@ -24,7 +24,7 @@ export const IS_ANDROID: boolean = __ANDROID__;
 export const IS_PHONE = __ANDROID__ && document.documentElement.dataset.device === 'phone';
 
 /** Corre dentro del envoltorio nativo (no en un navegador de pruebas). */
-export const IS_NATIVE = (() => {
+const IS_NATIVE = (() => {
   try {
     return isTauri();
   } catch {

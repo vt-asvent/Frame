@@ -35,7 +35,7 @@ import { songTitle } from '@/lib/music-search';
 // sitio y sin verla.
 // ============================================================
 
-export const SONG_KEY_PREFIX = 'k:';
+const SONG_KEY_PREFIX = 'k:';
 const SEPARATOR = '\u001f';
 const indexKey = (uid: string) => `songKeys_${uid}`;
 

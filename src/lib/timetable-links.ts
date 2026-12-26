@@ -22,7 +22,7 @@ import { courseForSubject, normalize, type TimetableClass } from '@/lib/timetabl
 // usuario. Sin ficha, decide el parecido.
 // ============================================================
 
-export interface SubjectLink {
+interface SubjectLink {
   id: string;
   courseId: string;
 }

@@ -9,7 +9,7 @@ export function ExtensionsButton(_: { userProfile: UserProfile | null }) {
   return <ExtensionsRow active={useInstalledExtensions().filter((e) => e.enabled).length} />;
 }
 
-export function ExtensionsRow({ active }: { active: number }) {
+function ExtensionsRow({ active }: { active: number }) {
   return (
     <button
       type="button"

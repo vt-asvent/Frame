@@ -65,7 +65,7 @@ const FIGURES: string[] = [
 const FILLERS = ["<circle cx='12' cy='12' r='1.6'/>", "<path d='M12 9.5v5M9.5 12h5'/>"];
 
 /** Lado de la baldosa en píxeles: se repite sin costuras en las dos direcciones. */
-export const MOSAIC_TILE = 240;
+const MOSAIC_TILE = 240;
 
 /** Azar con semilla: la baldosa sale igual cada vez. */
 function seeded(seed: number) {
@@ -159,7 +159,7 @@ export function MosaicBackdrop({ intensity, speed, color, contained }: { intensi
   );
 }
 
-export type ChromeArea = 'lateral' | 'cabecera';
+type ChromeArea = 'lateral' | 'cabecera';
 
 /** Las figuras de la barra lateral o de la cabecera, si tocan aquí (extensión activa y elegidas). */
 export function useChromePattern(area: ChromeArea): ChromeLook | null {

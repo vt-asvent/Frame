@@ -157,7 +157,7 @@ pub fn open_local_file(app: AppHandle, path: String) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn open_link(app: AppHandle, url: String) -> Result<(), String> {
     if !["https://", "http://", "mailto:", "tel:"].iter().any(|modo| url.get(..modo.len()).is_some_and(|m| m.eq_ignore_ascii_case(modo))) {
-        return Err("Enlace no admitido.".into());
+        return Err("Dirección no válida.".into());
     }
     (sistema().enlace)(&app, &url)
 }

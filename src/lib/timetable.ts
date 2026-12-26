@@ -30,7 +30,7 @@ export interface TimetableClass {
   teacher?: string;
 }
 
-export type ReadState = 'pending' | 'done' | 'failed';
+type ReadState = 'pending' | 'done' | 'failed';
 
 export interface Timetable {
   id: string;
@@ -48,11 +48,11 @@ export interface Timetable {
   error?: string;
 }
 
-export const TIMETABLES_CHANGED = 'frame:timetables-changed';
+const TIMETABLES_CHANGED = 'frame:timetables-changed';
 const LEGACY_ID = 'horario-anterior';
 const listKey = (uid: string) => `timetables_${uid}`;
 const selectedKey = (uid: string) => `timetableSelected_${uid}`;
-export const timetableImageKey = (id: string) => `timetableImage_${id}`;
+const timetableImageKey = (id: string) => `timetableImage_${id}`;
 
 /** Clave en el almacén local de la foto de un horario: sale del id, nunca de
  *  lo guardado (un respaldo manipulado no puede apuntar a otra imagen). */
@@ -376,10 +376,10 @@ export function monthName(month: string, withYear = false): string {
 }
 
 /** Orden: por mes y, dentro de cada mes, por fecha de subida. */
-export const byMonth = (a: Timetable, b: Timetable) => a.month.localeCompare(b.month) || a.createdAt - b.createdAt || a.id.localeCompare(b.id);
+const byMonth = (a: Timetable, b: Timetable) => a.month.localeCompare(b.month) || a.createdAt - b.createdAt || a.id.localeCompare(b.id);
 
 /** «Noviembre», o «Noviembre 1», «Noviembre 2»… si el mes tiene varios. Con año si no es el actual. */
-export function timetableLabels(list: Timetable[], now = new Date()): Map<string, string> {
+function timetableLabels(list: Timetable[], now = new Date()): Map<string, string> {
   const labels = new Map<string, string>();
   const thisYear = String(now.getFullYear());
   const groups = new Map<string, Timetable[]>();
@@ -392,7 +392,7 @@ export function timetableLabels(list: Timetable[], now = new Date()): Map<string
 }
 
 /** El que se ve si el usuario no eligió otro: el último del mes en curso, o el del último mes anterior. */
-export function defaultTimetable(list: Timetable[], now = new Date()): Timetable | null {
+function defaultTimetable(list: Timetable[], now = new Date()): Timetable | null {
   if (list.length === 0) return null;
   const current = monthKey(now);
   const sorted = [...list].sort(byMonth);

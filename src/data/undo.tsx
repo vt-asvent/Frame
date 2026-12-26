@@ -12,7 +12,7 @@ import { IS_ANDROID } from '@/lib/platform';
 // audios, la métrica) cuando ya no cabe deshacerlo.
 // ============================================================
 
-export interface Undoable {
+interface Undoable {
   /** `false`: no se pudo guardar, y todo sigue como estaba. */
   undo: () => boolean;
   commit?: () => void;

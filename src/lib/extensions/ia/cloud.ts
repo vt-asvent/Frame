@@ -81,7 +81,7 @@ export const revokeCloud = () => request<{ ok: boolean }>('/app/revoke', { metho
 
 export type LinkState = 'off' | 'connecting' | 'online' | 'retrying' | 'signed-out';
 
-export interface CloudCall {
+interface CloudCall {
   tool: string;
   args: unknown;
   client: string;

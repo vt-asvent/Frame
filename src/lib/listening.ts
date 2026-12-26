@@ -30,21 +30,21 @@ import { songKey } from '@/lib/song-keys';
 // ============================================================
 
 /** Aviso a las vistas cuando hay datos nuevos guardados. */
-export const LISTENING_EVENT = 'frame:listening';
+const LISTENING_EVENT = 'frame:listening';
 /** Cada cuánto se guarda mientras suena (además de al pausar o cambiar). */
 const FLUSH_EVERY_MS = 15_000;
 const PLAY_SECONDS = 30;
 /** Holgura entre lo que avanzó la canción y lo que pasó en el reloj. */
 const SLACK_SECONDS = 1;
 
-export interface SongTally {
+interface SongTally {
   t: string;
   a: string;
   s: number;
   p: number;
 }
 
-export interface NamedTally {
+interface NamedTally {
   n: string;
   s: number;
   p: number;
@@ -72,7 +72,7 @@ export const dayKeyOf = (date: Date): string => format(date, 'yyyy-MM-dd');
 const ARTIST_SPLIT = /\s*(?:;|\/|,(?!\d{3}\b)|\s+(?:feat\.?|ft\.?|featuring)\s+|\s+x\s+)\s*/;
 
 /** Los artistas de una canción por su nombre: «A, B feat. C» son tres. */
-export function splitArtists(raw: string | null | undefined): string[] {
+function splitArtists(raw: string | null | undefined): string[] {
   let value = (raw ?? '').trim();
   if (!value || value === UNKNOWN_ARTIST) return [];
   // Los que llevan coma o barra en su propio nombre se apartan antes de partir.
@@ -228,7 +228,7 @@ function addInto(target: DayRecord, delta: DayRecord): void {
 }
 
 /** Guarda lo pendiente, sumado a lo que haya. */
-export async function flushListening(): Promise<void> {
+async function flushListening(): Promise<void> {
   if (pending.size === 0) return;
   const batch = [...pending.entries()];
   pending.clear();
@@ -245,7 +245,7 @@ export async function flushListening(): Promise<void> {
 // El seguimiento de lo que suena
 // ------------------------------------------------------------
 
-export interface PlaybackSample {
+interface PlaybackSample {
   owner: string | null | undefined;
   song: Pick<Song, 'id' | 'title' | 'artist' | 'fileName'>;
   /** Playlist desde la que suena, si es una. */
@@ -313,7 +313,7 @@ function credit(listen: Listen, seconds: number, plays: number): void {
 const TAKEN_KEY = 'frameEscuchaTanda';
 
 /** Umbral de una reproducción: 30 s, o la mitad de una canción de menos de un minuto. */
-export const playThreshold = (duration: number): number => (duration > 0 && duration < 60 ? Math.max(1, duration / 2) : PLAY_SECONDS);
+const playThreshold = (duration: number): number => (duration > 0 && duration < 60 ? Math.max(1, duration / 2) : PLAY_SECONDS);
 
 export const listening = {
   /** En cada `timeupdate` del reproductor mientras suena. */
@@ -411,7 +411,7 @@ export function periodRange(period: ListeningPeriod, ref: Date): { from: Date; t
   return { from: startOfYear(ref), to: endOfYear(ref) };
 }
 
-export interface RankedSong {
+interface RankedSong {
   key: string;
   title: string;
   artist: string;
@@ -419,7 +419,7 @@ export interface RankedSong {
   plays: number;
 }
 
-export interface RankedName {
+interface RankedName {
   id: string;
   name: string;
   seconds: number;
@@ -438,7 +438,7 @@ export interface ListeningSummary {
 
 const bySeconds = <T extends { seconds: number; plays: number }>(a: T, b: T) => b.seconds - a.seconds || b.plays - a.plays;
 
-export function summarizeRecords(records: DayRecord[], from?: Date, to?: Date): ListeningSummary {
+function summarizeRecords(records: DayRecord[], from?: Date, to?: Date): ListeningSummary {
   const merged = emptyRecord('');
   for (const record of records) addInto(merged, record);
   const days: ListeningSummary['days'] = [];

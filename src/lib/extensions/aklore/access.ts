@@ -22,7 +22,7 @@ import { SESSION_RESTORED_EVENT } from '@/lib/connection-status';
 // ============================================================
 
 type Answer = 'allowed' | 'locked' | 'offline';
-export type LoreAccessState = 'off' | 'checking' | Answer;
+type LoreAccessState = 'off' | 'checking' | Answer;
 
 interface Remembered {
   /** Hasta cuándo vale; null: sin fecha (la cuenta es del colegio). */

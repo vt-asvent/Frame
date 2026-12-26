@@ -118,7 +118,7 @@ export function toCloudForm(uid: string, key: string, value: unknown): unknown {
 }
 
 /** Forma de este dispositivo de lo que llega de la nube (la inversa de la anterior). */
-export function toLocalForm(uid: string, key: string, value: unknown): unknown {
+function toLocalForm(uid: string, key: string, value: unknown): unknown {
   if (key === 'recordings' && Array.isArray(value)) {
     // La ruta del archivo de cada grabación es de este equipo: se conserva la que ya tenía.
     const stored = read(`recordings_${uid}`);

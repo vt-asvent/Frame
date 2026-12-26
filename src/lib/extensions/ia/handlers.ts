@@ -26,9 +26,9 @@ import { usernameLabel } from '@/lib/enum-labels';
 import { tr } from '@/lib/i18n';
 import { saveFailures } from '@/lib/safe-storage';
 
-export type IaCtx = ReturnType<typeof useCourse>;
+type IaCtx = ReturnType<typeof useCourse>;
 
-export type TextKind = 'tarea' | 'evento' | 'sesion' | 'recurso';
+type TextKind = 'tarea' | 'evento' | 'sesion' | 'recurso';
 
 /** Cómo estaba un texto antes de que una IA lo reemplazara. */
 export interface IaBefore {
@@ -55,7 +55,7 @@ export interface IaEnv {
   notice: (what: string) => void;
 }
 
-export class IaError extends Error {}
+class IaError extends Error {}
 
 function fail(message: string): never {
   throw new IaError(message);

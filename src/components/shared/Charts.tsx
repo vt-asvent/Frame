@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 // ejes (ComboChart), rosco (Donut) y anillo de progreso (Ring), con leyenda y
 // un globo con los valores al pasar el ratón.
 
-export interface ChartSeries {
+interface ChartSeries {
   key: string;
   name: string;
   color: string;
@@ -268,7 +268,7 @@ export function ComboChart({ data, series, height, leftTick = String, leftSteps,
   );
 }
 
-export interface DonutSlice {
+interface DonutSlice {
   name: string;
   value: number;
   color: string;

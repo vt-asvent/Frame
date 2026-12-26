@@ -17,7 +17,7 @@ import { tr } from '@/lib/i18n';
 const MAX_SIDE = 360;
 const QUALITY = 0.82;
 /** Por debajo de esto ya es pequeña: no merece la pena tocarla. */
-export const COVER_HEAVY_CHARS = 90_000;
+const COVER_HEAVY_CHARS = 90_000;
 
 export function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {

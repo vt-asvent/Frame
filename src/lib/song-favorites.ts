@@ -24,7 +24,7 @@ import { songKey } from '@/lib/song-keys';
 //     su corazón en cuanto se importa.
 // ============================================================
 
-export interface FavoriteEntry {
+interface FavoriteEntry {
   /** Clave de la canción (song-keys.ts). */
   id: string;
 }
@@ -33,7 +33,7 @@ const listKey = (uid: string) => `songFavorites_${uid}`;
 /** Este dispositivo ya sumó sus favoritos de antes (no viaja). */
 const seededKey = (uid: string) => `songFavoritesSeeded_${uid}`;
 
-export function readFavoriteKeys(uid: string): Set<string> {
+function readFavoriteKeys(uid: string): Set<string> {
   try {
     const list = JSON.parse(localStorage.getItem(listKey(uid)) ?? '[]') as unknown;
     if (!Array.isArray(list)) return new Set();

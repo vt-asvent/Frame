@@ -36,7 +36,7 @@ export const SERVICE_NAME: Record<LinkService, string> = {
 /** Por qué una lista no llegó entera: el servicio enseña solo las primeras por enlace, o una página no llegó. */
 export type PartialReason = 'limit' | 'failed';
 
-export interface LinkPlaylist {
+interface LinkPlaylist {
   service: LinkService;
   /** Nombre de la lista o del álbum ('' para una canción suelta). */
   name: string;

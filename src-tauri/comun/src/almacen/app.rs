@@ -46,8 +46,8 @@ pub fn archivo(camino: &str) -> Option<PathBuf> {
 pub fn traer(camino: &str, origen: &Path, mover: bool) -> Result<u64, String> {
     let puente = PUENTE.get().ok_or("sin almacén")?;
     puente.sitio_nuevo(camino).and_then(|s| s.traer(origen, mover)).map_err(|e| match e {
-        super::Falla::SinEspacio => "No hay espacio libre.".to_string(),
-        otra => format!("No se pudo guardar ({otra:?})."),
+        super::Falla::SinEspacio => "El dispositivo no tiene espacio libre.".to_string(),
+        otra => format!("No se pudo escribir el audio: {otra:?}"),
     })
 }
 

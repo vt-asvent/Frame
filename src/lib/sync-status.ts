@@ -16,7 +16,7 @@ import { reportError } from '@/lib/error-report';
 //     se reintenta a los pocos segundos, y tres seguidos ya no son noticia.
 // ============================================================
 
-export type SyncPhase = 'idle' | 'syncing' | 'offline' | 'error';
+type SyncPhase = 'idle' | 'syncing' | 'offline' | 'error';
 
 /** «Sincronizar ahora» (verificador, «Corregir» de Dispositivos): una vuelta completa ya. */
 export const SYNC_NOW_EVENT = 'frame:sync-now';
@@ -29,7 +29,7 @@ export const SYNC_DEEP_EVENT = 'frame:sync-deep';
 /** Cambió algo que el verificador cuenta y que no pasa por la sincronización (un adjunto que llegó por Wire). */
 export const SYNC_RECHECK_EVENT = 'frame:sync-recheck';
 
-export interface SyncStatus {
+interface SyncStatus {
   phase: SyncPhase;
   /** Última sincronización completa que salió bien (ms). */
   lastOkAt: number | null;

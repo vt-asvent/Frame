@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { Window as TauriWindow } from '@tauri-apps/api/window';
 import { EyeOff, Minimize2, NotebookPen, PictureInPicture2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -42,9 +41,9 @@ export default function FloatingTimerMenu({ onNote, canNote }: { onNote: () => v
     if (!isTauri() || !floatingShown()) return;
     if (Date.now() - requestedAtRef.current < 3000) return;
     try {
-      const win = await TauriWindow.getByLabel('minitimer');
+      const open = await invoke<string[]>('plugin:window|get_all_windows');
       // Se vuelve a mirar: mientras se preguntaba, pudo ocultarse desde aquí.
-      if (!win && floatingShown()) setMiniTimerView('hidden');
+      if (!open.includes('minitimer') && floatingShown()) setMiniTimerView('hidden');
     } catch {
       /* sin respuesta de Tauri se deja el estado como está */
     }

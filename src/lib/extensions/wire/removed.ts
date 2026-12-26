@@ -25,7 +25,7 @@ const WIRE = 'frame.wire';
 /** Las que quepan: una lista de borrados nunca debe llenar el almacenamiento. */
 const MAX = 4000;
 
-export interface RemovedSong {
+interface RemovedSong {
   /** Id de la canción en este equipo. */
   id: string;
   /** Su clave entre equipos (song-keys.ts) al borrarla. */

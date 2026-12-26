@@ -50,7 +50,7 @@ export interface Announced {
   texts: Map<string, string | null | undefined>;
 }
 
-export interface SealedDelta {
+interface SealedDelta {
   v: 1;
   /** Dispositivo que lo manda (no se aplica el propio). */
   from: string;
@@ -267,7 +267,7 @@ export async function openDelta(uid: string, sealed: unknown): Promise<DeltaChan
 // ------------------------------------------------------------
 
 /** Lo que quedó de un mensaje: lo aplicado; si fue todo; y si lo de aquí quedó justo como lo mandaron. */
-export interface Arrived {
+interface Arrived {
   applied: DeltaChange[];
   whole: boolean;
   exact: boolean;

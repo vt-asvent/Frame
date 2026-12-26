@@ -52,10 +52,10 @@ pub async fn update_find(app: AppHandle) -> Result<Option<serde_json::Value>, St
                 Ok((estado, _)) => { fallo = format!("HTTP {estado}"); continue }
                 Err(e) => { fallo = e; continue }
             }
-            let Ok(indice) = serde_json::from_slice::<serde_json::Value>(&indice) else { fallo = "índice ilegible".into(); continue };
+            let Ok(indice) = serde_json::from_slice::<serde_json::Value>(&indice) else { fallo = "Respuesta ilegible: el índice".into(); continue };
             let version = indice["version"].as_str().unwrap_or_default().trim_start_matches('v');
             let pieza = &indice["platforms"]["windows-x86_64"];
-            let (Some(numero), Some(url), Some(firma)) = (numeros(version), pieza["url"].as_str(), pieza["signature"].as_str()) else { fallo = "índice ilegible".into(); continue };
+            let (Some(numero), Some(url), Some(firma)) = (numeros(version), pieza["url"].as_str(), pieza["signature"].as_str()) else { fallo = "Respuesta ilegible: el índice".into(); continue };
             if Some(numero) <= numeros(env!("CARGO_PKG_VERSION")) {
                 *nueva() = None;
                 return Ok(None);
@@ -85,7 +85,7 @@ pub async fn update_download(app: AppHandle, avance: Channel<(u64, Option<u64>)>
         }
         match nueva().as_mut().filter(|n| n.url == url) {
             Some(n) => { n.instalador = bytes; Ok(()) }
-            None => Err("Ya hay otra versión".into()),
+            None => Err("La actualización descargada ya no está. Vuelve a descargarla.".into()),
         }
     })
     .await

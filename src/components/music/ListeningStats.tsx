@@ -119,7 +119,7 @@ function Ranking({ title, rows, empty }: { title: string; rows: RankRow[]; empty
   );
 }
 
-export function ListeningStatsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+function ListeningStatsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { userProfile } = useCourse();
   const owner = open ? userProfile?.id : null;
   const [period, setPeriod] = useState<ListeningPeriod>('semana');

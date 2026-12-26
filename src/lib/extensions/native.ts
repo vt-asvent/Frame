@@ -4,8 +4,8 @@ import type { FolderHint } from './manifest';
 
 // ============================================================
 // Lo que las extensiones piden al núcleo nativo (src-tauri/src/extensions.rs):
-// la carpeta de una fuente de música y las llaves cifradas con DPAPI. Todo
-// queda en la carpeta de la extensión y `ext_forget` lo borra al desinstalar.
+// la carpeta de una fuente de música. Lo suyo queda en la carpeta de la
+// extensión y `ext_forget` lo borra al desinstalar.
 // ============================================================
 
 /** Elige la carpeta de descargas de una fuente; devuelve su nombre (null si se canceló). */
@@ -22,11 +22,3 @@ export const fromNative = (picked: NativePicked): PickedSource | null => picked 
 
 /** Lo que hay ahora en esa carpeta, listo para importarlo. */
 export const scanSourceFolder = async (ext: string): Promise<PickedSource | null> => fromNative(await invoke<NativePicked>('ext_music_folder_scan', { ext }));
-
-export const setSecret = (ext: string, name: string, value: string): Promise<void> => invoke('ext_secret_set', { ext, name, value });
-
-export const getSecret = (ext: string, name: string): Promise<string | null> =>
-  isTauri() ? invoke<string | null>('ext_secret_get', { ext, name }).catch(() => null) : Promise.resolve(null);
-
-export const deleteSecret = (ext: string, name: string): Promise<void> =>
-  isTauri() ? invoke<void>('ext_secret_delete', { ext, name }).catch(() => undefined) : Promise.resolve();

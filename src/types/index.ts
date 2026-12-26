@@ -60,7 +60,7 @@ export interface Task {
   attachments?: TaskAttachment[];
 }
 
-export type TaskAttachmentKind = 'url' | 'file';
+type TaskAttachmentKind = 'url' | 'file';
 
 /**
  * Adjunto de una tarea.

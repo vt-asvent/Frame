@@ -7,7 +7,7 @@ import { tr } from '@/lib/i18n';
 // categoría — si se agregan imágenes, se registran aquí.
 // ============================================================
 
-export interface NativePicture {
+interface NativePicture {
   /** ruta pública del asset (funciona en dev, escritorio y móvil) */
   src: string;
   /** nombre legible que se muestra bajo la miniatura */

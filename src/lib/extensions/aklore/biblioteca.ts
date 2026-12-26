@@ -35,7 +35,7 @@ import { AKLORE, demoOn, fold, fromCloud, rememberPass } from './source';
 /** Un solo comparador para todo: con cuatro mil archivos, `localeCompare` creaba uno cada vez y ordenar tardaba más de medio segundo. */
 export const compareText = new Intl.Collator('es', { numeric: true }).compare;
 
-export interface BibNode {
+interface BibNode {
   i: string;
   p: string | null;
   n: string;
@@ -72,12 +72,12 @@ export interface BibPrograma {
   paquete?: { fijas: string[]; elegir: number };
 }
 
-export interface BibConfig {
+interface BibConfig {
   programas: BibPrograma[];
   asignaturas: Record<string, BibSubjectConf>;
 }
 
-export type Apartado = 'guia' | 'temas' | 'examenes' | 'trabajos' | 'otros';
+type Apartado = 'guia' | 'temas' | 'examenes' | 'trabajos' | 'otros';
 const APARTADO_DE: Record<string, Apartado> = { 'Guía y programa': 'guia', Temas: 'temas', Exámenes: 'examenes', Trabajos: 'trabajos' };
 
 export interface BibItem {
@@ -186,7 +186,7 @@ export const vinculosDe = (item: BibItem) => (item.props.vinculos ? item.props.v
 
 const EMPTY_CONFIG: BibConfig = { programas: [], asignaturas: {} };
 
-export function parseConfig(raw: unknown): BibConfig {
+function parseConfig(raw: unknown): BibConfig {
   const c = raw as Partial<BibConfig> | null;
   if (!c || typeof c !== 'object') return EMPTY_CONFIG;
   const list = <T,>(v: unknown, ok: (x: unknown) => x is T): T[] => (Array.isArray(v) ? v.filter(ok) : []);
@@ -259,9 +259,9 @@ export const SIN_FILTROS: BibFiltros = { meses: [], anios: [], origen: [], progr
 /** El año de un archivo: el de su convocatoria o examen de muestra, o el que dice su ficha. */
 export const anioDe = (item: BibItem): string | null => /^(?:muestra-)?(\d{4})/.exec(item.props.convocatoria ?? '')?.[1] ?? item.props.anio ?? null;
 /** El mes de su convocatoria ('05', '11'), si es de una. */
-export const mesDe = (item: BibItem): string | null => /^\d{4}-(\d{2})$/.exec(item.props.convocatoria ?? '')?.[1] ?? null;
-export const origenDe = (item: BibItem) => (['IB', 'colegio', 'IA'].includes(item.props.origen ?? '') ? item.props.origen! : 'otros');
-export const formatoDe = (item: BibItem) => (item.ext === 'pdf' ? 'pdf' : ['mp3', 'm4a'].includes(item.ext) ? 'audio' : item.ext === 'mp4' ? 'video' : 'otros');
+const mesDe = (item: BibItem): string | null => /^\d{4}-(\d{2})$/.exec(item.props.convocatoria ?? '')?.[1] ?? null;
+const origenDe = (item: BibItem) => (['IB', 'colegio', 'IA'].includes(item.props.origen ?? '') ? item.props.origen! : 'otros');
+const formatoDe = (item: BibItem) => (item.ext === 'pdf' ? 'pdf' : ['mp3', 'm4a'].includes(item.ext) ? 'audio' : item.ext === 'mp4' ? 'video' : 'otros');
 
 export function pasaFiltros(item: BibItem, f: BibFiltros, conf: BibSubjectConf | undefined): boolean {
   const en = (lista: string[], valor: string | null) => lista.length === 0 || (valor !== null && lista.includes(valor));
@@ -447,7 +447,7 @@ async function fetchIndex(known: IndexCopy | null, signal: AbortSignal): Promise
   throw new Error(tr('La Biblioteca se está actualizando. Vuelve a intentarlo en un momento.'));
 }
 
-export interface BibState {
+interface BibState {
   model: BibModel | null;
   loading: boolean;
   error: string | null;
@@ -630,7 +630,7 @@ export async function readRange(item: BibItem, begin: number, end: number, signa
 // Tarjetas de estudio
 // ------------------------------------------------------------
 
-export interface StudyCard {
+interface StudyCard {
   id: number;
   frente: string;
   reverso: string;
@@ -672,7 +672,7 @@ export function cardsCsv(set: CardSet): string {
 // cada tarjeta).
 // ------------------------------------------------------------
 
-export interface StudyRecord {
+interface StudyRecord {
   id: string;
   /** id de tarjeta → [caja 1…5, día (desde 1970) en que vuelve a tocar]. */
   c?: Record<string, [number, number]>;

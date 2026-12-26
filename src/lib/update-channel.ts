@@ -31,7 +31,7 @@ export interface Release {
   minimum: string | null;
 }
 
-export interface DownloadEvents {
+interface DownloadEvents {
   onStart: (total: number | null) => void;
   onBytes: (done: number, total: number | null) => void;
   /** Bajó entera; queda comprobar que es la publicada. */

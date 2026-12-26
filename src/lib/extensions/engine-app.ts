@@ -26,7 +26,7 @@ const INSTALL_BACKOFF_MS = [60_000, 3 * 60_000, 10 * 60_000, 30 * 60_000];
 const RELAUNCH_MS = 45_000;
 
 export type EngineHealth = 'up' | 'down' | 'outdated';
-export type EngineStep = 'starting' | 'installing' | 'updating';
+type EngineStep = 'starting' | 'installing' | 'updating';
 
 const parse = (version: string) => version.split('.').map((part) => Number.parseInt(part, 10) || 0);
 

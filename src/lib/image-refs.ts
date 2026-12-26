@@ -149,7 +149,7 @@ export function entityOfImage(uid: string, key: string): { name: string; where: 
   return null;
 }
 
-export interface ImageRefsReport {
+interface ImageRefsReport {
   /** Imágenes propias de otro dispositivo, distintas de la de aquí. */
   ownElsewhere: ImageRef[];
   /** De la galería, pero esta versión no la tiene (una más nueva de Frame). */

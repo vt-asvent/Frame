@@ -121,7 +121,7 @@ const MONTHS_SHORT: Record<Lang, string[]> = {
 export const monthName = (month: number): string => MONTHS[getLang()][month];
 
 /** «oct» / «Oct». */
-export const monthShort = (month: number): string => MONTHS_SHORT[getLang()][month];
+const monthShort = (month: number): string => MONTHS_SHORT[getLang()][month];
 
 /** «1 oct» / «Oct 1» / «1. Okt» / «10月1日». */
 export const dayMonthShort = (day: number, month: number): string => {
@@ -204,7 +204,7 @@ export const PAINT_COLORS: { hex: string; name: string }[] = EVENT_COLOR_ROWS[0]
 }));
 
 /** Avisos que ofrece el formulario (minutos de antelación). */
-export const REMIND_OPTIONS: { minutes: number; label: string }[] = [
+const REMIND_OPTIONS: { minutes: number; label: string }[] = [
   { minutes: 0, get label() { return tr('A la hora'); } },
   { minutes: 10, get label() { return tr('10 min antes'); } },
   { minutes: 30, get label() { return tr('30 min antes'); } },
@@ -220,7 +220,7 @@ export function eventReminderLabel(event: LocalCalendarEvent): string | null {
   return legacy ? tr('Aviso {p}', { p: lowerFirst(legacy) }) : null;
 }
 
-export const remindLabel = (minutes: number | undefined): string | null => {
+const remindLabel = (minutes: number | undefined): string | null => {
   if (minutes === undefined || minutes === null) return null;
   return REMIND_OPTIONS.find((option) => option.minutes === minutes)?.label ?? tr('{minutes} min antes', { minutes });
 };

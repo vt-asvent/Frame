@@ -25,7 +25,7 @@ import { getThemePreference } from '@/lib/theme';
 const DAYS = 140;
 const HOUR_MS = 60 * 60 * 1000;
 
-export interface UsageProfile {
+interface UsageProfile {
   city: string | null;
   region: string | null;
   country_code: string | null;
@@ -92,7 +92,7 @@ function codeFromName(name: string): string | null {
   return namesToCode.get(fold(name)) ?? null;
 }
 
-export function countryCodeOf(place: Pick<WeatherPlace, 'country' | 'countryCode'> | null): string | null {
+function countryCodeOf(place: Pick<WeatherPlace, 'country' | 'countryCode'> | null): string | null {
   if (!place) return null;
   if (place.countryCode && /^[A-Z]{2}$/.test(place.countryCode)) return place.countryCode;
   return place.country ? codeFromName(place.country) : null;
