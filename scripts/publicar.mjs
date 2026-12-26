@@ -33,6 +33,8 @@ const APK = path.join(MOVIL, 'src-tauri/gen/android/app/build/outputs/apk/univer
 
 const di = (texto) => console.log(`==> ${texto}`);
 const git = (donde, ...a) => execFileSync('git', ['-C', donde, ...a], { encoding: 'utf8', maxBuffer: 1 << 28 }).trim();
+/** Lo que aún no está en Git, por su contenido: compilar cambia los finales de línea de Cargo.toml, y eso no es un cambio. */
+const sinGuardar = (repo) => `${git(repo, 'diff', 'HEAD', '--name-only')}\n${git(repo, 'ls-files', '--others', '--exclude-standard')}`.trim();
 const json = (archivo) => JSON.parse(readFileSync(archivo, 'utf8'));
 const huella = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const mayor = (a, b) => a.localeCompare(b, 'en', { numeric: true }) > 0;
@@ -51,7 +53,7 @@ const codigoDe = (app) => (app === 'windows' ? { frame: git(RAIZ, 'rev-parse', '
 
 function compilar(app) {
   const donde = raizDe(app);
-  for (const repo of app === 'windows' ? [RAIZ] : [RAIZ, MOVIL]) exigir(!git(repo, 'status', '--porcelain'), `Hay cambios sin guardar en ${path.basename(repo)}: el acta diría un código que no es.`);
+  for (const repo of app === 'windows' ? [RAIZ] : [RAIZ, MOVIL]) exigir(!sinGuardar(repo), `Hay cambios sin guardar en ${path.basename(repo)}: el acta diría un código que no es.`);
   const env = { ...process.env, CARGO_TERM_COLOR: 'never', NODE_OPTIONS: '--max-old-space-size=3072' };
   // Los mensajes de los paquetes de Rust llevan la ruta donde se compilaron: el nombre de usuario de esta laptop, 400 veces.
   const apodos = { [path.join(os.homedir(), '.cargo')]: 'cargo', [path.join(os.homedir(), '.rustup')]: 'rustup', [donde]: 'frame', [RAIZ]: 'frame' };
@@ -104,7 +106,7 @@ async function listo(app) {
   exigir(/^\d\.\d\.\d$/.test(version), `${version} no es una versión de Frame (tres cifras, de una en una)`);
 
   for (const repo of app === 'windows' ? [RAIZ] : [RAIZ, MOVIL]) {
-    exigir(!git(repo, 'status', '--porcelain'), `Hay cambios sin guardar en ${path.basename(repo)}`);
+    exigir(!sinGuardar(repo), `Hay cambios sin guardar en ${path.basename(repo)}`);
     git(repo, 'fetch', '--quiet', 'origin', 'main');
     exigir(git(repo, 'rev-parse', 'HEAD') === git(repo, 'rev-parse', 'origin/main'), `El código de ${path.basename(repo)} no está en main de GitHub`);
   }
