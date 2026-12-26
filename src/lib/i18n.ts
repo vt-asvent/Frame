@@ -86,7 +86,7 @@ const LOADERS: Record<Exclude<Lang, 'es'>, () => Promise<[{ default: Dictionary 
   ja: () => Promise.all([import('./i18n-ja'), import('date-fns/locale/ja').then((m) => m.ja)]),
 };
 
-async function loadOne(lang: Lang): Promise<void> {
+async function loadDictionary(lang: Lang): Promise<void> {
   if (lang === 'es' || dictionaries[lang]) return;
   // Sin prototipo: una clave que llegue de datos («constructor», «toString»)
   // no debe devolver una función de Object en vez de un texto.
@@ -95,16 +95,8 @@ async function loadOne(lang: Lang): Promise<void> {
   dictionaries[lang] = Object.assign(Object.create(null) as Dictionary, dictionary.default);
 }
 
-/** El diccionario del idioma y, en los nuevos, el inglés de respaldo. */
-async function loadDictionary(lang: Lang): Promise<void> {
-  await Promise.all([loadOne(lang), isClassicLang(lang) ? Promise.resolve() : loadOne('en')]);
-}
-
-/** El texto en el idioma actual: el suyo, o el inglés si le faltara. */
-function lookup(key: string): string | undefined {
-  const own = dictionaries[current];
-  return own?.[key] ?? (current === 'en' ? undefined : dictionaries.en?.[key]);
-}
+/** El texto en el idioma actual. No falta ninguno: sin eso no se compila (scripts/idiomas.ts). */
+const lookup = (key: string): string | undefined => dictionaries[current]?.[key];
 
 /** Los títulos de las ventanas y de los selectores de archivos los pone el
  *  núcleo nativo: también se enteran del idioma. */

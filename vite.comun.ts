@@ -2,6 +2,7 @@ import react from '@vitejs/plugin-react';
 import path from 'node:path';
 import type { UserConfig } from 'vite';
 import { capas } from './scripts/capa';
+import { idiomas } from './scripts/idiomas';
 import { mapasAparte } from './scripts/mapas';
 import { pdfjsAssets } from './scripts/pdfjs-assets';
 
@@ -19,7 +20,7 @@ export interface App {
 const BASE = path.resolve(__dirname, 'src');
 
 export const configuracion = ({ version, android, capa, motor }: App): UserConfig => ({
-  plugins: [capas(capa ? [capa, BASE] : [BASE]), react(), pdfjsAssets(), mapasAparte(version)],
+  plugins: [capas(capa ? [capa, BASE] : [BASE]), idiomas(path.join(BASE, 'lib')), react(), pdfjsAssets(), mapasAparte(version)],
   publicDir: path.resolve(__dirname, 'public'),
   define: {
     __APP_VERSION__: JSON.stringify(version),
