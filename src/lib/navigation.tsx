@@ -13,10 +13,10 @@ interface Place {
   state: unknown;
 }
 
+/** Con o sin barra al final es la misma pantalla: la llevan los avisos y las listas que guardaron versiones viejas. */
 const read = (): Place => {
-  const path = window.location.hash.slice(1) || '/';
-  const cut = path.indexOf('?');
-  return cut < 0 ? { pathname: path, search: '', state: window.history.state } : { pathname: path.slice(0, cut), search: path.slice(cut), state: window.history.state };
+  const [path, query] = window.location.hash.slice(1).split(/\?(.*)/s);
+  return { pathname: path.replace(/\/+$/, '') || '/', search: query ? `?${query}` : '', state: window.history.state };
 };
 
 const PlaceContext = React.createContext<Place>({ pathname: '/', search: '', state: null });
@@ -60,8 +60,8 @@ const Link = React.forwardRef<HTMLAnchorElement, React.AnchorHTMLAttributes<HTML
     href={`#${href}`}
     onClick={(event) => {
       onClick?.(event);
-      if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
+      if (event.defaultPrevented) return;
+      event.preventDefault(); // También con Ctrl o Mayús: Frame no tiene otras pestañas.
       const { pathname, search } = read();
       navigate(href, { replace: pathname + search === href });
     }}

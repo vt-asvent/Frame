@@ -26,7 +26,7 @@ export function PlaylistItem({
       asChild
     >
       {/* RUTA LIMPIA Y ESTÁNDAR */}
-      <Link href={`/playlists/?id=${playlist.id}`} onClick={onNavigate} title={collapsed ? playlist.name : undefined}>
+      <Link href={`/playlists?id=${playlist.id}`} onClick={onNavigate} title={collapsed ? playlist.name : undefined}>
         <div className="w-4 flex items-center justify-center shrink-0">
           <Music2 className="h-4 w-4" />
         </div>

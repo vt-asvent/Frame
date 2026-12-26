@@ -102,8 +102,7 @@ function MainApp({ children, userProfile }: { children: ReactNode; userProfile: 
 
   useEffect(() => {
     if (!userProfile) return;
-    const screen = pathname.replace(/\/index\.html$/, '').replace(/\/$/, '') || '/';
-    trackDaily('screen_view', screen, { screen });
+    trackDaily('screen_view', pathname, { screen: pathname });
   }, [pathname, userProfile]);
 
   // Sincronización en la nube (solo usuarios autenticados): respaldo periódico + al cerrar.

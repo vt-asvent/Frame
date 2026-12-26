@@ -91,6 +91,8 @@ pub fn con_datos<'a, R: Runtime, M: Manager<R>>(
     todas: &'static [&'static str],
 ) -> WebviewWindowBuilder<'a, R, M> {
     let app = app.clone();
+    // De aquí no se sale: un enlace soltado o un guion ajeno no se llevan la ventana a otra página.
+    let ventana = ventana.on_navigation(|url| matches!(url.scheme(), "about" | "blob" | "data" | "tauri") || matches!(url.host_str(), Some("tauri.localhost" | "localhost")));
     ventana.on_web_resource_request(move |pedido, respuesta| {
         let cabecera = |nombre: &str| pedido.headers().get(nombre).and_then(|v| v.to_str().ok());
         if let Some(camino) = pedido.uri().path().strip_prefix(RUTA).and_then(|r| r.strip_prefix(VER)) {

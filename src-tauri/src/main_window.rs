@@ -79,8 +79,6 @@ pub fn frame_window<'a, R: Runtime, M: Manager<R>>(
     label: &'static str,
 ) -> WebviewWindowBuilder<'a, R, M> {
     let builder = tune(builder)
-        // De aquí no se sale: un enlace soltado o un guion ajeno no se llevan la ventana a otra página.
-        .on_navigation(|url| matches!(url.scheme(), "about" | "blob" | "data" | "tauri") || matches!(url.host_str(), Some("tauri.localhost" | "localhost")))
         // Lo que un vídeo de estudio abre aparte (el título, el logo de YouTube), en el navegador: el motor lo tiraba callando.
         .on_new_window(|url, _| {
             if url.scheme() == "https" {

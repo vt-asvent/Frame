@@ -251,18 +251,10 @@ export function SidebarContent({
           <nav className="flex flex-col gap-1">
             {items.map((item, itemIndex) => {
               const newGroup = itemIndex > 0 && items[itemIndex - 1].group !== item.group;
-              // Normalizamos ambas rutas para ignorar la barra diagonal final (trailing slash)
-              // Esto garantiza que /tareas coincida con /tareas/
-              const normalizedPath = pathname === '/' ? '/' : pathname.replace(/\/$/, '');
-              const normalizedHref = item.href === '/' ? '/' : item.href.replace(/\/$/, '');
               // Una interfaz está activa en su ruta propia Y en sus rutas hijas:
               // así el sidebar siempre refleja la rama en la que está el usuario.
-              const matchesRoute = (route: string) =>
-                route === '/'
-                  ? normalizedPath === '/'
-                  : normalizedPath === route || normalizedPath.startsWith(`${route}/`);
-              const isActive =
-                matchesRoute(normalizedHref) || (item.activeFor ?? []).some(matchesRoute);
+              const matchesRoute = (route: string) => pathname === route || pathname.startsWith(`${route}/`);
+              const isActive = matchesRoute(item.href) || (item.activeFor ?? []).some(matchesRoute);
               const isGhost = !isActive && (item.ghostFor ?? []).some(matchesRoute);
 
               const Icon = item.icon;

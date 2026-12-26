@@ -8,7 +8,7 @@ import { initAttention } from '@/lib/attention';
 import { initTheme } from '@/lib/theme';
 import { prepareLang, useLang } from '@/lib/i18n';
 import { mark } from '@/lib/boot-trace';
-import { IS_ANDROID } from '@/lib/platform';
+import { IS_ANDROID, openOutside } from '@/lib/platform';
 import { nativeStore } from '@/lib/safe-storage';
 import { startPlatform } from '@/lib/start';
 import { initZoom } from '@/lib/zoom';
@@ -64,6 +64,13 @@ window.addEventListener('dragover', (event) => {
 });
 window.addEventListener('drop', (event) => {
   if (stray(event)) event.preventDefault();
+});
+// Un enlace a otra parte se abre en el navegador del equipo: la ventana de Frame nunca sale de Frame.
+window.addEventListener('click', (event) => {
+  const link = event.composedPath().find((el) => el instanceof HTMLAnchorElement);
+  if (event.defaultPrevented || !link || link.origin === location.origin || !/^(https?|mailto|tel):/.test(link.href)) return;
+  event.preventDefault();
+  void openOutside(link.href);
 });
 // F5 y Ctrl+R son del navegador: aquí recargaban la app y se llevaban lo que estuviera a medias.
 if (import.meta.env.PROD)

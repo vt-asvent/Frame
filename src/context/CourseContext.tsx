@@ -143,7 +143,7 @@ function useEverything(userProfile: UserProfile) {
     // La sesión en curso. Lo que se hace con ella, en `study` (data/study-clock.ts).
     timerMode: session.mode, isTimerActive: session.running, hasSession: session.open, sessionGoal: session.goal, sessionFinish: session.finish,
     /** Hay una sesión en marcha y no se está en Estudio: el menú lo enseña. */
-    showAlert: session.open && (pathname.replace(/\/index\.html$/, '').replace(/\/$/, '') || '/') !== '/temporizador',
+    showAlert: session.open && pathname !== '/temporizador',
     isSidebarCollapsed, toggleSidebarCollapsed,
     isCreateCourseOpen, setCreateCourseOpen, newCourseName, setNewCourseName, newTeacherName, setNewTeacherName,
     isCreatePlaylistOpen, setCreatePlaylistOpen, newPlaylistName, setNewPlaylistName,

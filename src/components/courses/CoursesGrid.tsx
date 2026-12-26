@@ -314,13 +314,7 @@ export default function CoursesGrid() {
       course={course}
       pendingTasks={pendingOf(course.id)}
       noteCount={notesOf(course.id)}
-      onOpen={() =>
-        navigate(
-          openSpaceId
-            ? `/cursos/?id=${course.id}&from=${openSpaceId}`
-            : `/cursos/?id=${course.id}`
-        )
-      }
+      onOpen={() => navigate(`/cursos?id=${course.id}${openSpaceId ? `&from=${openSpaceId}` : ''}`)}
     />
   );
 

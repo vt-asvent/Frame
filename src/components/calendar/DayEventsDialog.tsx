@@ -235,7 +235,7 @@ function DayView({
                       className={cn('h-8 w-8 shrink-0 text-muted-foreground hover:text-primary', TOUCH_ICON)}
                       aria-label={tr('Ir a la asignatura de «{name}»', { name: task.name })}
                       title={tr('Ir a la asignatura')}
-                      onClick={() => onNavigate(`/cursos/?id=${task.courseId}&highlightTaskId=${task.id}`)}
+                      onClick={() => onNavigate(`/cursos?id=${task.courseId}&highlightTaskId=${task.id}`)}
                     >
                       <BookOpen />
                     </Button>
