@@ -443,7 +443,9 @@ function supabaseFor(dev) {
     auth: {
       // `sessionDown`: la llave venció y no se pudo renovar (la red no contestó), como lo dice supabase-js.
       getSession: async () =>
-        dev.sessionDown
+        dev.sessionGone
+          ? { data: { session: null }, error: null }
+          : dev.sessionDown
           ? { data: { session: null }, error: { name: 'AuthRetryableFetchError', status: 0, message: 'Failed to fetch' } }
           : { data: { session: { user: { id: UID } } }, error: null },
       onAuthStateChange(callback) {
@@ -518,6 +520,7 @@ function device(name, version = 'actual', { clockOffset = 0 } = {}) {
   vm.createContext(sandbox);
   engines[version].runInContext(sandbox);
   dev.frame = sandbox.frame;
+  dev.read = (key) => sandbox.localStorage.getItem(key);
   alive.add(dev);
   return dev;
 }
@@ -1692,6 +1695,12 @@ async function recovery() {
   check(await settle(), 'se calma');
   check(differences(laptop, tablet).length === 0, 'los dos tienen lo mismo');
   check(laptop.frame.reported().length === 0, 'y unos fallos de red seguidos no se anotan como error de Frame (solo si duran un cuarto de hora)');
+
+  console.log('\n 3. En la laptop ya no queda sesión ninguna guardada');
+  laptop.sessionGone = true;
+  add(laptop, 'tasks', { id: 'r3', title: 'Sin sesión', courseId: 'c1' });
+  await until(() => laptop.frame.status()?.phase === 'error', 10_000);
+  check(laptop.read('frameSessionLost') === UID, 'se dice, con la puerta para volver a conectarla (antes se reintentaba para siempre)');
   shutdown();
 }
 

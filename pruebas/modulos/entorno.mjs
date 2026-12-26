@@ -22,7 +22,6 @@ const FALSOS = {
   '@/lib/google/picture': `export const adoptGooglePicture = async () => {};`,
   '@/lib/google/auth': `export const disconnectGoogle = () => {};`,
   '@/lib/extensions/wire/relay': `export const forgetWireOf = async () => {};`,
-  '@/lib/extensions/store': `export const forgetAllExtensions = async () => {};`,
   '@/lib/native-pictures': `export const nativePictureToDataUrl = async () => null;`,
   '@/lib/notification-log': `export const logNotification = () => {};`,
   '@/lib/audio-probe': `export const probeAudio = async (file) => ({ playable: true, duration: file.size });`,
@@ -39,7 +38,8 @@ registerHooks({
   resolve(pedido, contexto, sigue) {
     const vuelta = contexto.parentURL?.startsWith('file:') ? new URL(contexto.parentURL).search : '';
     if (pedido in FALSOS) return { url: `data:text/javascript,${encodeURIComponent(FALSOS[pedido])}`, shortCircuit: true };
-    if (!pedido.startsWith('@/')) return pedido.startsWith('.') && vuelta ? { ...sigue(pedido + (/\.\w+$/.test(pedido) ? '' : '.ts'), contexto), shortCircuit: true } : sigue(pedido, contexto);
+    if (pedido.startsWith('.') && vuelta) return { url: new URL(pedido + (/\.\w+$/.test(pedido) ? '' : '.ts'), contexto.parentURL).href + vuelta, shortCircuit: true };
+    if (!pedido.startsWith('@/')) return sigue(pedido, contexto);
     const archivo = (CAPA && enCarpeta(CAPA, pedido.slice(2))) || enCarpeta(SRC, pedido.slice(2));
     if (!archivo) throw new Error(`no existe ${pedido}`);
     return { url: pathToFileURL(archivo).href + vuelta, shortCircuit: true };

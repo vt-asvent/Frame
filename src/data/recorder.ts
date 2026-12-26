@@ -242,6 +242,25 @@ export async function leaveRecording(): Promise<void> {
 
 export type RecordingCard = Pick<Recording, 'name' | 'description' | 'importance' | 'kind' | 'courseId'>;
 
+/** Una copia que la persona ve, en Documentos\Frame\Grabaciones. La hace el programa, de archivo a archivo. */
+async function copyOut(uid: string, id: string, name: string): Promise<Pick<Recording, 'filePath' | 'fileFormat'>> {
+  const copy = await invoke<{ path: string; format: string }>('save_recording', { from: `${uid}/${fileOf('grabacion', id, uid)?.path}`, fileName: name });
+  return { filePath: copy.path, fileFormat: copy.format };
+}
+
+/** Abre esa copia, o su carpeta. Si no está (no cupo al guardar, llegó de otro equipo, la persona la movió), se hace otra vez. */
+export async function openRecording(uid: string, recording: Recording, how: 'open_local_file' | 'reveal_recording'): Promise<void> {
+  try {
+    if (!recording.filePath) throw new Error('El archivo ya no está en el disco.');
+    await invoke(how, { path: recording.filePath });
+  } catch (error) {
+    if (!String(error).includes('ya no está en el disco') || !fileOf('grabacion', recording.id, uid)) throw error;
+    const copy = await copyOut(uid, recording.id, recording.name);
+    edit(uid, 'recordings', (list) => list.map((r) => (r.id === recording.id ? { ...r, ...copy } : r)));
+    await invoke(how, { path: copy.filePath });
+  }
+}
+
 /** `saved`: está. `inside`: está dentro de Frame, pero no se pudo dejar el archivo en Documentos. `failed`: no cabe; sigue en memoria. */
 export async function saveRecording(card: RecordingCard): Promise<'saved' | 'inside' | 'failed'> {
   const t = take;
@@ -259,11 +278,8 @@ export async function saveRecording(card: RecordingCard): Promise<'saved' | 'ins
     ));
   const recording: Recording = { ...card, id, recordedAt: t.recordedAt, durationSec: Math.max(1, Math.round(t.ms / 1000)), mimeType: mime };
   if (whole && isTauri()) {
-    // Y una copia que la persona ve, en Documentos\Frame\Grabaciones. La hace el programa, de archivo a archivo.
     try {
-      const copy = await invoke<{ path: string; format: string }>('save_recording', { from: `${uid}/${fileOf('grabacion', id, uid)?.path}`, fileName: card.name });
-      recording.filePath = copy.path;
-      recording.fileFormat = copy.format;
+      Object.assign(recording, await copyOut(uid, id, card.name));
     } catch (error) {
       console.error('La copia en Documentos no se pudo hacer', error);
       where = 'inside';

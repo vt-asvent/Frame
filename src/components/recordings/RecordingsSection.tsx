@@ -43,6 +43,7 @@ import {
 import SubjectPicker from '@/components/courses/SubjectPicker';
 import { useCourse } from '@/context/CourseContext';
 import { playable } from '@/data/files';
+import { openRecording } from '@/data/recorder';
 import { publishMedia } from '@/lib/now-playing/players';
 import { formatDuration, RECORDING_KIND_LABEL } from '@/lib/recordings';
 import { ImportancePicker, KindPicker } from '@/components/recordings/RecordingPickers';
@@ -71,7 +72,7 @@ function RecordingDetailsDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { courses, updateRecording, deleteRecording } = useCourse();
+  const { courses, updateRecording, deleteRecording, userProfile } = useCourse();
   const { toast } = useToast();
 
   const [name, setName] = useState(recording.name);
@@ -168,19 +169,11 @@ function RecordingDetailsDialog({
     setCurrentTime(value[0]);
   }, []);
 
-  const handleOpenFile = useCallback(() => {
-    if (!isTauri() || !recording.filePath) return;
-    void invoke('open_local_file', { path: recording.filePath }).catch((e) =>
-      toast({ variant: 'destructive', title: tr('No se pudo abrir el archivo'), description: errorText(e) })
-    );
-  }, [recording.filePath, toast]);
-
-  const handleReveal = useCallback(() => {
-    if (!isTauri()) return;
-    void invoke('reveal_recording', { path: recording.filePath ?? '' }).catch((e) =>
-      toast({ variant: 'destructive', title: tr('No se pudo abrir la ubicación'), description: errorText(e) })
-    );
-  }, [recording.filePath, toast]);
+  const openFile = useCallback(
+    (how: 'open_local_file' | 'reveal_recording', failed: string) =>
+      userProfile && void openRecording(userProfile.id, recording, how).catch((e) => toast({ variant: 'destructive', title: failed, description: errorText(e) })),
+    [recording, toast, userProfile]
+  );
 
   const handleSave = useCallback(async () => {
     setIsSaving(true);
@@ -246,13 +239,13 @@ function RecordingDetailsDialog({
           <DropdownMenuContent align="start" className="w-60">
             {isTauri() && (
               <>
-                <DropdownMenuItem onSelect={handleOpenFile} disabled={!recording.filePath}>
+                <DropdownMenuItem onSelect={() => openFile('open_local_file', tr('No se pudo abrir el archivo'))} disabled={!recording.filePath && !audioUrl}>
                   <FileAudio className="mr-2 h-4 w-4 text-primary" />
                   {tr('Abrir archivo')}
                 </DropdownMenuItem>
                 {/* Android no tiene un explorador al que pedirle que deje un archivo seleccionado. */}
                 {!IS_ANDROID && (
-                  <DropdownMenuItem onSelect={handleReveal}>
+                  <DropdownMenuItem onSelect={() => openFile('reveal_recording', tr('No se pudo abrir la ubicación'))}>
                     <FolderOpen className="mr-2 h-4 w-4 text-primary" />
                     {tr('Abrir ubicación del archivo')}
                   </DropdownMenuItem>

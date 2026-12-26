@@ -1874,6 +1874,31 @@ group('raro', 'Lo que Google conteste y Frame no conoce no la deja parada', asyn
   check(a.status().reauth && /deja marcada su casilla/.test(a.status().error), a.status().error);
 });
 
+group('muchas', 'Con cinco mil canciones, una vuelta sin novedades cuesta poco', async () => {
+  const world = makeWorld(401);
+  const a = world.device('Laptop');
+  for (let i = 0; i < 5000; i++) a.addSong({ title: `Canción ${i}`, artist: `Artista ${i % 200}`, size: 8 });
+  await a.connect();
+  await a.turn();
+  world.advance(6 * MIN);
+  await a.turn();
+  const drive = world.drive();
+  const state = a.storage.entries().find(([key]) => key.startsWith('frameExt:frame.wire:state:'))[1];
+  const card = drive.live('device')[0];
+  let [slowest, sent] = [0, 0];
+  const before = drive.requests.length;
+  for (let i = 0; i < 4; i++) {
+    world.advance(6 * MIN);
+    const t = process.cpuUsage();
+    await a.turn();
+    const used = process.cpuUsage(t);
+    slowest = Math.max(slowest, (used.user + used.system) / 1000);
+    sent += drive.requests.slice(before).filter((req) => req.op === 'upload' || req.op === 'update').length;
+  }
+  console.log(`    estado ${Math.round(state.length / 1024)} KB · ficha ${Math.round((card?.content?.length ?? 0) / 1024)} KB · la vuelta más lenta ${Math.round(slowest)} ms de procesador · ${drive.requests.length - before} peticiones, ${sent} de subida`);
+  check(slowest < 400, 'una vuelta sin novedades cuesta poco');
+});
+
 group('azar', 'Recorridos al azar con fallos: al final todo cuadra', async () => {
   const seeds = Number(process.env.SEMILLAS ?? 12);
   const single = Number(process.env.SEMILLA ?? 0); // SEMILLA=60: solo ese recorrido

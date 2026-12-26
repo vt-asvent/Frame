@@ -1029,7 +1029,6 @@ const DICT: Record<string, string> = {
   "La descarga dejó de recibir datos": "Le téléchargement ne reçoit plus de données",
   "La encuentras en Tareas → Archivadas. Ctrl+Z para deshacer.": "Tu la trouveras dans Tâches → Archivées. Ctrl+Z pour annuler.",
   "La firma de la descarga no es la de Frame: no se instaló nada.": "La signature du téléchargement n’est pas celle de Frame : rien n’a été installé.",
-  "La grabación está a salvo dentro de Frame. Puedes descargarla desde su ficha.": "L’enregistrement est en sécurité dans Frame. Tu peux le télécharger depuis sa fiche.",
   "La grabación se interrumpió": "L’enregistrement s’est interrompu",
   "La imagen es demasiado grande. Por favor, elige un archivo más pequeño.": "L’image est trop volumineuse. Choisis un fichier plus petit.",
   "La imagen no está disponible.": "L’image n’est pas disponible.",
@@ -3147,6 +3146,7 @@ const DICT: Record<string, string> = {
   "Cada cuenta baja hasta 2 000 archivos o 5 GB al día: esto lleva {n} días. Vuelve a pulsar «Descargar» cada día y sigue donde quedó.": "Chaque compte peut télécharger jusqu’à 2 000 fichiers ou 5 Go par jour : il faudra {n} jours. Appuie de nouveau sur « Télécharger » chaque jour et ça reprend où ça s’était arrêté.",
   "Avance borrado: empiezas de cero": "Progression effacée : tu repars de zéro",
   "Pantalla completa": "Plein écran",
+  "La grabación está a salvo dentro de Frame. Al abrir el archivo desde su ficha, se crea otra vez.": "L’enregistrement est en sécurité dans Frame. Ouvrir le fichier depuis sa fiche le recrée.",
 };
 
 export default DICT;

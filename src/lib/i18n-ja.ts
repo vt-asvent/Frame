@@ -1029,7 +1029,6 @@ const DICT: Record<string, string> = {
   "La descarga dejó de recibir datos": "ダウンロードのデータ受信が止まりました",
   "La encuentras en Tareas → Archivadas. Ctrl+Z para deshacer.": "タスク → アーカイブにあります。Ctrl+Z で元に戻せます。",
   "La firma de la descarga no es la de Frame: no se instaló nada.": "ダウンロードの署名が Frame のものではありません。何もインストールされていません。",
-  "La grabación está a salvo dentro de Frame. Puedes descargarla desde su ficha.": "録音は Frame 内に安全に保存されています。カードからダウンロードできます。",
   "La grabación se interrumpió": "録音が中断されました",
   "La imagen es demasiado grande. Por favor, elige un archivo más pequeño.": "画像が大きすぎます。もっと小さいファイルを選んでください。",
   "La imagen no está disponible.": "画像を利用できません。",
@@ -3147,6 +3146,7 @@ const DICT: Record<string, string> = {
   "Cada cuenta baja hasta 2 000 archivos o 5 GB al día: esto lleva {n} días. Vuelve a pulsar «Descargar» cada día y sigue donde quedó.": "1つのアカウントで1日にダウンロードできるのは2,000ファイルまたは5 GBまでです。完了まで{n}日かかります。毎日もう一度「ダウンロード」を押すと続きから始まります。",
   "Avance borrado: empiezas de cero": "進み具合を消しました。最初から始めます",
   "Pantalla completa": "全画面",
+  "La grabación está a salvo dentro de Frame. Al abrir el archivo desde su ficha, se crea otra vez.": "録音は Frame 内に安全に保存されています。カードからファイルを開くと、もう一度作成されます。",
 };
 
 export default DICT;

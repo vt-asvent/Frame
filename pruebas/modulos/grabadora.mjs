@@ -74,6 +74,26 @@ zona('Se guarda todo lo que se grabó');
   mirar('y sigue en la memoria hasta que cabe, entera', (await app.grabadora.saveRecording(FICHA)) === 'saved' && guardado(ANA)[0][1] === 'uno dos ÚLTIMO', guardado(ANA));
 }
 
+zona('Su copia en Documentos');
+{
+  const { app, m } = await grabando();
+  pasa(2000); m.entrega('la clase ');
+  app.grabadora.stopRecording('user');
+  await espera(40);
+  const abiertos = [];
+  let cabe = false;
+  globalThis.__ordenes = {
+    save_recording: () => { if (!cabe) throw new Error('no cabe'); return { path: 'C:/Documentos/clase.webm', format: 'webm' }; },
+    open_local_file: ({ path }) => { if (!cabe) throw new Error('El archivo ya no está en el disco.'); abiertos.push(path); },
+  };
+  const ficha = () => app.guardado.stored(ANA, 'recordings')[0];
+  mirar('si no cabe, está dentro de Frame', (await app.grabadora.saveRecording(FICHA)) === 'inside' && !ficha().filePath);
+  cabe = true;
+  await app.grabadora.openRecording(ANA, ficha(), 'open_local_file');
+  mirar('y al abrirla desde su ficha se vuelve a hacer', abiertos.join() === 'C:/Documentos/clase.webm' && ficha().filePath === abiertos[0], [abiertos, ficha()]);
+  globalThis.__ordenes = null;
+}
+
 zona('Cerrar la sesión a media grabación');
 {
   const { app, m } = await grabando();

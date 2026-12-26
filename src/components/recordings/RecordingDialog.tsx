@@ -246,7 +246,7 @@ export default function RecordingDialog({ open, onOpenChange }: { open: boolean;
       toast({
         variant: 'destructive',
         title: tr('No se pudo guardar el archivo en el disco'),
-        description: tr('La grabación está a salvo dentro de Frame. Puedes descargarla desde su ficha.'),
+        description: tr('La grabación está a salvo dentro de Frame. Al abrir el archivo desde su ficha, se crea otra vez.'),
         duration: 10000,
       });
     onOpenChange(false);

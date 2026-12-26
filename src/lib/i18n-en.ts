@@ -1031,7 +1031,6 @@ const EN: Record<string, string> = {
   "La descarga dejó de recibir datos": "The download stopped receiving data",
   "La encuentras en Tareas → Archivadas. Ctrl+Z para deshacer.": "You’ll find it in Tasks → Archived. Ctrl+Z to undo.",
   "La firma de la descarga no es la de Frame: no se instaló nada.": "The download’s signature isn’t Frame’s: nothing was installed.",
-  "La grabación está a salvo dentro de Frame. Puedes descargarla desde su ficha.": "The recording is safe inside Frame. You can download it from its card.",
   "La grabación se interrumpió": "The recording was interrupted",
   "La imagen es demasiado grande. Por favor, elige un archivo más pequeño.": "The image is too large. Please choose a smaller file.",
   "La imagen no está disponible.": "The image isn’t available.",
@@ -3149,6 +3148,7 @@ const EN: Record<string, string> = {
   "Cada cuenta baja hasta 2 000 archivos o 5 GB al día: esto lleva {n} días. Vuelve a pulsar «Descargar» cada día y sigue donde quedó.": "Each account can download up to 2,000 files or 5 GB a day: this will take {n} days. Press “Download” again each day and it picks up where it left off.",
   "Avance borrado: empiezas de cero": "Progress cleared: you’re starting from scratch",
   "Pantalla completa": "Full screen",
+  "La grabación está a salvo dentro de Frame. Al abrir el archivo desde su ficha, se crea otra vez.": "The recording is safe inside Frame. Opening the file from its card creates it again.",
 };
 
 export default EN;

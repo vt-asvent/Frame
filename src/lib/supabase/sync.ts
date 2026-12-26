@@ -16,6 +16,7 @@ import {
 } from '@/lib/sync-merge';
 import { isAccountDeletionInProgress } from '@/lib/account-deletion';
 import { cloudIso } from '@/lib/cloud-clock';
+import { markSessionLost } from '@/lib/connection-status';
 import { markSyncResult, markSyncStarted } from '@/lib/sync-status';
 import { tr } from '@/lib/i18n';
 
@@ -149,6 +150,8 @@ async function syncOnce(uid: string): Promise<SyncResult> {
     if (!sessionData.session && sessionError && (sessionError.name === 'AuthRetryableFetchError' || status === 0)) {
       return { ok: false, applied: false, error: sessionError.message || 'Failed to fetch' };
     }
+    // Ni sesión ni motivo: aquí ya no queda con qué renovarla. Se avisa, con la puerta para volver a conectarla.
+    if (!sessionData.session && !sessionError) markSessionLost(uid);
     return { ok: false, applied: false, error: tr('Sesión inválida.') };
   }
 
