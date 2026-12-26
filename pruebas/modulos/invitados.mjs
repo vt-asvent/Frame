@@ -107,15 +107,15 @@ zona('La nube no contesta y la vinculación se queda a medias');
     equipoNuevo();
     disco.mapa = { userProfile: JSON.stringify(leo), ...listas(G, { tasks: [{ id: 't1', name: 'Tres meses de tareas' }] }), ...listas(BETO, { tasks: [{ id: 'tB', name: 'de Beto' }] }) };
     const app = await abrir();
-    app.invitado.markGuestLinkPending(leo);
-    app.invitado.guestLinkFor(ANA, true); // entra su cuenta; la bajada falla y no se suma nada
+    app.invitado.markGuestLinkPending(leo, {}, { email: 'Leo@Correo.pe ' });
+    app.invitado.guestLinkFor({ id: ANA, email: 'leo@correo.pe' }); // entra su cuenta; la bajada falla y no se suma nada
     localStorage.setItem('userProfile', perfil(ANA));
     return app;
   };
   let app = await empezar();
   hace(40);
-  mirar('al volver a entrar, aunque pase un rato, se termina', app.invitado.guestLinkFor(ANA, true)?.guestId === G);
-  mirar('a quien entra con otra cuenta no le caen los datos', app.invitado.guestLinkFor(BETO, true) === null && app.invitado.readPendingGuestLink()?.account === ANA);
+  mirar('al volver a entrar, aunque pase un rato, se termina', app.invitado.guestLinkFor({ id: ANA })?.guestId === G);
+  mirar('a quien entra con otra cuenta no le caen los datos', app.invitado.guestLinkFor({ id: BETO, email: 'beto@correo.pe' }) === null && app.invitado.readPendingGuestLink()?.account === ANA);
   mirar('como mucho se le pregunta', app.ofrecer.findGuestToAdopt(BETO)?.id === G);
   mirar('y se puede volver a ser aquel invitado', app.ofrecer.closedGuests().map((g) => g.username).join() === 'Leo');
   await app.invitado.mergeGuestIntoAccount({ id: G }, ANA);
@@ -123,10 +123,15 @@ zona('La nube no contesta y la vinculación se queda a medias');
   mirar('ya en su cuenta, no se ofrece más', app.ofrecer.closedGuests().length === 0 && app.ofrecer.findGuestToAdopt(ANA) === null && app.guardado.stored(ANA, 'tasks').length === 1);
 
   app = await empezar();
-  const { account: _, ...sinCuenta } = app.invitado.readPendingGuestLink(); // la que dejaba la 2.0.3
+  const { account: _, ...sinCuenta } = app.invitado.readPendingGuestLink(); // se cerró Frame antes de abrir la sesión
   localStorage.setItem('frameGuestLinkPending', JSON.stringify(sinCuenta));
-  hace(40);
-  mirar('una marca vieja que no dice de quién es: se pregunta', app.invitado.guestLinkFor(BETO, true) === null && app.ofrecer.findGuestToAdopt(BETO)?.id === G);
+  mirar('quien entra enseguida con otro correo tampoco se los queda, y siguen para su dueño', app.invitado.guestLinkFor({ id: BETO, email: 'beto@correo.pe' }) === null && app.invitado.guestLinkFor({ id: ANA, email: 'LEO@correo.pe' })?.account === ANA);
+  const { email: __, ...deAntes } = sinCuenta; // la que dejaba la 2.0.3
+  localStorage.setItem('frameGuestLinkPending', JSON.stringify(deAntes));
+  mirar('una marca que no dice de quién es: se pregunta', app.invitado.guestLinkFor({ id: BETO, email: 'beto@correo.pe' }) === null && app.invitado.readPendingGuestLink() === null && app.ofrecer.findGuestToAdopt(BETO)?.id === G);
+  app.invitado.markGuestLinkPending(leo, {}, { account: ANA });
+  app.invitado.forgetGuestLinks(new Set([ANA, G]));
+  mirar('al eliminar la cuenta no queda ni su nombre', !Object.keys(localStorage).some((k) => !k.includes(G) && k !== 'userProfile' && localStorage.getItem(k).includes('Leo')), Object.keys(localStorage));
 }
 
 zona('Varios invitados en el mismo equipo');

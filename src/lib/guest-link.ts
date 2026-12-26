@@ -31,10 +31,11 @@ import type { UserProfile } from '@/types';
 //      es seguro.
 //   3. Las listas del invitado NO se borran: quedan en el equipo como copia.
 //      Lo que pesa (música, grabaciones, documentos) cambia de carpeta.
-//   4. La marca solo se quita cuando la fusión terminó bien. Es de la cuenta que
-//      la estrenó, y de ninguna otra: si algo falla, quien entre después en este
-//      equipo no se queda con los datos. Y el invitado sigue en la pantalla de
-//      acceso, como cualquiera que se cerró aquí, hasta que esté en su cuenta.
+//   4. La marca solo se quita cuando la fusión terminó bien. Es de la cuenta con
+//      la que se estaba entrando (su correo, y en cuanto se abre, su id) y de
+//      ninguna otra: quien entre después en este equipo no se queda con los datos
+//      sin que se le pregunte. Y el invitado sigue en la pantalla de acceso, como
+//      cualquiera que se cerró aquí, hasta que esté en su cuenta.
 // ============================================================
 
 const PENDING_KEY = 'frameGuestLinkPending';
@@ -51,6 +52,8 @@ export interface PendingGuestLink {
   firstNames?: string;
   lastNames?: string;
   startedAt: string;
+  /** El correo de la cuenta con la que se estaba entrando. */
+  email?: string;
   /** La cuenta que lo está sumando, en cuanto se sabe. */
   account?: string;
 }
@@ -125,7 +128,8 @@ export function readPendingGuestLink(): PendingGuestLink | null {
 
 export function markGuestLinkPending(
   guest: UserProfile,
-  google: { picture?: string; firstNames?: string; lastNames?: string } = {}
+  google: { picture?: string; firstNames?: string; lastNames?: string } = {},
+  owner: { email?: string; account?: string } = {}
 ): void {
   const pending: PendingGuestLink = {
     v: 1,
@@ -136,24 +140,37 @@ export function markGuestLinkPending(
     ...(google.firstNames ? { firstNames: google.firstNames } : {}),
     ...(google.lastNames ? { lastNames: google.lastNames } : {}),
     startedAt: new Date().toISOString(),
+    ...(owner.email ? { email: owner.email.trim().toLowerCase() } : {}),
+    ...(owner.account ? { account: owner.account } : {}),
   };
   rememberGuest(guest);
   localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
 }
 
 /** La marca, si es de la cuenta que se acaba de abrir. Desde aquí es suya. */
-export function guestLinkFor(uid: string, fresh: boolean): PendingGuestLink | null {
+export function guestLinkFor(user: { id: string; email?: string | null }): PendingGuestLink | null {
   const pending = readPendingGuestLink();
   if (!pending) return null;
-  if (pending.account) return pending.account === uid ? pending : null;
-  // La dejó quien estaba entrando. Si hace rato de eso, no se sabe quién era: se pregunta, como por cualquier invitado.
-  if (fresh && !(Date.now() - Date.parse(pending.startedAt) < 30 * 60_000)) {
-    clearGuestLinkPending();
-    return null;
+  if (pending.account) return pending.account === user.id ? pending : null;
+  if (pending.email && pending.email === user.email?.trim().toLowerCase()) {
+    const mine = { ...pending, account: user.id };
+    localStorage.setItem(PENDING_KEY, JSON.stringify(mine));
+    return mine;
   }
-  const mine = { ...pending, account: uid };
-  localStorage.setItem(PENDING_KEY, JSON.stringify(mine));
-  return mine;
+  // Es de otra persona, o (las de antes de la 2.0.4) no dice de quién. A nadie se le suma nada sin preguntar: el invitado
+  // queda en la lista de los que se cerraron aquí, y de ahí se ofrece.
+  if (!pending.email) {
+    rememberGuest({ id: pending.guestId, username: pending.username, isGuest: true, createdAt: pending.createdAt });
+    clearGuestLinkPending();
+  }
+  return null;
+}
+
+/** De estas personas no queda ni el nombre: ni su vinculación a medias, ni su sitio en la pantalla de acceso. */
+export function forgetGuestLinks(ids: ReadonlySet<string>): void {
+  const pending = readPendingGuestLink();
+  if (pending && (ids.has(pending.guestId) || ids.has(pending.account ?? ''))) clearGuestLinkPending();
+  for (const id of ids) reopenGuest(id);
 }
 
 export function clearGuestLinkPending(): void {

@@ -17,7 +17,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { takeDeletedNotice } from '@/lib/account-deletion';
-import { clearGuestLinkPending, markGuestLinkPending } from '@/lib/guest-link';
+import { forgetGuestLinks, markGuestLinkPending } from '@/lib/guest-link';
 import { closedGuests, reopenGuest } from '@/lib/guest-migration';
 import { GUEST_NAME, usernameLabel } from '@/lib/enum-labels';
 import { flushEvents, trackEvent } from '@/lib/telemetry';
@@ -101,13 +101,14 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
   // guest-link.ts): sus datos pasan solos, sin archivos de por medio.
 
   /** Invitado que se vincula: lo suyo de uso sale y queda la marca de traslado. */
-  const prepareGuestLink = async (google: { picture?: string; firstNames?: string; lastNames?: string } = {}) => {
+  const prepareGuestLink = async (address?: string, google: { picture?: string; firstNames?: string; lastNames?: string } = {}) => {
     if (!linkGuest) return;
     await Promise.race([flushEvents().catch(() => 0), pause(3000)]);
-    markGuestLinkPending(linkGuest, google);
+    markGuestLinkPending(linkGuest, google, { email: address });
   };
+  /** No se entró: sigue siendo el invitado que tiene Frame abierta. */
   const abortGuestLink = () => {
-    if (linkGuest) clearGuestLinkPending();
+    if (linkGuest) forgetGuestLinks(new Set([linkGuest.id]));
   };
 
   // El cambio de vista (login -> app) lo dispara onAuthChange en el AppController.
@@ -143,7 +144,7 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
         return;
       }
       // Solo el nombre de usuario: nombres y apellidos, si hacen falta, se ponen en Ajustes.
-      await prepareGuestLink();
+      await prepareGuestLink(email);
       const { session, error } = await signUpWithEmail(email, password, username);
       // Sin sesión todavía (falta confirmar el correo): la marca se deja otra
       // vez cuando entre con su correo y contraseña desde este mismo recuadro.
@@ -161,7 +162,7 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
       return;
     }
 
-    await prepareGuestLink();
+    await prepareGuestLink(email);
     const { error } = await signInWithEmail(email, password);
     if (error) {
       abortGuestLink();
@@ -214,7 +215,7 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
         // Si hay Supabase, la identidad de Google también inicia la sesión
         // en la nube (el AppController hidrata el perfil desde esa sesión).
         if (isSupabaseConfigured && identity.idToken) {
-          await prepareGuestLink({ picture: identity.picture, firstNames: identity.givenName, lastNames: identity.familyName });
+          await prepareGuestLink(identity.email, { picture: identity.picture, firstNames: identity.givenName, lastNames: identity.familyName });
           if (IS_ANDROID) setGoogleStage('finishing');
           const { user, error } = await signInWithGoogleIdToken(identity.idToken);
           if (error) {

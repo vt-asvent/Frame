@@ -2,6 +2,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { wipeOldFiles } from '@/data/move-files';
 import { oldSongs } from '@/data/old-files';
 import { disconnectGoogle } from '@/lib/google/auth';
+import { forgetGuestLinks } from '@/lib/guest-link';
 import { guestsOf, profilesOnDevice } from '@/lib/profile-scope';
 import { forgetWireOf } from '@/lib/extensions/wire/relay';
 import { forgetAllExtensions } from '@/lib/extensions/store';
@@ -111,6 +112,7 @@ export async function wipeLocalAccountData(uid?: string): Promise<boolean> {
       // El perfil abierto era el suyo.
       doomed.push('userProfile', 'userProfile__corrupt', 'aether-auth');
       doomed.forEach((key) => localStorage.removeItem(key));
+      forgetGuestLinks(mine);
       // Y su carpeta: sus archivos y las copias de estos días.
       for (const id of mine) if (nativeStore()?.olvidar(id)) whole = false;
       window.sessionStorage.clear();
