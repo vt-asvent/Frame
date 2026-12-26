@@ -97,7 +97,12 @@ fn atender(mut quien: TcpStream, dist: PathBuf, puente: &Puente, lotes: &Lotes) 
                     if let Ok(politica) = std::env::var("POLITICA") {
                         mas += &format!("Content-Security-Policy: {}\r\n", puente.permiso(&politica));
                     }
-                    (200, "text/html; charset=utf-8", puente.pagina(&html, !resto.contains("ventana=2")).into_bytes())
+                    // Sin decir en qué está escrita: que el motor la lea bien es cosa de la página (pruebas/tildes.mjs). Y con `latin1`, una vez, la lee mal.
+                    let mal = FALLA.lock().unwrap().as_str() == "latin1";
+                    if mal {
+                        FALLA.lock().unwrap().clear();
+                    }
+                    (200, if mal { "text/html; charset=windows-1252" } else { "text/html" }, puente.pagina(&html, !resto.contains("ventana=2")).into_bytes())
                 }
             }
         };

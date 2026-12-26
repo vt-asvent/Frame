@@ -79,7 +79,7 @@ impl Puente {
         let todo = self.almacen.leer();
         let avisos: Vec<_> = todo.avisos.iter().map(|a| serde_json::json!({ "caja": a.caja, "de": a.de })).collect();
         let datos = serde_json::json!({
-            "llave": self.llave, "mudar": mudar, "viejo": self.almacen.queda_lo_viejo(), "n": todo.n, "mapa": todo.mapa, "avisos": avisos, "sinLeer": todo.sin_leer,
+            "tilde": "ñ", "llave": self.llave, "mudar": mudar, "viejo": self.almacen.queda_lo_viejo(), "n": todo.n, "mapa": todo.mapa, "avisos": avisos, "sinLeer": todo.sin_leer,
             "archivos": self.almacen.archivos(), "nombre": nombre_max(self.almacen.raiz()), "raiz": if cfg!(target_os = "android") { self.almacen.raiz().to_string_lossy() } else { "".into() },
         });
         inyectar(html, &datos.to_string(), &self.sello)
@@ -196,11 +196,13 @@ impl Puente {
     }
 }
 
-/// Los datos (JSON) y el puente, al principio de la cabecera.
+/// Los datos (JSON) y el puente, al principio de la cabecera. Y antes que ellos, en qué están escritos: la línea que lo dice va
+/// detrás, a megas de distancia, y el motor no la espera: leía mal todas las tildes hasta llegar a ella (2.0.4 y 2.0.5). `data-tilde` y
+/// `tilde`, una delante y otra detrás de los datos: con ellas el puente sabe que lo de en medio se leyó bien.
 pub fn inyectar(html: &str, datos: &str, sello: &str) -> String {
     // `<` solo puede estar dentro de un texto de JSON, y ahí se puede escribir así: nada cierra la etiqueta antes de tiempo.
     let datos = datos.replace('<', "\\u003c");
-    let pieza = format!("<script type=\"application/json\" id=\"frame-almacen\">{datos}</script><script nonce=\"{sello}\">{PUENTE_JS}</script>");
+    let pieza = format!("<meta charset=\"utf-8\"><script type=\"application/json\" id=\"frame-almacen\" data-tilde=\"ñ\">{datos}</script><script nonce=\"{sello}\">{PUENTE_JS}</script>");
     match html.find("<head>") {
         Some(i) => format!("{}{}{}", &html[..i + 6], pieza, &html[i + 6..]),
         None => format!("{pieza}{html}"),

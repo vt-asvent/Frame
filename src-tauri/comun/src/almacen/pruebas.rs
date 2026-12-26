@@ -728,6 +728,8 @@ fn la_mudanza_es_entera_y_una_sola_vez() {
     assert!(pagina.contains("\"mudar\":false") && pagina.contains("\"viejo\":true"));
     assert!(pagina.contains("[\\u003c/script>]") && !pagina.contains("[</script>]"));
     assert!(pagina.find("frame-almacen").unwrap() < pagina.find("<title>").unwrap());
+    // En qué está escrita, antes que nada y entre lo primero que mira el motor.
+    assert!(pagina.find("<meta charset=\"utf-8\">").is_some_and(|i| i < 1024 && i < pagina.find("frame-almacen").unwrap()));
     assert_eq!(p.pedir(&k, "guardar", &json!({ EQUIPO: [["tema", "claro"]] }).to_string()), "1");
     // Pasado un mes, lo del motor web ya no hace falta.
     fs::write(c.0.join("mudado"), (ahora_ms() - VIEJO_MS - 1).to_string()).unwrap();
