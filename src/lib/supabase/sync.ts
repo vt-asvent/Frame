@@ -1,5 +1,5 @@
 import { getSupabase } from './client';
-import { collectLocalData, applyLocalData, type LocalSnapshot } from '@/lib/storage-snapshot';
+import { collectLocalData, applyLocalData } from '@/lib/storage-snapshot';
 import {
   aheadKey,
   buildLocalState,
@@ -10,6 +10,7 @@ import {
   commitState,
   fingerprint,
   localStatePrint,
+  noteSent,
   nothingMissing,
   pendingEdits,
   readMarks,
@@ -141,6 +142,9 @@ const versionAfter = (now: string, previous: string | null | undefined): string 
 
 export const printOfLocal = (uid: string): string => fingerprint(JSON.stringify(collectLocalData(uid)));
 
+/** Lo que se guarda en la fila, sin lo que solo sirve aquí. */
+const rowOf = ({ data, meta, v }: SyncState): unknown => ({ data, meta, v });
+
 /** Con esto la base dice que el cambio no se puede poner solo (o que es de antes de la 0027): se sube la fila entera. */
 const WHOLE = /^(PGRST202|42883|P0001|22|54)/;
 
@@ -152,9 +156,21 @@ async function replaceRow(uid: string, now: SyncState, previous: string | null, 
     if (!error) return { written: data !== null, error: null };
     if (!WHOLE.test(error.code ?? '')) return { written: false, error: error.message };
   }
-  const row = supabase.from(TABLE).update({ data: now as unknown, updated_at: version }).eq('user_id', uid);
+  const row = supabase.from(TABLE).update({ data: rowOf(now), updated_at: version }).eq('user_id', uid);
   const { data, error } = await (previous === null ? row.is('updated_at', null) : row.eq('updated_at', previous)).select('user_id');
   return { written: !!data?.length, error: error?.message ?? null };
+}
+
+let note: (() => void) | null = null;
+/**
+ * `fn` corre justo antes de cada vistazo a lo de aquí: live-sync.ts anota lo que acaba de cambiar, con su hora y cómo estaba. Sin
+ * eso (no está en marcha), un cambio a la vez que el de otro equipo se junta igual, pero sin saber de dónde salió.
+ */
+export function beforeSync(fn: () => void): () => void {
+  note = fn;
+  return () => {
+    if (note === fn) note = null;
+  };
 }
 
 /** Un ciclo completo de sincronización: leer, fusionar y escribir. */
@@ -182,9 +198,8 @@ async function syncOnce(uid: string): Promise<SyncResult> {
     return { ok: false, applied: false, error: tr('Sesión inválida.') };
   }
 
-  /** Lo que un intento anterior de este ciclo ya pudo subir. */
-  let sent: LocalSnapshot | null = null;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    note?.();
     const localData = collectLocalData(uid);
     const localPrint = fingerprint(JSON.stringify(localData));
 
@@ -223,7 +238,7 @@ async function syncOnce(uid: string): Promise<SyncResult> {
     //     marcas nuevas ES la fusión. No hace falta bajar nada. ---
     if (remoteUnchanged && cursor) {
       // Con lo que la nube tiene de versiones más nuevas: subir sin ello lo borraría.
-      const local = withForeign(uid, buildLocalState(uid, localData, now, sent));
+      const local = withForeign(uid, buildLocalState(uid, localData, now));
       const print = statePrint(local);
       // Lo de aquí solo cambió de forma (el orden de una lista, al reescribirla
       // la interfaz): la nube ya tiene exactamente esto.
@@ -234,6 +249,7 @@ async function syncOnce(uid: string): Promise<SyncResult> {
       const version = versionAfter(now, probedAt);
       // Lo que llegó por el canal y la nube aún no tiene (quien lo mandó no ha subido) no se sabe señalar: va entera.
       const synced = localStorage.getItem(aheadKey(uid)) ? null : syncedPrints(uid);
+      noteSent(uid, local);
       const { written, error } = await replaceRow(uid, local, probedAt, version, synced && patchBetween(synced, readMarks(uid), local));
       if (error) return { ok: false, applied: false, error };
       if (written) {
@@ -256,7 +272,7 @@ async function syncOnce(uid: string): Promise<SyncResult> {
     // Lo mismo tras la lectura: datos y contabilidad del mismo instante.
     if (printOfLocal(uid) !== localPrint) continue;
     now = cloudIso();
-    const local = withForeign(uid, buildLocalState(uid, localData, now, sent));
+    const local = withForeign(uid, buildLocalState(uid, localData, now));
     const remote = row ? normalizeRemote(row.data, row.updated_at) : null;
     if (remote) dropSilentlyDeleted(uid, local, remote, cursor?.remoteAt ?? null, now);
     const version = versionAfter(now, row?.updated_at);
@@ -264,12 +280,13 @@ async function syncOnce(uid: string): Promise<SyncResult> {
     // Lo fusionado ya es lo que hay en la nube: nada que escribir.
     const mergedPrint = statePrint(merged);
     const alreadyThere = remote !== null && mergedPrint === statePrint(remote);
+    if (!alreadyThere) noteSent(uid, local);
 
     if (!row) {
       // Primera vez para este usuario. `insert` y no `upsert`: si otro equipo estrenó
       // la cuenta entre la lectura y esto, un `upsert` le pisaba entero lo que acababa
       // de subir. 23505: la fila ya existe; se lee y se fusiona, como con cualquier adelanto.
-      const { error } = await supabase.from(TABLE).insert({ user_id: uid, data: merged as unknown, updated_at: version });
+      const { error } = await supabase.from(TABLE).insert({ user_id: uid, data: rowOf(merged), updated_at: version });
       if (error?.code === '23505' && attempt < MAX_ATTEMPTS) {
         await new Promise((resolve) => setTimeout(resolve, 150 * attempt));
         continue;
@@ -297,7 +314,6 @@ async function syncOnce(uid: string): Promise<SyncResult> {
     // lo tiene en memoria, pero el disco y la foto de referencia no, y en la
     // vuelta siguiente se daría por borrado). Se repite el ciclo con lo nuevo.
     if (printOfLocal(uid) !== localPrint) {
-      sent = localData;
       if (attempt === MAX_ATTEMPTS) {
         return { ok: false, applied: false, error: tr('Los datos cambiaron mientras se sincronizaba; se reintentará luego.') };
       }
@@ -306,7 +322,7 @@ async function syncOnce(uid: string): Promise<SyncResult> {
 
     // El resultado fusionado manda también en local: así este dispositivo ve
     // enseguida lo que hizo el otro, sin esperar a una bajada aparte.
-    const outcome = applyLocalData(uid, merged.data as LocalSnapshot);
+    const outcome = applyLocalData(uid, merged.data);
     if (!outcome.ok) {
       // Sin espacio en disco NO se da por sincronizado: fijar la foto de
       // referencia sobre un volcado a medias convertiría lo que faltó en

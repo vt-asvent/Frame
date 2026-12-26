@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useCourse } from '@/context/CourseContext';
 import { askToReconnect, useConnectionState } from '@/lib/connection-status';
 import { agoMs, forgetDevice, repairAllDevices, setDevicesOpen, stateOf, useDevices, type DeviceRow, type DeviceState, type IssueKind } from '@/lib/devices';
-import { deviceId } from '@/lib/sync-delta';
+import { deviceId } from '@/lib/sync-versions';
 import { dateLocale, tr, trc } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 

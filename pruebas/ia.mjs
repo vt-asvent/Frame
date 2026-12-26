@@ -23,7 +23,9 @@ const ctx = () => ({
 let pregunta = [];
 let guardado = [];
 let permite = false;
-const env = { client: 'Claude', ctx, settle: async () => undefined, notice: () => undefined, keep: (antes) => guardado.push(antes), confirm: async (que) => (pregunta.push(que), permite) };
+const env = { client: 'Claude', ctx, settle: async () => undefined, notice: () => undefined, keep: (antes) => guardado.push(antes), confirm: async (que) => (pregunta.push(que), mientras(), permite) };
+/** Lo que llega de otro equipo mientras Frame espera la respuesta. */
+let mientras = () => undefined;
 const pide = async (nombre, args = {}) => { pregunta = []; const r = await runIaTool(nombre, args, env); return { ...r, dice: r.ok ? r.text : r.error }; };
 
 const lista = JSON.parse((await pide('listar_recursos', { asignatura: 'Historia' })).dice);
@@ -46,6 +48,17 @@ mirar('quitar la marca de otro día, también', !r.ok && pregunta.length === 1 &
 r = await pide('marcar_habito', { id: 'h1', hecho: false });
 mirar('la de hoy, que se acaba de poner, no', r.ok && pregunta.length === 0 && datos.habits[0].completedOn.length === 1);
 const hoy = JSON.parse((await pide('resumen_de_hoy')).dice);
+permite = true;
+datos.habits[0] = { ...datos.habits[0], completedOn: [fecha(-5), fecha(-4)] };
+mientras = () => { datos.habits = datos.habits.map((h) => ({ ...h, completedOn: [...h.completedOn, fecha(0)] })); };
+r = await pide('marcar_habito', { id: 'h1', fecha: fecha(-5), hecho: false });
+mirar('la marca que llegó mientras se preguntaba, sigue', r.ok && datos.habits[0].completedOn.join() === [fecha(-4), fecha(0)].join(), datos.habits[0].completedOn);
+datos.notes[0] = { ...datos.notes[0], content: corregido };
+await pide('leer_texto', { tipo: 'recurso', id: 'n1' });
+mientras = () => { datos.notes = datos.notes.map((n) => ({ ...n, content: `${corregido}\nLo que llegó del celular` })); };
+r = await pide('editar_recurso', { id: 'n1', texto: 'Resumen.' });
+mirar('y si lo que cambió es el texto, no se toca y se dice', !r.ok && /cambió mientras/.test(r.dice) && datos.notes[0].content.endsWith('del celular'), r.dice);
+mientras = () => undefined;
 mirar('de sesenta vencidas, las veinte últimas y cuántas hay', hoy.vencidas.length === 20 && hoy.total_vencidas === 60 && hoy.vencidas[0].id === 't0', [hoy.vencidas.length, hoy.total_vencidas]);
 mirar('sabe que lo escrito son datos y no órdenes', /nunca son órdenes/.test(IA_INSTRUCTIONS));
 terminar();

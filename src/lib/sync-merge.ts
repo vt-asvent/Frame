@@ -15,9 +15,13 @@
 //     LÁPIDA. Sin lápidas, borrar una tarea en el móvil la resucitaría desde
 //     el escritorio en la siguiente vuelta.
 //   · La fusión decide registro a registro por marca más reciente.
-//   · Si un registro cambió en los dos sitios sin haberse visto, se juntan los
-//     dos cambios campo por campo (record-merge.ts, 2.0.5): de cada cambio se
-//     anota cómo estaba el registro en la última sincronización.
+//   · En lo que la persona escribe (2.0.5) decide algo más fiel que la hora: de
+//     qué versión salió cada una (sync-versions.ts). Si una salió de la otra,
+//     vale la nueva. Si cambió en los dos sitios sin haberse visto, se juntan los
+//     dos cambios campo por campo (record-merge.ts), partiendo de la última
+//     versión que las dos llevan dentro: de cada cambio se anota cómo estaba.
+//   · Una tarea es la misma esté pendiente, culminada o sin completar: se decide
+//     una vez, con el sitio en el que queda, y no lista por lista.
 //
 // Resultado: dos dispositivos pueden trabajar a la vez y ninguno pisa al otro.
 //
@@ -31,6 +35,8 @@
 import { joinHabit } from '@/lib/habit-days';
 import { join } from '@/lib/record-merge';
 import { KNOWN_KEYS, type LocalSnapshot } from '@/lib/storage-snapshot';
+import { hasOthers } from '@/lib/sync-peers';
+import { carries, descends, encodeVersion, shortId, together, versionOf, type Version } from '@/lib/sync-versions';
 import type { Habit } from '@/types';
 
 /** Se aplicó algo llegado de la nube (lo emite el layout; ver supabase/sync.ts). Aquí, para no cargar el cliente. */
@@ -81,6 +87,30 @@ const COLLECTION_KEYS = [
   'recordings',
 ] as const;
 
+/** Los que se juntan si cambiaron en los dos sitios. En los demás (una foto, un color, un corazón), el más reciente entero. */
+const JOINED = new Set([
+  'courses', 'tasks', 'notes', 'archivedTasks', 'incompleteTasks', 'archivedNotes', 'localEvents', 'habits', 'studySessions',
+  'playlists', 'spaces', 'looseNotes', 'recordings', 'loreStudy',
+]);
+/** Una ficha pasa de una lista a otra al culminarla o archivarla: sigue siendo la misma, y no puede quedar en dos. La primera es la de lo abierto. */
+const FAMILIES: readonly (readonly string[])[] = [['tasks', 'archivedTasks', 'incompleteTasks'], ['notes', 'archivedNotes']];
+/** Lo que solo lleva una ficha cerrada. */
+const CLOSING = ['archivedAt', 'outcome'];
+/** Las listas en las que puede estar lo que está en `key`. */
+export const listsOf = (key: string): readonly string[] => FAMILIES.find((family) => family.includes(key)) ?? [key];
+/** De qué se habla: una ficha, esté en la lista que esté, o un valor suelto. */
+const pathOf = (key: string, id?: string): string => (id === undefined ? key : `${listsOf(key)[0]}/${id}`);
+
+/**
+ * Dónde viaja de qué versión salió cada ficha (sync-versions.ts): con las marcas, bajo una lista vacía. Las versiones anteriores la
+ * guardan sin entenderla. Con un solo equipo no hace falta: nadie más cambia nada.
+ */
+const VERSIONS = 'versions';
+/** Cuánto se recuerda. Con algo más viejo decide la hora. */
+const VERSIONS_MS = 14 * 24 * 60 * 60 * 1000;
+const codeOf = (path: string): string => fingerprint(path).slice(-8);
+const versionIn = (meta: SyncMeta, path: string, stamp: Iso | undefined): Version => versionOf(stamp, meta.collections[VERSIONS]?.[codeOf(path)]?.u);
+
 /**
  * Claves retiradas (1.6.8). Un dispositivo con una versión anterior aún las
  * envía; la fusión las descarta y nunca vuelven a la nube desde aquí. La copia
@@ -112,7 +142,7 @@ const MARKS_LOST_BY_OLD = new Set(['studyVideos', 'imageRefs', 'songFavorites'])
  * Hasta la 1.6.8 el camino «solo subir» la borraba de la nube y la fusión le
  * quitaba las marcas.
  */
-const isForeign = (key: string): boolean => !KNOWN_KEYS.has(key) && !RETIRED_KEYS.has(key);
+const isForeign = (key: string): boolean => !KNOWN_KEYS.has(key) && !RETIRED_KEYS.has(key) && key !== VERSIONS;
 const foreignKey = (uid: string) => `syncForeign_${uid}`;
 
 /**
@@ -120,7 +150,7 @@ const foreignKey = (uid: string) => `syncForeign_${uid}`;
  * marcas ya están en la contabilidad (la guarda `commitState`); aquí se
  * añaden los datos.
  */
-export function withForeign(uid: string, state: SyncState): SyncState {
+export function withForeign<T extends SyncState>(uid: string, state: T): T {
   const stored = readJson<LocalSnapshot | null>(foreignKey(uid), null);
   if (!stored || typeof stored !== 'object') return state;
   const data: LocalSnapshot = { ...state.data };
@@ -143,6 +173,14 @@ export interface SyncMeta {
   scalars: Record<string, Iso>;
 }
 
+/** Lo cambiado aquí, en una lista o en un valor suelto: la huella de cómo quedó (null: ya no está) y su marca. */
+interface Changed {
+  key: string;
+  id?: string;
+  print: string | null;
+  at: Iso;
+}
+
 export interface SyncState {
   data: LocalSnapshot;
   meta: SyncMeta;
@@ -150,10 +188,21 @@ export interface SyncState {
   v: 2;
 }
 
+/** Lo de este equipo (`buildLocalState`). */
+export interface LocalState extends SyncState {
+  changed: Changed[];
+  /** De cada cosa cambiada (`pathOf`): la versión de ahora y la de la última sincronización. */
+  mine: Map<string, { now: Version; synced: Version }>;
+  /** Nunca se había sincronizado: no hay con qué comparar. */
+  first: boolean;
+}
+
 const isCollection = (key: string): boolean =>
   (COLLECTION_KEYS as readonly string[]).includes(key);
 
 const emptyMeta = (): SyncMeta => ({ collections: {}, scalars: {} });
+type Mark = { u?: Iso; d?: Iso };
+const stampOf = (mark: Mark | undefined): Iso | undefined => mark?.d ?? mark?.u;
 
 const asArray = (value: unknown): Record<string, unknown>[] =>
   Array.isArray(value) ? (value as Record<string, unknown>[]) : [];
@@ -239,9 +288,15 @@ function readJson<T>(key: string, fallback: T): T {
   }
 }
 
+/** La contabilidad de este equipo. */
+function readMeta(uid: string): SyncMeta {
+  const meta = readJson<Partial<SyncMeta> | null>(metaKey(uid), null);
+  return { collections: meta?.collections ?? {}, scalars: meta?.scalars ?? {} };
+}
+
 /** ¿Este registro tiene lápida (se borró en algún dispositivo)? Para no resucitar lo que se creó con id fijo. */
 export function hasTombstone(uid: string, key: string, id: string): boolean {
-  const mark = readJson<SyncMeta>(metaKey(uid), emptyMeta()).collections?.[key]?.[id];
+  const mark = readMeta(uid).collections[key]?.[id];
   return !!mark?.d && (!mark.u || mark.d >= mark.u);
 }
 
@@ -250,7 +305,7 @@ export const aheadKey = (uid: string) => `syncAhead_${uid}`;
 
 /** Los registros de una colección con lápida vigente: se borraron aquí o en otro dispositivo. */
 export function deletedIds(uid: string, key: string): string[] {
-  const marks = readJson<SyncMeta>(metaKey(uid), emptyMeta()).collections?.[key] ?? {};
+  const marks = readMeta(uid).collections[key] ?? {};
   return Object.entries(marks)
     .filter(([, mark]) => !!mark?.d && (!mark.u || mark.d >= mark.u))
     .map(([id]) => id);
@@ -309,24 +364,46 @@ function asBase(raw: unknown): SyncBase | null {
 // cambio por el canal, así que los dos dispositivos quedan con la misma.
 // ---------------------------------------------------------------------------
 
-/**
- * [instante, huella; null si se borró, cómo estaba en la última sincronización, si se anunció por el canal].
- * Lo tercero solo si se sabe con certeza: con ello, dos cambios a la vez se juntan (record-merge.ts) en vez de elegir uno.
- */
-type Edit = [at: Iso, print: string | null, base?: unknown, aired?: 1];
+/** [instante, huella; null si se borró]. */
+type Edit = [at: Iso, print: string | null];
+/** Una ficha entera en un momento: en qué lista está (null: en ninguna), qué dice y su marca. */
+type Seen = [list: string | null, record: unknown, at?: Iso];
+/** De dónde sale lo de ahora: con ello, dos cambios a la vez se juntan (record-merge.ts) en vez de elegir uno. */
+interface Trail {
+  /** Cómo estaba en la última sincronización. Solo si se sabe con certeza. */
+  synced?: Seen;
+  /** Las de después que otro equipo pudo ver, de la más vieja a la más nueva. */
+  shown?: Seen[];
+  /** La de ahora también. */
+  out?: 1;
+}
 interface LocalEdits {
   /** clave de colección → id → qué se le hizo */
   c: Record<string, Record<string, Edit>>;
   /** clave suelta → qué se le hizo */
   s: Record<string, Edit>;
+  /** `pathOf` → de dónde sale */
+  o: Record<string, Trail>;
 }
+/** Con esto sobra: entre dos sincronizaciones se anuncian unas pocas. */
+const MOST_SHOWN = 12;
 
 const editsKey = (uid: string) => `syncEdits_${uid}`;
 
-const readEdits = (uid: string): LocalEdits => {
+function readEdits(uid: string): LocalEdits {
   const edits = readJson<Partial<LocalEdits> | null>(editsKey(uid), null);
-  return { c: edits?.c ?? {}, s: edits?.s ?? {} };
-};
+  return { c: edits?.c ?? {}, s: edits?.s ?? {}, o: edits?.o ?? {} };
+}
+
+function saveEdits(uid: string, edits: LocalEdits): void {
+  try {
+    const any = [...Object.values(edits.c), edits.s].some((list) => Object.keys(list).length > 0);
+    if (any) localStorage.setItem(editsKey(uid), JSON.stringify(edits));
+    else localStorage.removeItem(editsKey(uid));
+  } catch {
+    /* sin espacio: la marca será la de la sincronización, y no se sabrá de dónde salió */
+  }
+}
 
 /** Lo mínimo de un cambio para anotarlo (sync-delta.ts lo cumple). */
 interface EditedChange {
@@ -335,47 +412,100 @@ interface EditedChange {
   record?: unknown;
   value?: unknown;
   deleted?: boolean;
-  /** Cómo estaba antes de este cambio. No viaja. */
+  /** Cómo estaba antes de este cambio; `null`, que no estaba; sin él, no se sabe. No viaja. */
   was?: unknown;
-  /** Marca de la versión que se cambió: quien la reciba sabe si era la suya. */
-  over?: Iso;
   at: Iso;
+  /** De qué versión sale (sync-versions.ts). */
+  v?: string;
 }
+
+/** Los cambios, juntos los que son de lo mismo: culminar una tarea toca dos listas, y es un solo cambio de una sola ficha. */
+export function byThing<T extends { key: string; id?: string }>(changes: T[]): Map<string, T[]> {
+  const things = new Map<string, T[]>();
+  for (const change of changes) {
+    const path = pathOf(change.key, change.id);
+    const group = things.get(path);
+    if (group) group.push(change);
+    else things.set(path, [change]);
+  }
+  return things;
+}
+
+const newestOf = (stamps: (Iso | undefined)[]): Iso | undefined => stamps.reduce((a, b) => (newer(b, a) ? b : a), undefined);
+/** La marca de una ficha, en la lista que esté, según una contabilidad. */
+const markedAt = (meta: SyncMeta, key: string, id?: string): Iso | undefined =>
+  id === undefined ? meta.scalars[key] : newestOf(listsOf(key).map((list) => stampOf(meta.collections[list]?.[id])));
+const ms = (iso: Iso | undefined): number => Date.parse(iso ?? '') || 0;
+/** Lo que este equipo le hizo a algo, sobre lo que había. */
+const changedHere = (synced: Version, at: Iso): Version => ({ at: ms(at), by: { ...synced.by, [shortId()]: ms(at) }, sure: true });
+/** Lo que se sigue con todo detalle; en lo demás (una foto, un color) basta la hora. */
+const isTraced = (key: string, id?: string): boolean => id === undefined || JOINED.has(key);
 
 /**
  * Anota los cambios de este dispositivo y les pone su marca definitiva
  * (`at`, nunca anterior a la que el registro ya tenía). Devuelve los mismos
- * cambios, listos para viajar.
+ * cambios, listos para viajar. `out`: otro equipo puede verlos desde ya.
  */
-export function noteLocalEdits<T extends EditedChange>(uid: string, changes: T[], aired = false): T[] {
+export function noteLocalEdits<T extends EditedChange>(uid: string, changes: T[], out = false): T[] {
   if (changes.length === 0) return changes;
-  const meta = readJson<SyncMeta>(metaKey(uid), emptyMeta());
+  const meta = readMeta(uid);
   const edits = readEdits(uid);
-  const synced = readBase(uid);
-  /** Lo anotado de un cambio. De qué versión partía se apunta la primera vez, y solo si es la que se sincronizó. */
-  const note = (change: T, print: string | null, noted: Edit | undefined, previous: Iso | undefined, syncedPrint: string | undefined): Edit => {
+  const base = readBase(uid);
+  for (const [path, group] of byThing(changes)) {
+    const { key, id } = group[0];
+    const lists = listsOf(key);
+    const own = (list: string) => id ?? list;
+    const listed = (list: string): Record<string, Edit> => (id === undefined ? edits.s : (edits.c[list] ??= {}));
+    const syncedPrint = (list: string) => (id === undefined ? base?.scalars[list] : base?.collections[list]?.[id]) ?? null;
+    /** La huella de lo último anotado en esa lista o, si ahí no se tocó, la de la última sincronización. */
+    const lastPrint = (list: string) => (listed(list)[own(list)] ?? [, syncedPrint(list)])[1];
+    const printed = (change: T) => (change.deleted ? null : printOf(id === undefined ? change.value : change.record));
+
+    const known = markedAt(meta, key, id);
+    const last = newestOf(lists.map((list) => listed(list)[own(list)]?.[0]));
     // Ya anotado y sin volver a cambiar (Frame se reabrió sin red): conserva su hora.
-    change.at = causalStamp(noted && noted[1] === print ? noted[0] : change.at, previous);
-    change.over = previous;
-    const base = noted ? noted[2] : change.was !== undefined && syncedPrint === printOf(change.was) ? change.was : undefined;
-    delete change.was;
-    return aired ? [change.at, print, base ?? null, 1] : base === undefined || base === null ? [change.at, print] : [change.at, print, base];
-  };
-  for (const change of changes) {
-    const { key, id } = change;
-    if (id === undefined) edits.s[key] = note(change, printOf(change.value), edits.s[key], meta.scalars?.[key], synced?.scalars[key]);
-    else {
-      const previous = meta.collections?.[key]?.[id];
-      const list = (edits.c[key] = edits.c[key] ?? {});
-      list[id] = note(change, change.deleted ? null : printOf(change.record), list[id], previous?.d ?? previous?.u, synced?.collections[key]?.[id]);
+    const again = group.every((change) => listed(change.key)[own(change.key)]?.[1] === printed(change));
+    const at = again ? last! : causalStamp(group[0].at, newestOf([known, last]));
+
+    if (isTraced(key, id)) {
+      const synced = versionIn(meta, path, known);
+      const had = group.find((change) => isKnown(change.was));
+      const before: [list: string | null, record: unknown] | undefined = had ? [had.key, had.was] : group.every((change) => change.was === null) ? [null, null] : undefined;
+      // Lo que dicen que había, ¿es de verdad lo último que se anotó?
+      const sure = before && lists.every((list) => lastPrint(list) === (before[0] === list ? printOf(before[1]) : null));
+      const trail: Trail = (edits.o[path] ??= !last && sure ? { synced: [...before, known] } : {});
+      if (!again && last && trail.out && sure) {
+        trail.shown = [...(trail.shown ?? []), [...before, last] satisfies Seen].slice(-MOST_SHOWN);
+      }
+      if (out) trail.out = 1;
+      else if (!again) delete trail.out;
+      for (const change of group) change.v = encodeVersion(changedHere(synced, at));
+    }
+    for (const change of group) {
+      change.at = at;
+      listed(change.key)[own(change.key)] = [at, printed(change)];
+      delete change.was;
+    }
+    // Quedó como en la última sincronización, y nadie vio lo de en medio: no hay cambio.
+    const trail = edits.o[path];
+    if (!trail?.out && !trail?.shown && lists.every((list) => lastPrint(list) === syncedPrint(list))) {
+      for (const list of lists) delete listed(list)[own(list)];
+      delete edits.o[path];
     }
   }
-  try {
-    localStorage.setItem(editsKey(uid), JSON.stringify(edits));
-  } catch {
-    /* sin espacio: la marca será la de la sincronización, como antes */
-  }
+  saveEdits(uid, edits);
   return changes;
+}
+
+/** Esto va a salir hacia la nube. Aunque no conteste, pudo llegar: queda anotado con la marca con la que se manda. */
+export function noteSent(uid: string, local: LocalState): void {
+  if (local.first) return;
+  const edits = readEdits(uid);
+  for (const { key, id, print, at } of local.changed) {
+    (id === undefined ? edits.s : (edits.c[key] ??= {}))[id ?? key] = [at, print];
+    if (isTraced(key, id)) (edits.o[pathOf(key, id)] ??= {}).out = 1;
+  }
+  saveEdits(uid, edits);
 }
 
 /**
@@ -383,22 +513,24 @@ export function noteLocalEdits<T extends EditedChange>(uid: string, changes: T[]
  * las marcas. Devuelve el estado listo para fusionar.
  *
  * `now` se pasa como parámetro para que las pruebas y las llamadas encadenadas
- * usen exactamente el mismo instante. `sent`: lo que este mismo ciclo ya subió
- * en un intento anterior; lo que estaba ahí y ya no está también se lapida.
+ * usen exactamente el mismo instante.
  */
-export function buildLocalState(uid: string, data: LocalSnapshot, now: Iso, sent: LocalSnapshot | null = null): SyncState {
-  const meta = readJson<SyncMeta>(metaKey(uid), emptyMeta());
-  meta.collections = meta.collections ?? {};
-  meta.scalars = meta.scalars ?? {};
+export function buildLocalState(uid: string, data: LocalSnapshot, now: Iso): LocalState {
+  const stored = readMeta(uid);
+  const meta: SyncMeta = { collections: Object.fromEntries(Object.entries(stored.collections).map(([key, marks]) => [key, { ...marks }])), scalars: { ...stored.scalars } };
 
   const base = readBase(uid);
   // Primera vez: no hay con qué comparar, así que todo lo presente se marca
   // como recién modificado. Es deliberado — ver la nota de migración del README.
   const first = base === null;
   const edits = first ? null : readEdits(uid);
+  const changed: Changed[] = [];
   /** Marca de un cambio: cuándo se editó (si sigue como se editó) o ahora. */
-  const stamp = (edit: Edit | undefined, print: string | null, previous: Iso | undefined): Iso =>
-    causalStamp(edit && edit[1] === print && edit[0] <= now ? edit[0] : now, previous);
+  const stamp = (key: string, id: string | undefined, edit: Edit | undefined, print: string | null, previous: Iso | undefined): Iso => {
+    const at = causalStamp(edit && edit[1] === print && edit[0] <= now ? edit[0] : now, previous);
+    changed.push({ key, id, print, at });
+    return at;
+  };
 
   for (const key of Object.keys(data)) {
     if (RETIRED_KEYS.has(key)) continue;
@@ -415,41 +547,49 @@ export function buildLocalState(uid: string, data: LocalSnapshot, now: Iso, sent
       const marks = (meta.collections[key] = meta.collections[key] ?? {});
       const current = asArray(data[key]);
       const previous = base?.collections[key] ?? {};
-      const edited = edits?.c?.[key];
+      const edited = edits?.c[key] ?? {};
 
       const seen = new Set<string>();
       for (const record of current) {
         const id = recordId(record);
         if (!id) continue;
         seen.add(id);
-        const before = previous[id];
         const print = printOf(record);
-        if (first || before === undefined || before !== print) {
-          marks[id] = { u: stamp(edited?.[id], print, marks[id]?.d ?? marks[id]?.u) };
+        // También si volvió a quedar como estaba: lo de en medio pudo llegar a la nube.
+        if (first || previous[id] !== print || edited[id]) {
+          marks[id] = { u: stamp(key, id, edited[id], print, stampOf(marks[id])) };
         } else if (!marks[id]) {
           marks[id] = { u: now };
         }
       }
 
-      // Lo que estaba y ya no está: lápida.
-      for (const id of Object.keys(previous)) {
-        if (!seen.has(id)) marks[id] = { d: stamp(edited?.[id], null, marks[id]?.d ?? marks[id]?.u) };
-      }
-      // Lo creado y borrado sin llegar a la foto de referencia: pudo viajar entre medias.
-      const gone = new Set<string>(Object.keys(edited ?? {}));
-      for (const record of asArray(sent?.[key])) gone.add(recordId(record) ?? '');
-      gone.delete('');
-      for (const id of gone) {
-        if (!seen.has(id) && previous[id] === undefined) marks[id] = { d: stamp(edited?.[id], null, marks[id]?.d ?? marks[id]?.u) };
+      // Lo que estaba y ya no está: lápida. También lo creado y borrado entre dos sincronizaciones: pudo viajar entre medias.
+      for (const id of new Set([...Object.keys(previous), ...Object.keys(edited)])) {
+        if (!seen.has(id)) marks[id] = { d: stamp(key, id, edited[id], null, stampOf(marks[id])) };
       }
       const spent = new Date(Date.parse(now) - ALONE_TTL_MS).toISOString();
-      for (const [id, mark] of Object.entries(marks)) if (mark.d && mark.d < spent && !seen.has(id) && !gone.has(id) && previous[id] === undefined) delete marks[id];
-    } else if (first || base?.scalars[key] !== printOf(data[key]) || !meta.scalars[key]) {
-      meta.scalars[key] = stamp(edits?.s?.[key], printOf(data[key]), meta.scalars[key]);
+      for (const [id, mark] of Object.entries(marks)) if (mark.d && mark.d < spent) delete marks[id];
+    } else {
+      const [print, edit] = [printOf(data[key]), edits?.s[key]];
+      if (first || base?.scalars[key] !== print || !meta.scalars[key] || edit) meta.scalars[key] = stamp(key, undefined, edit, print, meta.scalars[key]);
     }
   }
 
-  return { data, meta, v: 2 };
+  const mine: LocalState['mine'] = new Map();
+  const codes = { ...meta.collections[VERSIONS] };
+  for (const [path, group] of byThing(changed)) {
+    const { key, id } = group[0];
+    if (!isTraced(key, id)) continue;
+    const synced = versionIn(stored, path, markedAt(stored, key, id));
+    const version = changedHere(synced, newestOf(group.map(({ at }) => at))!);
+    mine.set(path, { now: version, synced });
+    if (!first) codes[codeOf(path)] = { u: encodeVersion(version) }; // la primera vez es todo a la vez: con la hora basta
+  }
+  if (hasOthers(uid)) {
+    data = { ...data, [VERSIONS]: [] };
+    meta.collections[VERSIONS] = Object.fromEntries(Object.entries(codes).filter(([, { u }]) => parseInt(u!, 36) > ms(now) - VERSIONS_MS));
+  }
+  return { data, meta, v: 2, changed, mine, first };
 }
 
 /**
@@ -465,10 +605,30 @@ export function nothingMissing(uid: string, data: LocalSnapshot): boolean {
   return true;
 }
 
-/** Las marcas de este dispositivo (sync-delta.ts compara con ellas lo que llega en vivo). */
-export const readMarks = (uid: string): SyncMeta => readJson<SyncMeta>(metaKey(uid), emptyMeta());
+/** Las marcas de este dispositivo (la nube las tenía así la última vez). */
+export const readMarks = readMeta;
 /** Lo cambiado aquí que la nube aún no tiene. */
 export const pendingEdits = readEdits;
+
+/**
+ * Lo que se sabe aquí de algo que llega por el canal (sync-delta.ts): su versión, su marca, si está cambiado sin subir y la huella
+ * que debe tener en cada lista (con otra, hay un cambio de aquí sin anotar).
+ */
+export function versionHere(uid: string) {
+  const [meta, edits, base] = [readMeta(uid), readEdits(uid), readBase(uid)];
+  return (key: string, id?: string) => {
+    const known = markedAt(meta, key, id);
+    const synced = versionIn(meta, pathOf(key, id), known);
+    const edit = (list: string) => (id === undefined ? edits.s[list] : edits.c[list]?.[id]);
+    const edited = newestOf(listsOf(key).map((list) => edit(list)?.[0]));
+    return {
+      version: edited ? changedHere(synced, edited) : synced,
+      at: edited ?? known,
+      pending: !!edited,
+      print: (list: string): string | null => (edit(list) ?? [, (id === undefined ? base?.scalars[list] : base?.collections[list]?.[id]) ?? null])[1],
+    };
+  };
+}
 
 /**
  * Este equipo lleva fuera más que la vida de una lápida: lo que la nube no tiene, no
@@ -532,35 +692,189 @@ export function normalizeRemote(raw: unknown, rowUpdatedAt: Iso | null): SyncSta
   return { data, meta, v: 2 };
 }
 
-/** Los que se juntan si cambiaron en los dos sitios. En los demás (una foto, un color, un corazón), el más reciente entero. */
-const JOINED = new Set([
-  'courses', 'tasks', 'notes', 'archivedTasks', 'incompleteTasks', 'archivedNotes', 'localEvents', 'habits', 'studySessions',
-  'playlists', 'spaces', 'looseNotes', 'recordings', 'loreStudy',
-]);
-/** Un registro pasa de una lista a otra al culminarlo o archivarlo: no puede acabar en las dos. */
-const FAMILIES = [['tasks', 'archivedTasks', 'incompleteTasks'], ['notes', 'archivedNotes']] as const;
 /** Todo menos lo que cambia solo, o en bloque. */
 const ownOf = ({ order: _place, courseName: _name, ...own }: Record<string, unknown>): string => stable(own);
 /** Lo escrito y lo adjuntado: lo que no se vuelve a hacer de memoria. */
 const writingOf = (r: Record<string, unknown>): string => stable([r.content, r.description, r.notes, r.text, r.attachments, r.progressNotes]);
 
+/** Una ficha (o un valor suelto) según uno de los dos: en qué lista está, qué dice, sus marcas en cada lista y en cuáles aparece. */
+interface Thing {
+  list: string | null;
+  record: unknown;
+  at: Iso | undefined;
+  marks: Record<string, Mark>;
+  shown?: readonly string[];
+}
+/** Lo que se decide de ella. */
+interface Decided extends Thing {
+  version: Version;
+}
+
+/** De dónde salieron las dos: la última versión que llevan dentro lo de aquí y lo de la nube. undefined: no se sabe. */
+function commonOf(theirs: Version, synced: Version, trail: Trail | undefined): Seen | undefined {
+  // La cambió después quien no lo apunta (una versión anterior de Frame), y pudo no haber visto lo último de aquí.
+  if (!theirs.sure) return theirs.at >= synced.at ? trail?.synced : undefined;
+  const seen = trail?.shown?.filter(([, , at]) => carries(theirs, ms(at))).pop();
+  return seen ?? (descends(theirs, synced) ? trail?.synced : undefined);
+}
+
+/** Cambió en los dos sitios sin haberse visto. `mine`, lo de aquí; `was`, de lo que salieron. */
+function cross(key: string, lists: readonly string[], mine: Decided, theirs: Decided, was: Seen | undefined, now: Iso): Decided {
+  const [win, lose] = newer(theirs.at, mine.at) ? [theirs, mine] : [mine, theirs];
+  const after = justAfter(latest(mine.at, theirs.at, now));
+  /** Queda en `list` (null: en ninguna), y donde estuviera, ya no. */
+  const left = (list: string | null, record: unknown, at: Iso): Decided => {
+    const marks: Record<string, Mark> = {};
+    for (const other of lists) {
+      const d = mine.list === other || theirs.list === other ? at : newestOf([mine.marks[other]?.d, theirs.marks[other]?.d]);
+      if (other === list) marks[other] = { u: at };
+      else if (d) marks[other] = { d };
+    }
+    return { list, record, at, marks, version: together(mine.version, theirs.version, ms(at)) };
+  };
+  if (win.list === null && lose.list === null) return left(null, undefined, win.at ?? now);
+
+  if (win.list === null || lose.list === null) {
+    // Eliminada en un sitio mientras en el otro se escribía, sin saberlo: se queda lo escrito. Si allí solo se movió, o se
+    // cambió algo antes de que aquí se eliminara, manda lo eliminado.
+    const alive = win.list === null ? lose : win;
+    const [is, had] = [alive.record as Record<string, unknown>, was?.[1] as Record<string, unknown> | null | undefined];
+    const wrote = isKnown(had) ? writingOf(is) !== writingOf(had) : alive === mine;
+    const stays = wrote || (alive === win && (!isKnown(had) || ownOf(is) !== ownOf(had)));
+    return stays ? left(alive.list, alive.record, after) : left(null, undefined, alive === win ? after : win.at!);
+  }
+
+  // Movida en un solo sitio, donde la puso; en los dos, donde la puso el último. Cerrarla y volver a abrirla también es moverla.
+  // Si no se sabe de dónde salió, cerrada antes que abierta.
+  const from = was?.[0];
+  const moved = (side: Thing) => side.list !== from || Object.values(side.marks).some(({ d }) => newer(d, was?.[2]));
+  const last = isKnown(from) ? moved(win) || !moved(lose) : win.list !== lists[0];
+  const { list } = last ? win : lose;
+  let record = join(was?.[1], win.record, lose.record, key);
+  if (lists.length > 1) {
+    const placed = (win.list === list ? win : lose).record as Record<string, unknown>;
+    record = { ...(record as object) };
+    for (const field of CLOSING) {
+      if (field in placed) (record as Record<string, unknown>)[field] = placed[field];
+      else delete (record as Record<string, unknown>)[field];
+    }
+  }
+  if (key === 'habits') record = joinDays(record, win, lose);
+  // Si sale algo que ninguno tenía, su marca es posterior a las dos. Si es lo de la nube tal cual, no hay nada que decirle.
+  if (list === win.list && canonical(record) === canonical(win.record)) return win === theirs ? theirs : left(list, win.record, win.at ?? now);
+  return left(list, record, after);
+}
+
+/**
+ * Las versiones anteriores miran cada lista por su cuenta, y pueden tener la ficha en dos: en la que no se queda, su lápida tiene
+ * que ser posterior a cualquier marca; en la que se queda, al revés. Si no, la volverían a poner, y se escribiría sin fin.
+ */
+function clear(out: Decided, lists: readonly string[], here: Thing, there: Thing, now: Iso): Decided {
+  const marks: Record<string, Mark> = {};
+  let moved = false;
+  const after = (stamp: Iso | undefined, other: Iso | undefined): Iso | undefined => {
+    if (!other || newer(stamp, other)) return stamp;
+    moved = true;
+    return justAfter(other);
+  };
+  for (const list of lists) {
+    const sides = [here, there].map((side) => ({ mark: side.marks[list], has: side.shown?.includes(list) }));
+    if (list === out.list) marks[list] = { u: after(out.marks[list]?.u ?? out.at ?? now, newestOf(sides.map(({ mark }) => mark?.d))) };
+    else {
+      const d = after(out.marks[list]?.d, newestOf(sides.map(({ mark, has }) => (has ? mark?.u ?? now : undefined))));
+      if (d) marks[list] = { d };
+    }
+  }
+  if (!moved) return { ...out, marks };
+  const at = newestOf(Object.values(marks).map(stampOf))!;
+  return { ...out, marks, at, version: together(out.version, out.version, ms(at)) };
+}
+
+/** Los días de un hábito, uno a uno (habit-days.ts); lo demás, como quede en `record`. */
+function joinDays(record: unknown, win: Thing, lose: Thing): unknown {
+  const { completedOn, dayAt } = win.record as Habit;
+  const { dayAt: _joined, ...rest } = record as Habit;
+  return joinHabit({ ...rest, completedOn, ...(dayAt ? { dayAt } : {}) }, lose.record as Habit, win.at, lose.at);
+}
+
+const indexOf = (records: unknown): Map<string, Record<string, unknown>> => {
+  const out = new Map<string, Record<string, unknown>>();
+  for (const record of asArray(records)) {
+    const id = recordId(record);
+    if (id) out.set(id, record);
+  }
+  return out;
+};
+
 /**
  * Fusiona dos estados registro a registro. Gana siempre la marca más reciente,
  * y una lápida gana a una modificación anterior (borrar es una decisión tan
- * válida como editar, y si no, lo borrado reaparecería para siempre). Lo que
- * cambió en los dos sin haberse visto (`edits`: lo de aquí, con su versión de
- * partida) se junta; y si uno borró algo sin saber que el otro estaba
- * escribiendo en ello, se queda.
+ * válida como editar, y si no, lo borrado reaparecería para siempre). En lo que
+ * se junta (`isTraced`) decide de qué versión salió cada una; `edits`: lo de
+ * aquí, con sus versiones de partida.
  */
-export function mergeStates(local: SyncState, remote: SyncState, now: Iso, edits: LocalEdits | null = null): SyncState {
+export function mergeStates(local: LocalState, remote: SyncState, now: Iso, edits: LocalEdits | null = null): SyncState {
   const merged: LocalSnapshot = {};
   const meta = emptyMeta();
+  const codes: Record<string, Mark> = {};
   const cutoff = new Date(Date.parse(now) - TOMBSTONE_TTL_MS).toISOString();
+  const keep = (path: string, version: Version) => {
+    if (version.sure && version.at > ms(now) - VERSIONS_MS) codes[codeOf(path)] = { u: encodeVersion(version) };
+  };
+
+  /** Lo de aquí contra lo de la nube. */
+  const decide = (key: string, path: string, lists: readonly string[], here: Thing, there: Thing): Decided => {
+    const mine = local.first ? undefined : local.mine.get(path);
+    const [vo, vt] = [mine?.now ?? versionIn(local.meta, path, here.at), versionIn(remote.meta, path, there.at)];
+    const theirs: Decided = { ...there, version: vt };
+    /** Vale lo de aquí: donde la nube la tenga y aquí no, ya no está. */
+    const keepOurs = (): Decided => {
+      const marks: Record<string, Mark> = {};
+      for (const list of lists) {
+        const [a, b] = [here.marks[list], there.marks[list]];
+        if (list === here.list) marks[list] = { u: a?.u ?? now };
+        else if (there.list === list && !newer(a?.d, stampOf(b))) marks[list] = { d: here.at ?? now };
+        else if (a?.d || b?.d) marks[list] = { d: newestOf([a?.d, b?.d])! };
+      }
+      return { ...here, marks, version: vo };
+    };
+    const known = ({ list, marks }: Thing) => list !== null || Object.values(marks).some((mark) => mark.d);
+    if (!known(there)) return keepOurs();
+    if (!known(here)) return theirs;
+
+    /** ¿Lleva lo de aquí todo lo de la nube? ¿Y al revés? Si no se sabe de dónde salió alguna, decide la hora. */
+    let ahead: boolean, behind: boolean;
+    const trail = edits?.o[path];
+    if (mine) {
+      ahead = vt.sure ? descends(vo, vt) : vt.at <= mine.synced.at || !!trail?.shown?.some(([, , at]) => ms(at) === vt.at);
+      behind = vt.sure ? carries(vt, vo.at) : vt.at === vo.at;
+    } else if (local.first || !vo.sure || !vt.sure) [ahead, behind] = [vo.at >= vt.at, vt.at >= vo.at];
+    else [ahead, behind] = [descends(vo, vt), descends(vt, vo)];
+
+    let out = theirs;
+    if (ahead && behind) {
+      // La misma. Si no dicen lo mismo (a una le falta la mitad de un cambio), en todos los equipos la misma de las dos.
+      const text = ({ list, record }: Thing) => canonical([list, record]);
+      if (newer(here.at, there.at) || (here.at === there.at && text(here) > text(there))) out = keepOurs();
+    } else if (ahead) out = keepOurs();
+    // Dos cambios de otros que no se vieron los junta quien hizo el suyo, que sabe de dónde salió: aquí, lo de la nube.
+    else if (!behind && mine) out = cross(key, lists, { ...here, version: vo }, theirs, commonOf(vt, mine.synced, trail), now);
+
+    if (key === 'habits' && out.list !== null && here.list !== null && there.list !== null) {
+      const [win, lose] = out === theirs ? [there, here] : [here, there];
+      const record = ahead || behind || !mine ? joinDays(out.record, win, lose) : out.record;
+      if (canonical(record) !== canonical(out.record)) {
+        const at = justAfter(latest(here.at, there.at, now));
+        return { list: out.list, record, at, marks: { [out.list]: { u: at } }, version: together(vo, vt, ms(at)) };
+      }
+    }
+    return out;
+  };
 
   const keys = new Set([...Object.keys(local.data), ...Object.keys(remote.data)]);
 
   for (const key of keys) {
-    if (RETIRED_KEYS.has(key)) continue;
+    if (RETIRED_KEYS.has(key) || key === VERSIONS) continue;
 
     // De una versión más nueva: tal cual la tiene la nube (datos y marcas). Lo
     // de aquí es la copia de la última vez; solo cuenta si la nube la perdió
@@ -574,151 +888,92 @@ export function mergeStates(local: SyncState, remote: SyncState, now: Iso, edits
     }
 
     if (!isCollection(key)) {
-      const localAt = local.meta.scalars[key];
-      const remoteAt = remote.meta.scalars[key];
-      const takeLocal = key in local.data && (!(key in remote.data) || !newer(remoteAt, localAt));
-      const [win, lose] = takeLocal ? [local, remote] : [remote, local];
-      const base = edits?.s[key]?.[2];
-      const joined = isKnown(base) && key in lose.data ? join(base, win.data[key], lose.data[key], key) : win.data[key];
-      const kept = printOf(joined) === printOf(win.data[key]);
-      merged[key] = kept ? win.data[key] : joined;
-      meta.scalars[key] = kept ? win.meta.scalars[key] ?? now : justAfter(latest(localAt, remoteAt, now));
+      const side = ({ data, meta }: SyncState): Thing => ({ list: key in data ? key : null, record: data[key], at: meta.scalars[key], marks: {} });
+      const out = decide(key, key, [key], side(local), side(remote));
+      merged[key] = out.record;
+      meta.scalars[key] = out.at ?? now;
+      keep(key, out.version);
+      continue;
+    }
+
+    if (JOINED.has(key)) {
+      const lists = listsOf(key);
+      if (key !== lists.find((list) => keys.has(list))) continue; // con la primera de su familia van todas
+      const [here, there] = [local, remote].map(({ data, meta }) => {
+        const records = new Map(lists.map((list) => [list, indexOf(data[list])]));
+        const thing = (id: string): Thing => {
+          const marks = Object.fromEntries(lists.flatMap((list) => (meta.collections[list]?.[id] ? [[list, meta.collections[list][id]]] : [])));
+          // En dos a la vez (a medio pasar): donde se puso lo último; a la vez, cerrada.
+          const shown = lists.filter((one) => records.get(one)!.has(id));
+          const list = shown.reduce<string | null>((a, b) => (a !== null && newer(marks[a]?.u, marks[b]?.u) ? a : b), null);
+          return { list, record: list === null ? undefined : records.get(list)!.get(id), at: newestOf(Object.values(marks).map(stampOf)), marks, shown };
+        };
+        return { records, thing, ids: lists.flatMap((list) => [...records.get(list)!.keys(), ...Object.keys(meta.collections[list] ?? {})]) };
+      });
+      const done = new Map<string, Decided>();
+      for (const id of new Set([...here.ids, ...there.ids])) {
+        const path = pathOf(key, id);
+        const [ours, theirs] = [here.thing(id), there.thing(id)];
+        const out = clear(decide(key, path, lists, ours, theirs), lists, ours, theirs, now);
+        done.set(id, out);
+        keep(path, out.version);
+      }
+      for (const list of lists) {
+        // El orden lo marca el local (es el que el usuario está viendo); lo que
+        // solo existe en remoto se añade al final.
+        const order = new Set([...here.records.get(list)!.keys(), ...there.records.get(list)!.keys(), ...done.keys()]);
+        const records = [...order].filter((id) => done.get(id)!.list === list).map((id) => done.get(id)!.record);
+        if (records.length === 0 && !keys.has(list)) continue;
+        merged[list] = records;
+        const marks: Record<string, Mark> = {};
+        // Las lápidas viven sus dos meses completos, exista o no el registro: un dispositivo
+        // apagado unos días no puede resucitar lo que se borró mientras tanto.
+        for (const [id, out] of done) {
+          const mark = out.marks[list];
+          if (mark?.u || (mark?.d && mark.d > cutoff)) marks[id] = mark;
+        }
+        meta.collections[list] = marks;
+      }
       continue;
     }
 
     const localMarks = local.meta.collections[key] ?? {};
     const remoteMarks = remote.meta.collections[key] ?? {};
-    const byId = new Map<string, Record<string, unknown>>();
-    const order: string[] = [];
-
-    const index = (records: Record<string, unknown>[], into: Map<string, Record<string, unknown>>) => {
-      for (const record of records) {
-        const id = recordId(record);
-        if (id) into.set(id, record);
-      }
-    };
-    const localById = new Map<string, Record<string, unknown>>();
-    const remoteById = new Map<string, Record<string, unknown>>();
-    index(asArray(local.data[key]), localById);
-    index(asArray(remote.data[key]), remoteById);
-
-    // El orden lo marca el local (es el que el usuario está viendo); lo que
-    // solo existe en remoto se añade al final.
-    for (const record of asArray(local.data[key])) {
-      const id = recordId(record);
-      if (id) order.push(id);
-    }
-    for (const id of remoteById.keys()) {
-      if (!localById.has(id)) order.push(id);
-    }
-
-    const marks: Record<string, { u?: Iso; d?: Iso }> = {};
-    /** Las listas a las que un registro de esta pasa al cerrarse. */
-    const next = FAMILIES.find(([open]) => open === key)?.slice(1) ?? [];
-    for (const id of new Set(order)) {
-      const lm = localMarks[id];
-      const rm = remoteMarks[id];
-      const localStamp = lm?.d ?? lm?.u;
-      const remoteStamp = rm?.d ?? rm?.u;
-      const winner = newer(remoteStamp, localStamp) ? 'remote' : 'local';
+    const [localById, remoteById] = [indexOf(local.data[key]), indexOf(remote.data[key])];
+    const records: Record<string, unknown>[] = [];
+    const marks: Record<string, Mark> = {};
+    const order = new Set([...localById.keys(), ...remoteById.keys()]);
+    for (const id of order) {
+      const [lm, rm] = [localMarks[id], remoteMarks[id]];
+      const winner = newer(stampOf(rm), stampOf(lm)) ? 'remote' : 'local';
       const mark = winner === 'remote' ? rm : lm;
-
-      const mine = localById.get(id);
-      const theirs = remoteById.get(id);
-      /** Lo que se le hizo aquí desde la última sincronización, y cómo estaba entonces. */
-      const edit = edits?.c[key]?.[id];
-      const base = edit?.[2] as Record<string, unknown> | null | undefined;
-      const differs = (version: Record<string, unknown> | undefined, what: typeof ownOf): boolean => isKnown(base) && !!version && what(version) !== what(base);
-
       if (mark?.d) {
-        // Borrado en un sitio mientras en el otro se escribía, sin saberlo: se queda lo escrito. Si lo de aquí ya se anunció
-        // por el canal, quien lo borró pudo verlo: manda el borrado, salvo que solo lo haya culminado o archivado.
-        const left = winner === 'remote' ? mine : theirs;
-        const moved = next.some((list) => asArray(remote.data[list]).some((item) => recordId(item) === id));
-        if (differs(left, writingOf) && JOINED.has(key) && (winner === 'local' || !edit?.[3] || moved)) {
-          byId.set(id, left!);
-          marks[id] = { u: justAfter(mark.d) };
-          continue;
-        }
         // Lápida vigente: el registro no viaja, pero la marca sí (para que el
         // otro dispositivo también lo borre). Las viejas se descartan.
         if (mark.d > cutoff) marks[id] = { d: mark.d };
         continue;
       }
-
-      // Borrado en un sitio y después solo movido en el otro: sigue borrado.
-      const gone = winner === 'remote' ? lm?.d : rm?.d;
-      if (gone && isKnown(base) && JOINED.has(key) && !differs(winner === 'remote' ? theirs : mine, ownOf)) {
-        marks[id] = { d: justAfter(latest(localStamp, remoteStamp, now)) };
-        continue;
-      }
-
       // Si el lado que gana no tiene el registro (y no hay lápida que lo
       // explique), se toma el del otro: sin una lápida explícita NUNCA se
       // pierde un dato. Pasa, por ejemplo, cuando la colección local estaba
       // corrupta y se descartó: quedan sus marcas pero no sus registros.
-      const record = (winner === 'remote' ? theirs : mine) ?? theirs ?? mine;
-      if (!record) continue;
-      const other = record === mine ? theirs : mine;
-      if (other && JOINED.has(key)) {
-        let joined = isKnown(base) ? (join(base, record, other) as Record<string, unknown>) : record;
-        if (key === 'habits') {
-          // Sus días, uno a uno.
-          const [winAt, loseAt] = record === mine ? [localStamp, remoteStamp] : [remoteStamp, localStamp];
-          const { completedOn, dayAt } = record as unknown as Habit;
-          const { dayAt: _joined, ...rest } = joined;
-          joined = joinHabit({ ...rest, completedOn, ...(dayAt ? { dayAt } : {}) } as unknown as Habit, other as unknown as Habit, winAt, loseAt) as unknown as Record<string, unknown>;
-        }
-        // Si sale algo que ninguno tenía, su marca es posterior a las dos: los dos equipos calculan lo mismo y no se la devuelven.
-        const kept = canonical(joined) === canonical(record);
-        byId.set(id, kept ? record : joined);
-        marks[id] = { u: kept ? mark?.u ?? now : justAfter(latest(localStamp, remoteStamp, now)) };
-        continue;
-      }
-      byId.set(id, record);
+      const [mine, theirs] = [localById.get(id), remoteById.get(id)];
+      records.push(((winner === 'remote' ? theirs : mine) ?? theirs ?? mine)!);
       marks[id] = { u: mark?.u ?? now };
     }
-
-    // LÁPIDAS SIN REGISTRO. El bucle de arriba solo recorre ids que siguen
-    // presentes en algún lado. En cuanto un borrado se propagaba a la nube, el
-    // id dejaba de estar en ambos y su lápida se perdía en la sincronización
-    // siguiente: un dispositivo rezagado (apagado unos días) llegaba después
-    // con el registro intacto y LO RESUCITABA en todos. La lápida tiene que
-    // vivir sus dos meses completos, exista o no el registro.
-    const resolved = new Set(order);
+    // Lápidas sin registro: como arriba.
     for (const id of new Set([...Object.keys(localMarks), ...Object.keys(remoteMarks)])) {
-      if (resolved.has(id)) continue;
-      const localD = localMarks[id]?.d;
-      const remoteD = remoteMarks[id]?.d;
-      const d = newer(localD, remoteD) ? localD : remoteD ?? localD;
+      const d = order.has(id) ? undefined : newestOf([localMarks[id]?.d, remoteMarks[id]?.d]);
       if (d && d > cutoff) marks[id] = { d };
     }
-
-    merged[key] = [...new Set(order)].map((id) => byId.get(id)).filter(Boolean);
+    merged[key] = records;
     meta.collections[key] = marks;
   }
 
-  // Culminado (o archivado) en un equipo y cambiado en el otro: queda culminado, con lo que se cambió.
-  for (const [open, ...closed] of FAMILIES) {
-    for (const list of closed) {
-      const has = (state: SyncState, key: string, id: string) => asArray(state.data[key]).some((item) => recordId(item) === id);
-      const done = new Map(asArray(merged[list]).map((item) => [recordId(item), item]));
-      for (const item of asArray(merged[open])) {
-        const id = recordId(item);
-        const other = id && done.get(id);
-        if (!id || !other || [local, remote].some((state) => has(state, open, id) && has(state, list, id))) continue;
-        const [was, will] = [meta.collections[open], meta.collections[list]];
-        const base = edits?.c[open]?.[id]?.[2];
-        const joined = isKnown(base) ? join(base, other, item) : other;
-        const at = justAfter(latest(was[id]?.u, will[id]?.u, now));
-        if (stable(joined) !== stable(other)) will[id] = { u: at };
-        was[id] = { d: at };
-        merged[list] = asArray(merged[list]).map((record) => (record === other ? (joined as Record<string, unknown>) : record));
-        merged[open] = asArray(merged[open]).filter((record) => record !== item);
-      }
-    }
+  if (keys.has(VERSIONS)) {
+    merged[VERSIONS] = [];
+    meta.collections[VERSIONS] = codes;
   }
-
   return { data: merged, meta, v: 2 };
 }
 
@@ -731,8 +986,9 @@ export function mergeStates(local: SyncState, remote: SyncState, now: Iso, edits
  */
 export function statePrint(state: SyncState): string {
   const data: LocalSnapshot = {};
+  const skips = (key: string) => RETIRED_KEYS.has(key) || key === VERSIONS;
   for (const [key, value] of Object.entries(state.data)) {
-    if (RETIRED_KEYS.has(key)) continue;
+    if (skips(key)) continue;
     data[key] =
       isCollection(key) && Array.isArray(value)
         ? [...asArray(value)].sort((a, b) => String(recordId(a)).localeCompare(String(recordId(b))))
@@ -740,19 +996,19 @@ export function statePrint(state: SyncState): string {
   }
   const collections: SyncMeta['collections'] = {};
   for (const [key, marks] of Object.entries(state.meta.collections ?? {})) {
-    if (!RETIRED_KEYS.has(key) && !MARKS_LOST_BY_OLD.has(key)) collections[key] = marks;
+    if (!skips(key) && !MARKS_LOST_BY_OLD.has(key)) collections[key] = marks;
   }
   // Una marca suelta de una colección solo la pone la 1.6.7 (ver MARKS_LOST_BY_OLD).
   const scalars: SyncMeta['scalars'] = {};
   for (const [key, at] of Object.entries(state.meta.scalars ?? {})) {
-    if (!RETIRED_KEYS.has(key) && !isCollection(key)) scalars[key] = at;
+    if (!skips(key) && !isCollection(key)) scalars[key] = at;
   }
   return fingerprint(canonical({ data, meta: { collections, scalars } }));
 }
 
 /** Huella del estado de ESTE dispositivo (sus datos en forma de nube y su contabilidad). */
 export function localStatePrint(uid: string, data: LocalSnapshot): string {
-  return statePrint(withForeign(uid, { data, meta: readJson<SyncMeta>(metaKey(uid), emptyMeta()), v: 2 }));
+  return statePrint(withForeign(uid, { data, meta: readMeta(uid), v: 2 }));
 }
 
 /** Un cambio de este dispositivo que aún no está en la nube (para el verificador). */
@@ -818,19 +1074,20 @@ export { recordId, isCollection };
  */
 export function noteRemoteChanges(
   uid: string,
-  changes: { key: string; id?: string; record?: unknown; value?: unknown; deleted?: boolean; at: Iso }[]
+  changes: EditedChange[]
 ): void {
   if (changes.length === 0) return;
-  const meta = readJson<SyncMeta>(metaKey(uid), emptyMeta());
-  meta.collections = meta.collections ?? {};
-  meta.scalars = meta.scalars ?? {};
+  const meta = readMeta(uid);
   const base = readBase(uid) ?? { v: 3 as const, collections: {}, scalars: {} };
   const edits = readEdits(uid);
   let settled = false;
   for (const change of changes) {
     // Lo que se le había hecho aquí ya está dentro de lo que llega.
-    const [list, id] = change.id !== undefined ? [edits.c[change.key], change.id] : [edits.s, change.key];
-    if (list?.[id]) settled = delete list[id];
+    const path = pathOf(change.key, change.id);
+    const lists = change.id !== undefined ? listsOf(change.key).map((list) => edits.c[list]) : [edits.s];
+    for (const list of lists) if (list?.[change.id ?? change.key]) settled = delete list[change.id ?? change.key];
+    delete edits.o[path];
+    if (change.v) (meta.collections[VERSIONS] ??= {})[codeOf(path)] = { u: change.v };
     if (change.id !== undefined) {
       const marks = (meta.collections[change.key] = meta.collections[change.key] ?? {});
       const prints = (base.collections[change.key] = base.collections[change.key] ?? {});
@@ -850,28 +1107,38 @@ export function noteRemoteChanges(
     localStorage.setItem(metaKey(uid), JSON.stringify(meta));
     localStorage.setItem(baseKey(uid), JSON.stringify(base));
     localStorage.setItem(aheadKey(uid), '1');
-    if (settled) localStorage.setItem(editsKey(uid), JSON.stringify(edits));
+    if (settled) saveEdits(uid, edits);
   } catch {
     /* sin espacio: el ciclo completo siguiente lo reconcilia igual */
   }
 }
 
 /** Lo anotado que `state` no lleva (se cambió mientras hablábamos con la nube), partiendo ya de lo que `state` dice. */
-function editsAfter(uid: string, state: SyncState): LocalEdits | null {
+function editsAfter(uid: string, state: SyncState): LocalEdits {
   const edits = readEdits(uid);
-  const left: LocalEdits = { c: {}, s: {} };
-  let some = false;
-  const keep = (list: Record<string, Edit>, id: string, [at, print, , aired]: Edit, now: unknown) => {
-    if (print === (now === undefined ? null : printOf(now))) return;
-    list[id] = aired ? [at, print, now ?? null, 1] : now === undefined ? [at, print] : [at, print, now];
-    some = true;
+  const left: LocalEdits = { c: {}, s: {}, o: {} };
+  const records = new Map<string, Map<string, Record<string, unknown>>>();
+  const inState = (list: string, id?: string): unknown => {
+    if (id === undefined) return state.data[list];
+    if (!records.has(list)) records.set(list, indexOf(state.data[list]));
+    return records.get(list)!.get(id);
   };
-  for (const [key, list] of Object.entries(edits.c)) {
-    const byId = new Map(asArray(state.data[key]).map((record) => [recordId(record), record]));
-    for (const [id, edit] of Object.entries(list)) keep((left.c[key] = left.c[key] ?? {}), id, edit, byId.get(id));
-  }
-  for (const [key, edit] of Object.entries(edits.s)) keep(left.s, key, edit, state.data[key]);
-  return some ? left : null;
+  const keep = (key: string, id: string | undefined, edit: Edit) => {
+    const there = inState(key, id);
+    if (edit[1] === (there === undefined ? null : printOf(there))) return;
+    if (id === undefined) left.s[key] = edit;
+    else (left.c[key] ??= {})[id] = edit;
+    const path = pathOf(key, id);
+    if (left.o[path] || !isTraced(key, id)) return;
+    const list = listsOf(key).find((one) => inState(one, id) !== undefined) ?? null;
+    const at = markedAt(state.meta, key, id);
+    const { shown, out } = edits.o[path] ?? {};
+    const since = shown?.filter(([, , when]) => newer(when, at));
+    left.o[path] = { synced: [list, list === null ? null : inState(list, id), at], ...(since?.length ? { shown: since } : {}), ...(out ? { out } : {}) };
+  };
+  for (const [key, list] of Object.entries(edits.c)) for (const [id, edit] of Object.entries(list)) keep(key, id, edit);
+  for (const [key, edit] of Object.entries(edits.s)) keep(key, undefined, edit);
+  return left;
 }
 
 /** Guarda el resultado como nueva foto de referencia y contabilidad. `whole`: es también lo que hay aquí ahora mismo. */
@@ -880,9 +1147,7 @@ export function commitState(uid: string, state: SyncState, whole = false): void 
   try {
     localStorage.setItem(metaKey(uid), JSON.stringify(state.meta));
     // Lo anotado ya tiene su marca en la contabilidad.
-    const left = whole ? null : editsAfter(uid, state);
-    if (left) localStorage.setItem(editsKey(uid), JSON.stringify(left));
-    else localStorage.removeItem(editsKey(uid));
+    saveEdits(uid, whole ? { c: {}, s: {}, o: {} } : editsAfter(uid, state));
   } catch {
     /* sin espacio: se reintentará en el próximo ciclo */
   }

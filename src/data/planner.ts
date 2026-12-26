@@ -67,6 +67,12 @@ export function plannerFor(uid: string) {
     edit(uid, name, (list) => [...(list as unknown[]), item] as typeof list) ? item.id : null;
   /** Una colección es la caja de sus asignaturas: la que se queda vacía deja de existir. */
   const editSpaces = (change: (list: Space[]) => Space[]): boolean => edit(uid, 'spaces', (list) => change(list).filter((s) => s.courseIds.length > 0));
+  /** Vuelve a estar abierto lo que se cerró, tal como está ahora: otro equipo pudo escribir en ello entretanto. */
+  const reopen = <T extends Task | Note>(open: 'tasks' | 'notes', closed: 'archivedTasks' | 'incompleteTasks' | 'archivedNotes', before: T[], item: T): void => {
+    const { archivedAt: _at, outcome: _outcome, ...now } = (all(closed).find((entry) => entry.id === item.id) ?? item) as T & Partial<ArchivedTask>;
+    edit(uid, open, (list) => restoreRecords(list as unknown as T[], before, [now as unknown as T]) as unknown as typeof list);
+    edit(uid, closed, (list) => (list as { id: string }[]).filter((entry) => entry.id !== item.id) as typeof list);
+  };
   /** Los archivos de algo que se fue, si ya no los nombra nadie: las dos mitades de un evento partido comparten el suyo. */
   const dropUnused = (files: string[]): void => {
     const used = attachmentsOf(uid);
@@ -218,8 +224,7 @@ export function plannerFor(uid: string) {
       if (!done) return;
       offerUndo(tr('Tarea culminada'), tr(IS_ANDROID ? 'Queda en tus tareas culminadas.' : 'Queda en tus tareas culminadas. Ctrl+Z para deshacer.'), {
         undo: back(() => {
-          edit(uid, 'tasks', (list) => restoreRecords(list, before, [task]));
-          edit(uid, 'archivedTasks', (list) => list.filter((a) => !(a.id === id && a.archivedAt === entry.archivedAt)));
+          reopen('tasks', 'archivedTasks', before, task);
           count(-1);
         }, () => tr('Tarea "{taskName}" restaurada.', { taskName: task.name || tr('Tarea') })),
         // Se cuenta al CONFIRMAR, no al pulsar: una tarea deshecha no fue una tarea terminada.
@@ -267,10 +272,7 @@ export function plannerFor(uid: string) {
       });
       if (!moved) return;
       offerUndo(tr('Marcada como incompleta'), tr(IS_ANDROID ? 'La encuentras en Tareas → Archivadas.' : 'La encuentras en Tareas → Archivadas. Ctrl+Z para deshacer.'), {
-        undo: back(() => {
-          edit(uid, 'tasks', (list) => restoreRecords(list, before, [task]));
-          edit(uid, 'incompleteTasks', without<ArchivedTask>(id));
-        }, () => tr('Tarea "{name}" devuelta a pendientes.', { name: task.name })),
+        undo: back(() => reopen('tasks', 'incompleteTasks', before, task), () => tr('Tarea "{name}" devuelta a pendientes.', { name: task.name })),
         commit: () => trackEvent('task_incomplete', { priority: task.priority, kind: task.kind ?? 'Tarea', progress: Math.round(task.progress ?? 0), hasDue: !!task.dueDate }),
       });
     },
@@ -326,10 +328,7 @@ export function plannerFor(uid: string) {
       });
       if (!moved) return;
       offerUndo(tr('Recurso archivado'), undoKeys(), {
-        undo: back(() => {
-          edit(uid, 'notes', (list) => restoreRecords(list, before, [note]));
-          edit(uid, 'archivedNotes', (list) => list.filter((a) => !(a.id === id && a.archivedAt === entry.archivedAt)));
-        }, () => tr('Recurso restaurado.')),
+        undo: back(() => reopen('notes', 'archivedNotes', before, note), () => tr('Recurso restaurado.')),
       });
     },
 

@@ -10,12 +10,15 @@
 // temporizadores, su canal en vivo y sus prisas. La nube es una fila como la
 // de la tabla `backups` (escritura condicionada a `updated_at`, fecha en el
 // formato de Postgres) y cada petición y cada mensaje tardan lo que en una
-// red de verdad (10 a 50 ms, al azar pero reproducible).
+// red de verdad (10 a 50 ms, al azar pero reproducible). El reloj es de mentira
+// (sincronizacion/reloj.mjs): salta de un suceso al siguiente, y los minutos de
+// espera no se esperan.
 //
-// Otros dos tipos de dispositivo ejecutan el motor de la 1.6.8 (móvil 1.1.4)
-// y el de la 1.6.7 (móvil 1.1.3), copiados de git: comprueban que las
-// versiones conviven mientras cada equipo se actualiza. Y uno escribe en la
-// nube una clave «del futuro» que ninguna versión desde la 1.6.9 puede perder.
+// Otros dispositivos ejecutan el motor de una versión publicada (los de
+// sincronizacion/motores: la 1.6.7 y la 1.6.8, que son las móviles 1.1.3 y
+// 1.1.4, la 1.7.3 y la 2.0.4): comprueban que las versiones conviven mientras
+// cada equipo se actualiza. Y uno escribe en la nube una clave «del futuro» que
+// ninguna versión desde la 1.6.9 puede perder.
 //
 // Desde la 1.6.9 también recorre las imágenes de la galería (con una base de
 // imágenes y un lienzo simulados) y el corazón de las canciones.
@@ -30,18 +33,19 @@
 // latido que llega tarde), una sesión cerrada desde fuera, y cuánto late cada
 // equipo con la tarjeta abierta y sin nadie mirando.
 //
+// Desde la 2.0.5, historias al azar (--solo=azar): lo que nadie pensó en probar.
+//
 // No usa la red ni la nube real.
 // ============================================================
 
+import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { crearDisco, entrar } from '../pruebas/disco.mjs';
+import { azar } from './sincronizacion/azar.mjs';
 import { cupos } from './sincronizacion/cupos.mjs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import * as esbuild from 'esbuild';
+import { empaquetar } from './sincronizacion/empaquetar.mjs';
+import { relojRapido } from './sincronizacion/reloj.mjs';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const dir = path.join(root, 'scripts', 'sincronizacion');
 const UID = '0c1d2e3f-0000-4000-8000-00000000f4a3';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -60,67 +64,10 @@ const latency = () => 10 + Math.floor(random() * 40);
 const later = (fn) => setTimeout(fn, latency());
 
 // ------------------------------------------------------------
-// Los dos motores, empaquetados una vez
+// Los motores: el de ahora y los de las versiones publicadas
 // ------------------------------------------------------------
-const escapeRe = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-function aliases(map) {
-  const filter = new RegExp(`^(${Object.keys(map).map(escapeRe).join('|')})$`);
-  return {
-    name: 'alias-prueba',
-    setup(build) {
-      build.onResolve({ filter }, (args) => {
-        // './client' solo es el cliente de Supabase desde su carpeta (o desde la copia de la 1.6.7).
-        if (args.path.startsWith('./') && !/[\\/](supabase|sincronizacion)$/.test(args.resolveDir)) return undefined;
-        return { path: map[args.path] };
-      });
-    },
-  };
-}
-
-async function compile(entry, extra = {}) {
-  const fake = path.join(dir, 'cliente-falso.ts');
-  const result = await esbuild.build({
-    entryPoints: [path.join(dir, entry)],
-    bundle: true,
-    write: false,
-    format: 'iife',
-    platform: 'browser',
-    target: 'es2022',
-    // `import.meta.env`: el verificador (1.9.9) mira el relevo de Wire, que trae consigo el acceso de Google y sus
-    // variables de entorno; aquí no hay ninguna (Wire sin conectar, que es lo que se prueba).
-    define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}', __ANDROID__: 'false', __APP_VERSION__: '"0.0.0"', __BUILD_DATE__: '""' },
-    logLevel: 'error',
-    plugins: [
-      aliases({
-        '@/lib/supabase/client': fake,
-        './client': fake,
-        '@/lib/error-report': path.join(dir, 'registro-falso.ts'),
-        // El vigía de la sesión (1.9.5) trae consigo auth.ts; aquí no hay sesiones: lo prueba probar-sesion.mjs.
-        '@/lib/supabase/session-guard': path.join(dir, 'vigia-falso.ts'),
-        ...extra,
-      }),
-    ],
-  });
-  return new vm.Script(result.outputFiles[0].text, { filename: entry.replace(/\.ts$/, '.js') });
-}
-
-const engines = {
-  actual: await compile('dispositivo.ts'),
-  '1.6.8': await compile('dispositivo-1.6.8.ts', {
-    '@/lib/supabase/sync': path.join(dir, 'sync-1.6.8.ts'),
-    // El canal en vivo tal como era antes de la 2.0.3: el de ahora pide a la fusión algo que la vieja no tiene.
-    '@/lib/sync-delta': path.join(dir, 'sync-delta-1.6.8.ts'),
-    '@/lib/storage-snapshot': path.join(dir, 'storage-snapshot-1.6.8.ts'),
-    '@/lib/sync-merge': path.join(dir, 'sync-merge-1.6.8.ts'),
-    '@/lib/sync-check': path.join(dir, 'sync-check-1.6.8.ts'),
-  }),
-  '1.6.7': await compile('dispositivo-1.6.7.ts', {
-    '@/lib/supabase/sync': path.join(dir, 'sync-1.6.7.ts'),
-    '@/lib/storage-snapshot': path.join(dir, 'storage-snapshot-1.6.7.ts'),
-    '@/lib/sync-merge': path.join(dir, 'sync-merge-1.6.7.ts'),
-  }),
-};
+const engines = { actual: new vm.Script((await empaquetar()).outputFiles[0].text, { filename: 'actual.js' }) };
+const engine = (version) => (engines[version] ??= new vm.Script(readFileSync(new URL(`./sincronizacion/motores/${version}.js`, import.meta.url), 'utf8'), { filename: `${version}.js` }));
 
 // ------------------------------------------------------------
 // La nube: una fila por cuenta, como la tabla `backups`
@@ -147,7 +94,12 @@ const cloud = {
   /** (equipo) → true: la nube le responde con un error (servicio caído). `failed`: cuántas veces. */
   failing: null,
   failed: 0,
+  /** (equipo) → true: la nube guarda el cambio, y la respuesta no llega. */
+  loseAnswer: null,
+  /** (equipo) → ms de más que tarda en bajar la cuenta. */
+  delayRead: null,
 };
+const NO_ANSWER = { data: null, error: { message: 'TypeError: Failed to fetch (timeout)' } };
 
 /** Postgres devuelve «…+00:00» y sin ceros de más en los milisegundos. */
 const pg = (iso) =>
@@ -200,7 +152,8 @@ class Query {
   async run() {
     await sleep(latency()); // la petición viaja
     const response = this.dev.offline ? { data: null, error: { message: 'TypeError: Failed to fetch' } } : this.broken() ?? this.execute();
-    await sleep(latency()); // y la respuesta vuelve, con la hora de verdad en su cabecera
+    await sleep(latency() + (this.mode === 'select' ? cloud.delayRead?.(this.dev) ?? 0 : 0)); // y la respuesta vuelve, con la hora de verdad en su cabecera
+    if (this.mode !== 'select' && !response.error && cloud.loseAnswer?.(this.dev)) return NO_ANSWER;
     if (!this.dev.offline) this.dev.frame?.hear?.(new Date().toUTCString());
     return response;
   }
@@ -225,6 +178,7 @@ class Query {
     }
     cloud.onWrite?.(this.dev); // para provocar un cambio justo mientras se sube otro
     const body = JSON.stringify(this.payload.data);
+    if (this.dev.version === 'actual' && Object.keys(this.payload.data).join() !== 'data,meta,v') failures.push(`la fila lleva de más: ${Object.keys(this.payload.data)}`);
     cloud.up += body.length; // el cuerpo viaja aunque la condición no encaje
     // Como Postgres: medio emoji o un nulo, y rechaza la fila entera (comprobado con la base real en local).
     if (/\\u(0000|d[89a-f][0-9a-f]{2})/.test(body)) return { data: null, error: { code: 'PGRST102', message: 'Empty or invalid json' } };
@@ -403,6 +357,7 @@ class Rpc {
       response = deviceFunctions[this.name]?.(this.dev, this.args) ?? { data: null, error: { code: 'PGRST202', message: `no existe la función ${this.name}` } };
     }
     await sleep(latency()); // y la respuesta vuelve
+    if (this.name === 'backup_patch' && !response.error && cloud.loseAnswer?.(this.dev)) return NO_ANSWER;
     return cancelled() ?? response;
   }
 }
@@ -526,12 +481,13 @@ function skewedDate(offset) {
 }
 /** Lo que se ha adelantado la hora de todos, nube incluida: medio año en un segundo. */
 const world = { shift: 0 };
-globalThis.Date = skewedDate(() => world.shift);
+/** Las que ya guardan en el almacén propio de Frame. */
+const WITH_DISK = new Set(['actual', '2.0.4']);
 
 /** `alone`: aún no sabe de ningún otro equipo de su cuenta (sync-peers.ts). */
 function device(name, version = 'actual', { clockOffset = 0, disk = null, alone = false } = {}) {
   // Cada equipo entra con su propia sesión (Dispositivos, 1.9.2); `jwt: false`, su llave ya no vale.
-  const dev = { name, version, offline: false, asleep: false, session: crypto.randomUUID(), jwt: true, sessionDown: false, authListeners: new Set() };
+  const dev = { name, version, clockOffset, offline: false, asleep: false, session: crypto.randomUUID(), jwt: true, sessionDown: false, authListeners: new Set() };
   /** Un aviso de supabase-js sobre la sesión (TOKEN_REFRESHED, SIGNED_IN…). */
   dev.authEvent = (event) => dev.authListeners.forEach((listener) => listener(event, null));
   cloud.sessions.add(dev.session);
@@ -560,13 +516,14 @@ function device(name, version = 'actual', { clockOffset = 0, disk = null, alone 
     __uid: UID,
     __supabase: supabaseFor(dev),
   };
-  if (version === 'actual') {
+  if (WITH_DISK.has(version)) {
     const disco = (dev.disk = disk ?? crearDisco());
     Object.assign(sandbox, { FrameAlmacen: { pedir: disco.pedir }, fetch: disco.fetch, location: { href: 'http://frame/' }, __alEntrar: () => entrar(sandbox, disco) });
   }
   vm.createContext(sandbox);
-  engines[version].runInContext(sandbox);
+  engine(version).runInContext(sandbox);
   dev.frame = sandbox.frame;
+  dev.saved = () => sandbox.__almacen?.confirmar();
   dev.read = (key) => sandbox.localStorage.getItem(key);
   dev.write = (key, text) => sandbox.localStorage.setItem(key, text);
   if (version === 'actual' && !alone) dev.write(`syncOthers_${UID}`, String(Date.now() + clockOffset));
@@ -583,18 +540,19 @@ function shutdown() {
 function resetWorld() {
   shutdown();
   Object.assign(cloud, { row: null, reads: 0, probes: 0, writes: 0, patches: 0, lost: 0, down: 0, up: 0, writers: [] });
-  Object.assign(cloud, { devices: new Map(), sessions: new Set(), calls: [], delayRpc: null, seq: 0, failing: null, failed: 0 });
+  Object.assign(cloud, { devices: new Map(), sessions: new Set(), calls: [], delayRpc: null, seq: 0, failing: null, failed: 0, loseAnswer: null, delayRead: null });
   bus.sent = { changed: 0, delta: 0 };
   bus.bytes = 0;
   bus.held = null;
   world.shift = 0;
 }
 
-/** Cierra Frame en ese equipo y la vuelve a abrir, con su disco. */
+/** Cierra Frame en ese equipo (que espera a que el disco confirme) y la vuelve a abrir. */
 function reopen(dev, offline = false) {
+  dev.saved();
   dev.frame.stop();
   alive.delete(dev);
-  const again = device(dev.name, dev.version, { disk: dev.disk });
+  const again = device(dev.name, dev.version, { disk: dev.disk, clockOffset: dev.clockOffset });
   if (offline) setOffline(again, true);
   again.frame.start();
   return again;
@@ -2114,7 +2072,7 @@ async function crossed() {
     const t2 = find(laptop, 'tasks', 't2');
     drop(laptop, 'tasks', 't2');
     add(laptop, 'archivedTasks', { ...t2, progress: 100, archivedAt: '2026-12-24T15:00:00.000Z' });
-    edit(tablet, 'tasks', 't2', { description: 'Un párrafo largo', progress: 40 });
+    edit(tablet, 'tasks', 't2', { description: 'Un párrafo largo' });
     const n3 = find(tablet, 'notes', 'n3');
     drop(tablet, 'notes', 'n3');
     add(tablet, 'archivedNotes', { ...n3, archivedAt: '2026-12-24T15:00:00.000Z' });
@@ -2330,6 +2288,150 @@ async function onceBroken() {
   shutdown();
 }
 
+/**
+ * Lo que encontró la última revisión de la 2.0.5: juntar dos versiones exige saber si una salió de la otra. Cada caso repetía un
+ * párrafo, devolvía algo eliminado o hacía desaparecer una tarea de todos los equipos.
+ */
+async function lineage() {
+  console.log('\n▶ De qué versión sale cada una');
+  const task = (id, more = {}) => ({ id, name: `Tarea ${id}`, courseId: 'c1', courseName: 'Matemática', description: '', dueDate: null, progress: 0, order: 0, ...more });
+  const start = async (names, data = {}) => {
+    resetWorld();
+    const devs = names.map((name) => device(name));
+    load(devs[0], { ...fixture(), tasks: [task('t1'), task('t2')], notes: [{ id: 'n1', courseId: 'c1', content: 'Apuntes' }], archivedTasks: [], incompleteTasks: [], archivedNotes: [], completedTasks: 10, ...data });
+    for (const dev of devs) { dev.frame.start(); await sleep(300); }
+    await settle();
+    return devs;
+  };
+  /** Pasa una ficha de una lista a otra, como hace la app: tal como está ahora. */
+  const move = (dev, id, from, to, more = {}) => {
+    const { archivedAt: _at, outcome: _outcome, ...record } = find(dev, from, id);
+    dev.frame.put(to, [{ ...record, ...more }, ...(dev.frame.get(to) ?? []).filter((x) => x.id !== id)]);
+    drop(dev, from, id);
+  };
+  const close = (dev, id = 't1') => move(dev, id, 'tasks', 'archivedTasks', { archivedAt: new Date().toISOString() });
+  const open = (dev, id = 't1') => move(dev, id, 'archivedTasks', 'tasks');
+  const where = (dev, id) => ['tasks', 'archivedTasks', 'incompleteTasks', 'notes', 'archivedNotes'].filter((list) => find(dev, list, id)).join();
+  const text = (dev) => find(dev, 'notes', 'n1')?.content;
+  const loseOne = () => { let left = 1; cloud.loseAnswer = () => left > 0 && left-- > 0; };
+
+  console.log('\n 1. Un solo equipo: la nube guarda y su respuesta se pierde');
+  {
+    const [laptop] = await start(['laptop']);
+    loseOne();
+    edit(laptop, 'notes', 'n1', { content: 'Apuntes\nEmpezó en 1947' });
+    edit(laptop, 'tasks', 't2', { description: 'algo' });
+    laptop.frame.put('completedTasks', 11);
+    await sleep(900);
+    setOffline(laptop, true);
+    edit(laptop, 'notes', 'n1', { content: 'Apuntes\nEmpezó en 1947, en Berlín' });
+    drop(laptop, 'tasks', 't2');
+    laptop.frame.put('completedTasks', 12);
+    await sleep(2_000);
+    setOffline(laptop, false);
+    await settle();
+    check(text(laptop) === 'Apuntes\nEmpezó en 1947, en Berlín', `seguir escribiendo no repite el párrafo ${JSON.stringify(text(laptop))}`);
+    check(!find(laptop, 'tasks', 't2') && laptop.frame.get('completedTasks') === 12, 'lo eliminado sigue eliminado, y el contador no se infla');
+    loseOne();
+    close(laptop);
+    await sleep(3_000);
+    open(laptop);
+    await settle();
+    check(where(laptop, 't1') === 'tasks' && !cloud.row.data.data.archivedTasks.length, 'culminar y deshacer: la tarea vuelve');
+    loseOne();
+    edit(laptop, 'notes', 'n1', { content: `${text(laptop)}\nDe más` });
+    await sleep(900);
+    edit(laptop, 'notes', 'n1', { content: 'Apuntes\nEmpezó en 1947, en Berlín' });
+    const again = reopen(laptop); // antes de que diera tiempo a anotarlo
+    await settle();
+    check(text(again) === 'Apuntes\nEmpezó en 1947, en Berlín', `quitar lo último y cerrar en el acto: no vuelve ${JSON.stringify(text(again))}`);
+  }
+
+  console.log('\n 2. Cerrada en los dos equipos sin haberse visto, y reabierta en uno');
+  for (const [what, id, from, to] of [['una tarea culminada', 't1', 'tasks', 'archivedTasks'], ['una que no se pudo completar', 't1', 'tasks', 'incompleteTasks'], ['un recurso archivado', 'n1', 'notes', 'archivedNotes']]) {
+    const [laptop, tablet] = await start(['laptop', 'tablet']);
+    setOffline(laptop, true);
+    move(laptop, id, from, to, { archivedAt: new Date().toISOString() });
+    await sleep(5_000);
+    move(tablet, id, from, to, { archivedAt: new Date().toISOString() });
+    await sleep(4_000);
+    move(tablet, id, to, from);
+    await settle();
+    setOffline(laptop, false);
+    await settle();
+    check([laptop, tablet].every((dev) => where(dev, id) === from), `${what}: sigue, y abierta (${where(laptop, id)} · ${where(tablet, id)})`);
+  }
+  {
+    const [laptop, tablet] = await start(['laptop', 'tablet']);
+    setOffline(tablet, true);
+    close(laptop);
+    await settle();
+    close(tablet);
+    await sleep(4_000);
+    open(tablet);
+    setOffline(tablet, false);
+    await settle();
+    check(where(laptop, 't1') === where(tablet, 't1') && /^(tasks|archivedTasks)$/.test(where(laptop, 't1')), `culminarla sin red cuando otro ya la culminó, y deshacerlo: sigue, en una sola lista (${where(laptop, 't1')})`);
+  }
+
+  console.log('\n 3. Escribir mientras el otro la cierra');
+  {
+    const [laptop, tablet] = await start(['laptop', 'tablet']);
+    edit(laptop, 'tasks', 't1', { description: 'Una hora de apuntes' });
+    await sleep(100);
+    close(tablet);
+    await settle();
+    check([laptop, tablet].every((dev) => find(dev, 'archivedTasks', 't1')?.description === 'Una hora de apuntes' && !find(dev, 'tasks', 't1')), 'una décima antes: queda cerrada, con lo escrito');
+    setOffline(laptop, true);
+    setOffline(tablet, true);
+    edit(laptop, 'tasks', 't2', { description: 'De la laptop' });
+    edit(tablet, 'tasks', 't2', { description: 'De la tablet' });
+    close(laptop, 't2');
+    await sleep(900);
+    close(tablet, 't2');
+    await sleep(900);
+    setOffline(laptop, false);
+    await settle();
+    setOffline(tablet, false);
+    await settle();
+    check([laptop, tablet].every((dev) => where(dev, 't2') === 'archivedTasks' && ['De la laptop', 'De la tablet'].every((line) => find(dev, 'archivedTasks', 't2').description.includes(line))), 'cerrada en los dos con textos distintos: queda con los dos');
+  }
+
+  console.log('\n 4. El canal trae una ficha escrita sin haber visto la de aquí');
+  {
+    const [laptop, phone] = await start(['laptop', 'celular']);
+    setOffline(phone, true);
+    edit(laptop, 'notes', 'n1', { content: 'Apuntes\nEn la laptop, durante la clase' });
+    await settle();
+    cloud.delayRead = (dev) => (dev === phone ? 6_000 : 0); // red lenta: el canal abre antes de que baje la cuenta
+    setOffline(phone, false);
+    await sleep(900);
+    edit(phone, 'notes', 'n1', { content: `${text(phone)}\nEn el celular, al salir` });
+    await sleep(700);
+    check(text(laptop).includes('durante la clase'), 'lo de la laptop no se va de la pantalla');
+    edit(laptop, 'tasks', 't2', { progress: 50 });
+    await sleep(30_000);
+    cloud.delayRead = null;
+    await settle();
+    check([laptop, phone].every((dev) => ['durante la clase', 'al salir'].every((x) => text(dev).includes(x))), `y al final están los dos ${JSON.stringify(text(laptop))}`);
+  }
+
+  console.log('\n 5. Con wifi, pero sin internet');
+  {
+    const [laptop, phone] = await start(['laptop', 'celular']);
+    phone.offline = true; // el equipo cree que hay red: nadie se lo dice
+    for (const channel of bus.of(phone)) channel.joined = false;
+    edit(phone, 'tasks', 't1', { description: 'Media hora escribiendo el esquema' });
+    await sleep(5_000);
+    drop(laptop, 'tasks', 't1');
+    await settle();
+    setOffline(phone, false);
+    await settle(200_000, 40_000);
+    check([laptop, phone].every((dev) => find(dev, 'tasks', 't1')?.description === 'Media hora escribiendo el esquema'), 'eliminada en uno mientras el otro la escribía: sigue');
+  }
+  shutdown();
+}
+
 /** El plan gratis admite 200 canales a la vez: la cuenta de un solo equipo no ocupa ninguno. */
 async function onlyOne() {
   console.log('\n▶ Un solo equipo en la cuenta, y luego otro');
@@ -2362,12 +2464,17 @@ async function onlyOne() {
 }
 
 const started = Date.now();
-// --solo=uno|dos|tres|playlists|relojes|cruces|fallos|convivencia|anterior|futuro|imagenes|corazon|recuperacion|dispositivos|cupos|referencia corre solo ese grupo.
+// --solo=<grupo> corre solo ese.
 const only = process.argv.find((arg) => arg.startsWith('--solo='))?.slice('--solo='.length);
-const groups = { uno: onlyOne, dos: twoDevices, tres: threeDevices, playlists: playlistsAcross, relojes: clockSkew, cruces: crossed, fallos: onceBroken, convivencia: withOldVersion, anterior: withPrevious, futuro: futureKeys, imagenes: images, corazon: favorites, recuperacion: recovery, dispositivos: devicesAcross, grabaciones: recordingsAcross, cupos: () => cupos({ device, cloud, bus, resetWorld, load, shutdown, check }), referencia: oldPair };
+const groups = { uno: onlyOne, dos: twoDevices, tres: threeDevices, playlists: playlistsAcross, relojes: clockSkew, cruces: crossed, fallos: onceBroken, origen: lineage, convivencia: withOldVersion, anterior: withPrevious, futuro: futureKeys, imagenes: images, corazon: favorites, recuperacion: recovery, dispositivos: devicesAcross, grabaciones: recordingsAcross, referencia: oldPair, azar: () => azar({ device, cloud, resetWorld, reopen, setOffline, putToSleep, wakeUp, load, edit, add, drop, find, differences, shutdown, check, sleep }) };
 for (const [name, run] of Object.entries(groups)) {
-  if (only ? only === name : name !== 'referencia' || !process.argv.includes('--sin-referencia')) await run();
+  if (only && only !== name) continue;
+  const clock = relojRapido(Date.now());
+  globalThis.Date = skewedDate(() => world.shift);
+  await clock.mientras(run);
+  clock.devolver();
 }
+if (!only || only === 'cupos') await cupos({ device, cloud, bus, resetWorld, load, shutdown, check }); // con su propio reloj
 
 console.log(`\n${failures.length === 0 ? '✓ Todo en orden' : `✗ ${failures.length} comprobaciones fallidas`} · ${((Date.now() - started) / 1000).toFixed(0)} s · semilla ${process.env.SEMILLA ?? 168}`);
 for (const failure of failures) console.log(`  ✗ ${failure}`);

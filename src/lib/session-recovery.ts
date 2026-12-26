@@ -1,5 +1,6 @@
+import { stored } from '@/data/stored';
 import { safeRead } from '@/lib/safe-storage';
-import type { InterruptedSession, SessionNote } from '@/types';
+import type { InterruptedSession } from '@/types';
 
 // ============================================================
 // Lo que quedó de una sesión de estudio que no se llegó a registrar.
@@ -31,11 +32,11 @@ export function readRecoverableSession(uid: string): InterruptedSession | null {
 
   // Ni rastro de la sesión, pero sus anotaciones siguen ahí: sin esto no se podrían registrar ni quitar. El minuto de la
   // última da un suelo honesto de cuánto duró; nunca un tiempo inventado.
-  const notes = safeRead<SessionNote[]>(`sessionNotes_${uid}`, []);
-  if (!Array.isArray(notes) || notes.length === 0) return null;
+  const notes = stored(uid, 'sessionNotes');
+  if (notes.length === 0) return null;
   return {
-    duration: Math.max(1, Math.round(Math.max(...notes.map((note) => note.elapsedSec ?? 0)))),
-    selectionMode: safeRead<'rendimiento' | 'tiempo'>(`selectionMode_${uid}`, 'rendimiento'),
+    duration: Math.max(1, Math.round(Math.max(...notes.map((note) => note.elapsedSec)))),
+    selectionMode: stored(uid, 'selectionMode'),
     timerMode: 'stopwatch',
     origin: 'notes',
     updatedAt: notes[notes.length - 1]?.at,

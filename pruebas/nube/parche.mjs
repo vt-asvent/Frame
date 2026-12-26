@@ -31,6 +31,14 @@ function estado(antes) {
     data[lista] = fichas;
     meta.collections[lista] = marcas;
   }
+  // De qué versión sale cada ficha: una lista vacía con sus marcas. La nube no la tiene hasta que la cuenta estrena un segundo equipo.
+  if (antes?.data.versions || azar() < 0.3) {
+    data.versions = [];
+    const codigos = { ...(antes?.meta.collections.versions ?? {}) };
+    for (let i = 0; i < 4; i++) codigos[nuevoId()] = { u: `${Math.floor(1.79e12 + azar() * 1e9).toString(36)} ab12- cd34-mz` };
+    for (const id of Object.keys(codigos)) if (azar() < 0.1) delete codigos[id];
+    meta.collections.versions = codigos;
+  }
   return JSON.parse(JSON.stringify({ data, meta, v: 2 }));
 }
 try {
@@ -44,7 +52,8 @@ try {
     const luego = new Date(Date.parse(cuando) + 1000).toISOString();
     const r = await c.rpc('backup_patch', { p_was: cuando, p_now: luego, p });
     const { data: fila } = await c.from('backups').select('data, updated_at').single();
-    if (r.error || m.statePrint(fila.data) !== m.statePrint(quiere) || Date.parse(fila.updated_at) !== Date.parse(luego)) malas.push(r.error?.message ?? i);
+    const codigos = (s) => JSON.stringify([s.data.versions, Object.entries(s.meta.collections.versions ?? {}).sort()]);
+    if (r.error || m.statePrint(fila.data) !== m.statePrint(quiere) || codigos(fila.data) !== codigos(quiere) || Date.parse(fila.updated_at) !== Date.parse(luego)) malas.push(r.error?.message ?? i);
     for (const lista of LISTAS) if ((quiere.data[lista] ?? []).map((f) => f.id).join() !== (fila.data.data[lista] ?? []).map((f) => f.id).join()) ordenes++;
     parche += JSON.stringify(p).length; entero += JSON.stringify(quiere).length;
     [hay, cuando] = [fila.data, luego];

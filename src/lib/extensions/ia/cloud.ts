@@ -12,7 +12,7 @@
 
 import { NUBE as IA_CLOUD, NubeAuthError, nubeCall } from '@/lib/nube';
 import { extRead, extWrite } from '@/lib/extensions/store';
-import { deviceId } from '@/lib/sync-delta';
+import { deviceId } from '@/lib/sync-versions';
 import { APP_VERSION } from '@/lib/version';
 import { IA, IA_INSTRUCTIONS, IA_TOOLS } from './tools';
 

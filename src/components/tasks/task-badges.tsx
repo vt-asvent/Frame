@@ -50,7 +50,7 @@ export function DifficultyBars({
   level?: TaskDifficulty | null;
   className?: string;
 }) {
-  const filled = level ? DIFFICULTY_META[level].bars : 0;
+  const filled = (level && DIFFICULTY_META[level]?.bars) ?? 0;
   return (
     <span className={cn('inline-flex items-end gap-[2px]', className)} aria-hidden>
       {[0, 1, 2].map((index) => (

@@ -1,10 +1,14 @@
 // Un día de clases de 200 estudiantes, con el motor real y el reloj acelerado: cuánto gasta de cada cupo gratuito de Supabase.
 //   node scripts/probar-sincronizacion.mjs --solo=cupos
+//   PERSONAS=50 node …     se simulan cincuenta y se cuenta por doscientas (en cada push)
 //
 // Es un día malo a propósito, y todos los días del mes son como él: los 200 entran, cada uno tres veces, con 40 cambios; uno de
 // cada cinco (en la base real, el 18 %) tiene dos equipos, abiertos a la vez por la noche; y lo guardado pesa de media siete veces
 // lo de hoy (120 KB; el 26-dic-2026, 17).
-const PERSONAS = Number(process.env.PERSONAS ?? 200);
+import { relojRapido } from './reloj.mjs';
+
+const GENTE = 200;
+const PERSONAS = Number(process.env.PERSONAS ?? GENTE);
 const DOS_EQUIPOS = 0.2;
 const CAMBIOS = 40;
 const MIN = 60_000;
@@ -15,51 +19,6 @@ const CUPO = { salida: 5e9, conexiones: 200, mensajes: 2e6, base: 500e6, almacen
 const TOPE = 0.5;
 /** Chaski Go está en la misma organización y comparte la salida. Medido el 26-dic-2026: 594 pedidos en un día. */
 const CHASKI = 594 * (CABECERA + 40) * 30;
-
-/** Un reloj que salta de un suceso al siguiente: un día entero en segundos. */
-function relojRapido(inicio) {
-  const real = { setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, Date, performance, crypto: globalThis.crypto };
-  let ahora = inicio, id = 0, ocupado = 0;
-  const cola = [];
-  const poner = (cuando, hacer, cada) => {
-    const t = { id: ++id, cuando, hacer, cada };
-    let a = 0, b = cola.length;
-    while (a < b) { const m = (a + b) >> 1; if (cola[m].cuando <= cuando) a = m + 1; else b = m; }
-    cola.splice(a, 0, t);
-    return t.id;
-  };
-  const quitar = (cual) => { const i = cola.findIndex((t) => t.id === cual); if (i >= 0) cola.splice(i, 1); };
-  // Lo que de verdad ocurre fuera del hilo (el cifrado del canal): el reloj espera a que acabe.
-  const contado = (f) => (...a) => { ocupado++; return f(...a).finally(() => ocupado--); };
-  const subtle = Object.fromEntries(['digest', 'encrypt', 'decrypt', 'importKey', 'exportKey', 'generateKey'].map((n) => [n, contado(real.crypto.subtle[n].bind(real.crypto.subtle))]));
-  const poneme = {
-    setTimeout: (f, ms = 0, ...a) => poner(ahora + Math.max(0, ms || 0), () => f(...a)),
-    clearTimeout: quitar,
-    setInterval: (f, ms, ...a) => poner(ahora + Math.max(1, ms), () => f(...a), Math.max(1, ms)),
-    clearInterval: quitar,
-    performance: { now: () => ahora - inicio },
-  };
-  Object.assign(globalThis, poneme);
-  Object.defineProperty(globalThis, 'crypto', { configurable: true, value: { subtle, randomUUID: () => real.crypto.randomUUID(), getRandomValues: (x) => real.crypto.getRandomValues(x) } });
-  const Antes = real.Date;
-  globalThis.Date = class extends Antes { constructor(...a) { if (a.length) super(...a); else super(ahora); } static now() { return ahora; } };
-  const asentar = async () => { do await new Promise((r) => real.setImmediate(r)); while (ocupado > 0); };
-  return {
-    ahora: () => ahora,
-    hasta: async (cuando) => {
-      await asentar();
-      while (cola.length && cola[0].cuando <= cuando) {
-        const t = cola.shift();
-        ahora = Math.max(ahora, t.cuando);
-        if (t.cada) { const i = poner(ahora + t.cada, t.hacer, t.cada); cola.find((x) => x.id === i).id = t.id; }
-        t.hacer();
-        await asentar();
-      }
-      ahora = cuando;
-    },
-    devolver: () => { cola.length = 0; Object.assign(globalThis, { setTimeout: real.setTimeout, clearTimeout: real.clearTimeout, setInterval: real.setInterval, clearInterval: real.clearInterval, performance: real.performance, Date: Antes }); Object.defineProperty(globalThis, 'crypto', { configurable: true, value: real.crypto }); },
-  };
-}
 
 /** Lo que hay guardado: con `veces` 1, unos 165 KB. */
 function curso(ahora, veces) {
@@ -80,7 +39,7 @@ function curso(ahora, veces) {
 }
 
 export async function cupos({ device, cloud, bus, resetWorld, load, shutdown, check }) {
-  console.log(`\n▶ Un día de ${PERSONAS} estudiantes, contra los cupos gratuitos`);
+  console.log(`\n▶ Un día de ${GENTE} estudiantes, contra los cupos gratuitos${PERSONAS < GENTE ? ` (simulados, ${PERSONAS})` : ''}`);
   let semilla = 17;
   const azar = () => (semilla = (semilla * 16807) % 2147483647) / 2147483647;
   const total = { pedidos: 0, salida: 0, mensajes: 0, fila: 0, sondas: 0, lecturas: 0, subidas: 0, latidos: 0 };
@@ -143,17 +102,19 @@ export async function cupos({ device, cloud, bus, resetWorld, load, shutdown, ch
   }
   let aLaVez = 0, pico = 0;
   for (const [, d] of conexiones.flatMap(([a, b]) => [[a, 1], [b, -1]]).sort((x, y) => x[0] - y[0] || x[1] - y[1])) pico = Math.max(pico, (aLaVez += d));
+  for (const que of Object.keys(total)) total[que] *= GENTE / PERSONAS;
+  pico = Math.round((pico * GENTE) / PERSONAS);
   const mes = (x) => x * 30;
   const MB = (b) => `${(b / 1e6).toFixed(0)} MB`;
-  console.log(`    por persona y día: ${(total.pedidos / PERSONAS).toFixed(0)} pedidos (${(total.sondas / PERSONAS).toFixed(0)} sondas, ${(total.lecturas / PERSONAS).toFixed(1)} bajadas enteras, ${(total.subidas / PERSONAS).toFixed(0)} subidas, ${(total.latidos / PERSONAS).toFixed(0)} latidos) y ${(total.salida / PERSONAS / 1024).toFixed(0)} KB de salida; su respaldo pesa ${(total.fila / PERSONAS / 1024).toFixed(0)} KB`);
+  console.log(`    por persona y día: ${(total.pedidos / GENTE).toFixed(0)} pedidos (${(total.sondas / GENTE).toFixed(0)} sondas, ${(total.lecturas / GENTE).toFixed(1)} bajadas enteras, ${(total.subidas / GENTE).toFixed(0)} subidas, ${(total.latidos / GENTE).toFixed(0)} latidos) y ${(total.salida / GENTE / 1024).toFixed(0)} KB de salida; su respaldo pesa ${(total.fila / GENTE / 1024).toFixed(0)} KB`);
   const linea = (que, gasto, cupo, dice) => check(gasto < cupo * TOPE, `${que}: ${((100 * gasto) / cupo).toFixed(0)} % del cupo (${dice})`);
   // La copia de cada noche baja los respaldos y lo demás de cada cuenta (5 KB); las métricas de un año (180 KB por persona), los domingos.
-  const copia = mes(total.fila + PERSONAS * 5e3) + 4.4 * PERSONAS * 180e3;
+  const copia = mes(total.fila + GENTE * 5e3) + 4.4 * GENTE * 180e3;
   linea('salida de datos al mes', mes(total.salida) + copia + CHASKI, CUPO.salida, `${MB(mes(total.salida))} las apps, ${MB(copia)} la copia diaria y ${MB(CHASKI)} Chaski Go, de 5 GB`);
   linea('conexiones en vivo a la vez', pico, CUPO.conexiones, `${pico} de 200`);
   linea('mensajes en vivo al mes', mes(total.mensajes), CUPO.mensajes, `${mes(total.mensajes)} de 2 000 000`);
   // En la base, el respaldo va comprimido (en la real ocupa el 45 %) y con su copia de 30 días; el diagnóstico tiene un tope de 180 MB en total.
   linea('base de datos', 20e6 + total.fila * 0.45 * 2 + 180e6, CUPO.base, `${MB(20e6 + total.fila * 0.45 * 2 + 180e6)} de 500, con el diagnóstico en su tope`);
   // Medido en la base real el 26-dic-2026: la mediana de fotos por cuenta es 156 KB y, desde la 2.0.5, se suben a menos de la mitad.
-  linea('fotos', PERSONAS * 1.2e6, CUPO.almacen, `${MB(PERSONAS * 1.2e6)} de 1 GB, con doce horarios y una foto de perfil cada uno`);
+  linea('fotos', GENTE * 1.2e6, CUPO.almacen, `${MB(GENTE * 1.2e6)} de 1 GB, con doce horarios y una foto de perfil cada uno`);
 }

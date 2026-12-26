@@ -3176,6 +3176,7 @@ const EN: Record<string, string> = {
   "El catálogo de Frame no responde. Revisa tu conexión.": "Frame’s catalogue isn’t responding. Check your connection.",
   "La versión {version} rige desde el {fecha}. Los lees al final de Ajustes, en «Términos de servicio».": "Version {version} applies from {fecha}. You can read them at the bottom of Settings, under “Terms of service”.",
   "Frame no encontró tus datos y prefirió no abrirse vacía. Siguen en su sitio: ciérrala y vuelve a abrirla.": "Frame couldn’t find your data and chose not to open empty. It’s still where it was: close Frame and open it again.",
+  "GitHub mandó la descarga a un sitio que no es suyo.": "GitHub sent the download to a site that isn’t theirs.",
 };
 
 export default EN;

@@ -88,15 +88,19 @@ function excerpt(field: string, kind: TextKind, raw: string | undefined): Record
 const readWhole = new Map<string, string>();
 const wholeKey = (env: IaEnv, kind: TextKind, id: string) => `${env.client}|${kind}|${id}`;
 
-/** Antes de reemplazar un texto: que el chat lo haya visto entero, que quepa, y que quede guardado cómo estaba. */
-async function replaceText(env: IaEnv, kind: TextKind, id: string, name: string, current: string | undefined, next: string): Promise<string> {
-  const text = (current ?? '').trim();
+/** Antes de reemplazar un texto: que el chat lo haya visto entero, que quepa, y que quede guardado cómo estaba. `read`: lo que dice ahora. */
+async function replaceText(env: IaEnv, kind: TextKind, id: string, name: string, read: () => string | undefined, next: string): Promise<string> {
+  const text = (read() ?? '').trim();
   if (next.length > MAX_TEXT) fail(`No se cambió nada: el texto tiene ${next.length} caracteres y el máximo es ${MAX_TEXT}.`);
   if (text.length > SHOWN[kind] && readWhole.get(wholeKey(env, kind, id)) !== text) {
     fail(`No se cambió nada: ese texto tiene ${text.length} caracteres y lo viste recortado, o cambió después de leerlo. Léelo entero con leer_texto (tipo «${kind}», id «${id}») y envía el texto completo ya corregido.`);
   }
   // Dejarlo en menos de la mitad es borrar, se llame como se llame: lo decide la persona.
-  if (text.length > 200 && next.length < text.length / 2 && !(await env.confirm(tr('más de la mitad del texto de «{name}»', { name: clip(name, 80) })))) fail('El usuario no lo permitió.');
+  if (text.length > 200 && next.length < text.length / 2) {
+    if (!(await env.confirm(tr('más de la mitad del texto de «{name}»', { name: clip(name, 80) })))) fail('El usuario no lo permitió.');
+    // Mientras lo decidía pudo llegar algo de otro equipo.
+    if ((read() ?? '').trim() !== text) fail(`No se cambió nada: ese texto cambió mientras el usuario lo decidía. Léelo otra vez con leer_texto (tipo «${kind}», id «${id}»).`);
+  }
   if (text && text !== next) env.keep({ at: new Date().toISOString(), client: env.client, kind, id, name: clip(name, 80), text });
   readWhole.set(wholeKey(env, kind, id), next);
   return next;
@@ -496,7 +500,7 @@ const HANDLERS: Record<string, Handler> = {
     const name = str(args, 'nombre')?.trim();
     if (name) updates.name = clip(name, 300);
     const description = str(args, 'descripcion');
-    if (description !== undefined) updates.description = await replaceText(env, 'tarea', task.id, task.name, task.description, description.trim());
+    if (description !== undefined) updates.description = await replaceText(env, 'tarea', task.id, task.name, () => byId(env.ctx().tasks, task.id, 'ninguna tarea pendiente').description, description.trim());
     const due = dueArg(args, 'fecha_limite');
     if (due !== undefined) updates.dueDate = due;
     const priority = choice(args, 'prioridad', TASK_PRIORITIES);
@@ -694,7 +698,8 @@ const HANDLERS: Record<string, Handler> = {
     const has = habit.completedOn.includes(day);
     if (!done && has && day < localDayKey(new Date()) && !(await env.confirm(tr('la marca de «{name}» del {date}', { name: habit.name, date: day })))) fail('El usuario no lo permitió.');
     if (done !== has) {
-      ctx.updateHabit(habit.id, markHabitDay(habit, day, done));
+      // Como está ahora: mientras se preguntaba pudo llegar otra marca.
+      ctx.updateHabit(habit.id, markHabitDay(byId(env.ctx().habits, habit.id, 'ningún hábito'), day, done));
       env.notice(done ? tr('marcó «{name}» como hecho', { name: habit.name }) : tr('quitó la marca de «{name}»', { name: habit.name }));
     }
     return `${habit.name}: ${done ? 'hecho' : 'sin marcar'} el ${day}.`;
@@ -771,7 +776,7 @@ const HANDLERS: Record<string, Handler> = {
     const kindLabel = str(args, 'nombre_tipo')?.trim();
     if (kindLabel !== undefined) updates.kindLabel = kindLabel || undefined;
     const description = str(args, 'descripcion');
-    if (description !== undefined) updates.description = (await replaceText(env, 'evento', event.id, event.title, event.description, description.trim())) || undefined;
+    if (description !== undefined) updates.description = (await replaceText(env, 'evento', event.id, event.title, () => byId(env.ctx().localEvents, event.id, 'ningún evento').description, description.trim())) || undefined;
     const color = colorArg(args);
     if (color) updates.color = color;
     if (Object.keys(updates).length === 0) fail('No se indicó nada que cambiar.');
@@ -813,7 +818,7 @@ const HANDLERS: Record<string, Handler> = {
       perception: perception ?? session.perception,
       subjects: session.subjects,
       subjectIds: session.subjectIds,
-      notes: notes !== undefined ? await replaceText(env, 'sesion', session.id, session.subjects?.join(', ') ?? '', session.notes, notes.trim()) : session.notes,
+      notes: notes !== undefined ? await replaceText(env, 'sesion', session.id, session.subjects?.join(', ') ?? '', () => byId(env.ctx().studySessions, session.id, 'ninguna sesión').notes, notes.trim()) : session.notes,
     });
     if (!ok) fail('Frame no dejó corregirla (ya está cerrada).');
     env.notice(tr('corrigió una sesión de estudio'));
@@ -882,7 +887,7 @@ const HANDLERS: Record<string, Handler> = {
     const content = str(args, 'texto');
     if (content !== undefined && content.trim()) {
       const name = note.fileName || note.url || richNoteToPlain(note.content ?? '').split('\n')[0];
-      updates.content = await replaceText(env, 'recurso', note.id, name, note.content, content.trim());
+      updates.content = await replaceText(env, 'recurso', note.id, name, () => byId(env.ctx().notes, note.id, 'ningún recurso').content, content.trim());
     }
     const link = linkArg(args);
     if (link) {

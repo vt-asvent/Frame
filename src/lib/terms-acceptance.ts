@@ -7,7 +7,7 @@ import { getSupabase } from '@/lib/supabase/client';
 
 // ============================================================
 // Lo que los Términos prometen de sí mismos: se aceptan marcando una casilla la
-// primera vez que se entra en un equipo (3.2), de cada cuenta consta qué
+// primera vez que se entra en un equipo (3.2), de cada persona consta qué
 // versión aceptó y cuándo (3.3), y si cambian, Frame lo dice (19).
 // ============================================================
 
@@ -15,21 +15,47 @@ interface Acceptance {
   version: string;
   at: string;
 }
-const ACCEPTED = 'termsAccepted';
+/** Lo que aceptó cada persona, con lo suyo. */
+const keyOf = (uid: string) => `termsAccepted_${uid}`;
+/** La casilla de la entrada: cuándo se marcó, hasta saber quién era; después, `true`. */
+const BOX = 'termsBox';
 const SEEN = 'termsSeen';
 
-/** La de este equipo, si ya se aceptaron en él. */
-export const termsAccepted = (): Acceptance | null => safeRead<Acceptance | null>(ACCEPTED, null);
+const acceptNow = (): Acceptance => ({ version: TERMS_VERSION, at: new Date().toISOString() });
+const acceptedBy = (uid: string): Acceptance | null => safeRead<Acceptance | null>(keyOf(uid), null);
 
-export function acceptTerms(): void {
-  if (!termsAccepted()) safeWrite(ACCEPTED, { version: TERMS_VERSION, at: new Date().toISOString() } satisfies Acceptance);
+/** ¿Se enseña la casilla en la entrada? Solo mientras nadie los haya aceptado en este equipo. */
+export const showsTermsBox = (): boolean => safeRead<unknown>(BOX, null) !== true;
+
+/** Alguien entró por la pantalla de acceso desde que Frame está abierta. */
+let entered = false;
+export function enterWithTerms(ticked: boolean): void {
+  entered = true;
+  if (ticked) safeWrite(BOX, acceptNow());
+}
+
+/** Se abrió lo de esta persona: la casilla recién marcada es suya. `false`: entró, y la había marcado otra; falta la suya. */
+export function hasAccepted(uid: string): boolean {
+  const box = safeRead<Acceptance | true | null>(BOX, null);
+  if (box && box !== true && safeWrite(keyOf(uid), box)) safeWrite(BOX, true);
+  return !entered || acceptedBy(uid) !== null;
 }
 
 /** Con la sesión de una cuenta abierta: queda apuntado con ella. Si no se pudo, la próxima vez. */
-export async function recordAcceptance(user: { user_metadata?: Record<string, unknown> }): Promise<void> {
-  const mine = termsAccepted();
-  if (!mine || (user.user_metadata?.terms as Acceptance | undefined)?.version === mine.version) return;
-  await getSupabase()?.auth.updateUser({ data: { terms: mine } }).catch(() => undefined);
+export async function recordAcceptance(user: { id: string; user_metadata?: Record<string, unknown> }): Promise<void> {
+  const theirs = user.user_metadata?.terms as Acceptance | undefined;
+  hasAccepted(user.id);
+  if (!acceptedBy(user.id) && theirs?.version) safeWrite(keyOf(user.id), theirs);
+  const mine = acceptedBy(user.id);
+  // Quien usa Windows y Android puede haber aceptado dos: queda la más nueva.
+  if (mine && !(Number(theirs?.version) >= Number(mine.version))) await getSupabase()?.auth.updateUser({ data: { terms: mine } }).catch(() => undefined);
+}
+
+/** Los acepta ya dentro (TermsGate). */
+export async function acceptTerms(uid: string): Promise<void> {
+  safeWrite(keyOf(uid), acceptNow());
+  const user = (await getSupabase()?.auth.getSession())?.data.session?.user;
+  if (user?.id === uid) await recordAcceptance(user);
 }
 
 /** Una vez por cada texto nuevo, en la campana. Quien acaba de llegar no tiene nada anterior con qué compararlo. */

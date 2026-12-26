@@ -3174,6 +3174,7 @@ const DICT: Record<string, string> = {
   "El catálogo de Frame no responde. Revisa tu conexión.": "Le catalogue de Frame ne répond pas. Vérifie ta connexion.",
   "La versión {version} rige desde el {fecha}. Los lees al final de Ajustes, en «Términos de servicio».": "La version {version} s’applique à partir du {fecha}. Tu peux les lire en bas de Réglages, dans « Conditions d’utilisation ».",
   "Frame no encontró tus datos y prefirió no abrirse vacía. Siguen en su sitio: ciérrala y vuelve a abrirla.": "Frame n’a pas trouvé tes données et a préféré ne pas s’ouvrir vide. Elles sont toujours là : ferme Frame et rouvre-la.",
+  "GitHub mandó la descarga a un sitio que no es suyo.": "GitHub a envoyé le téléchargement vers un site qui n’est pas le sien.",
 };
 
 export default DICT;

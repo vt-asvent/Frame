@@ -7,7 +7,7 @@ navegador();
 
 const m = await cargar(`
 export { habitDay, habitStreak, habitView, habitViews, tallyDay } from '@/lib/habit-tally';
-export { isScheduled, withHistory } from '@/lib/habit-schedule';
+export { isScheduled, withHistory } from '@/lib/habit-schedule'; export { join } from '@/lib/record-merge';
 export { buildDayIndex, computeMetrics } from '@/lib/academic-metrics';
 export { goalsByDay } from '@/data/goals';`);
 
@@ -55,6 +55,23 @@ const todo = rango([2026, 9, 22], [2026, 11, 20]);
 mirar('archivarlo un mes y recuperarlo: esos días no son fallos, y la racha sigue', cuenta([devuelto], todo) === '30/30' && m.habitStreak(m.habitView(devuelto), new Real(2026, 11, 20)) === 30, cuenta([devuelto], todo));
 mirar('archivado sigue contando en los días en que no lo estaba', cuenta([archivado], todo) === '30/30' && cuenta([{ ...correr, isArchived: true }], todo) === '30/30', cuenta([{ ...correr, isArchived: true }], todo));
 mirar('uno archivado sin ninguna marca no cuenta', cuenta([h({ isArchived: true })], todo) === '0/0', cuenta([h({ isArchived: true })], todo));
+
+// Una versión anterior cambia el hábito y deja su historia como estaba; y dos equipos pueden cambiarlo a la vez.
+hoyEs(2026, 10, 1, 9);
+const lunesAViernes = { ...correr, ...m.withHistory(correr, { days: [1, 2, 3, 4, 5] }) };
+hoyEs(2026, 11, 21, 9);
+const diciembre = rango([2026, 11, 1], [2026, 11, 20]);
+mirar('archivado en una versión anterior: tampoco son fallos los días que lo estuvo', cuenta([{ ...lunesAViernes, isArchived: true }], diciembre) === '0/0', cuenta([{ ...lunesAViernes, isArchived: true }], diciembre));
+const vuelto = { ...archivado, isArchived: false, completedOn: [...archivado.completedOn, ...rango([2026, 11, 5], [2026, 11, 20]).map(clave)] };
+mirar('recuperado en una versión anterior: cuenta desde que se volvió a llevar', cuenta([vuelto], diciembre) === '16/16' && m.habitStreak(m.habitView(vuelto), new Real(2026, 11, 20)) === 30 + 16, [cuenta([vuelto], diciembre), m.habitStreak(m.habitView(vuelto), new Real(2026, 11, 20))]);
+mirar('y con otros días puestos en una versión anterior, valen los de ahora', !m.isScheduled({ ...lunesAViernes, days: [6] }, new Real(2026, 11, 15)) && m.isScheduled({ ...lunesAViernes, days: [6] }, new Real(2026, 11, 19)));
+hoyEs(2026, 11, 3, 9);
+const conDias = { ...correr, ...m.withHistory(correr, { days: [1, 3, 5] }) };
+hoyEs(2026, 11, 21, 9);
+for (const [quien, gana, pierde] of [['archivarlo', archivado, conDias], ['cambiar sus días', conDias, archivado]]) {
+  const junto = m.join(correr, gana, pierde);
+  mirar(`archivado en un equipo y con otros días en el otro, sin verse; lo último, ${quien}: archivado, y sus días de noviembre siguen`, junto.isArchived && junto.days.join() === '1,3,5' && cuenta([junto], todo) === '30/30', [cuenta([junto], todo), junto.spans]);
+}
 
 hoyEs(2026, 11, 20, 22);
 const nota = m.computeMetrics(m.buildDayIndex([], [], []), new Real(2026, 11, 14), new Real(2026, 11, 20), { goalOf: () => 0, since: '2026-12-01', habits: m.habitViews([h({ days: [1, 3, 5], completedOn: ['2026-12-14', '2026-12-16', '2026-12-18'] })]), performances: [] });
