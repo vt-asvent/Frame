@@ -9,6 +9,7 @@ import {
   fingerprint,
   localStatePrint,
   nothingMissing,
+  pendingEdits,
   statePrint,
   withForeign,
   type SyncState,
@@ -228,7 +229,7 @@ async function syncOnce(uid: string): Promise<SyncResult> {
     const remote = row ? normalizeRemote(row.data, row.updated_at) : null;
     if (remote) dropSilentlyDeleted(uid, local, remote, cursor?.remoteAt ?? null, now);
     const version = versionAfter(now, row?.updated_at);
-    const merged: SyncState = remote ? mergeStates(local, remote, now) : local;
+    const merged: SyncState = remote ? mergeStates(local, remote, now, pendingEdits(uid)) : local;
     // Lo fusionado ya es lo que hay en la nube: nada que escribir.
     const mergedPrint = statePrint(merged);
     const alreadyThere = remote !== null && mergedPrint === statePrint(remote);
@@ -285,7 +286,7 @@ async function syncOnce(uid: string): Promise<SyncResult> {
       // "borrado por el usuario" en el ciclo siguiente.
       return { ok: false, applied: false, error: tr('No hay espacio en el equipo para guardar lo que llegó de la nube.') };
     }
-    commitState(uid, merged);
+    commitState(uid, merged, true);
     const wrote = !row || !alreadyThere;
     writeCursor(uid, { remoteAt: wrote ? version : row.updated_at, localPrint: printOfLocal(uid), cloudPrint: mergedPrint });
     return wrote

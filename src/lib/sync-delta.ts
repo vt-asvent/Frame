@@ -1,6 +1,6 @@
 import { joinHabit } from '@/lib/habit-days';
-import { SCOPED_KEYS, applyLocalData, readCloudForm } from '@/lib/storage-snapshot';
-import { isCollection, noteRemoteChanges, readMarks, recordId, recordPrint, syncedPrints } from '@/lib/sync-merge';
+import { SCOPED_KEYS, applyLocalData, readCloudForm, toCloudForm } from '@/lib/storage-snapshot';
+import { isCollection, noteRemoteChanges, pendingEdits, readMarks, recordId, recordPrint, syncedPrints } from '@/lib/sync-merge';
 import type { Habit } from '@/types';
 
 // ============================================================
@@ -35,12 +35,17 @@ export interface DeltaChange {
   deleted?: boolean;
   /** Marca del cambio (ISO). */
   at: string;
+  /** Marca de la versión que se cambió (desde la 2.0.5): si es la de quien lo recibe, no es un cruce. */
+  over?: string;
+  /** Cómo estaba. Se queda aquí (noteLocalEdits). */
+  was?: unknown;
 }
 
-/** Lo que este dispositivo ya anunció: huella de cada registro y valor suelto. */
+/** Lo que este dispositivo ya anunció: huella de cada registro y valor suelto, y el texto de cada clave en ese momento. */
 export interface Announced {
   collections: Map<string, Map<string, string>>;
   scalars: Map<string, string>;
+  texts: Map<string, string | null>;
 }
 
 export interface SealedDelta {
@@ -140,6 +145,25 @@ export function announcedFromSync(uid: string): Announced | null {
   return {
     collections: new Map(Object.entries(base.collections).map(([key, prints]) => [key, new Map(Object.entries(prints))])),
     scalars: new Map(Object.entries(base.scalars)),
+    texts: new Map(SCOPED_KEYS.map((key) => [key, localStorage.getItem(`${key}_${uid}`)])),
+  };
+}
+
+/** Cómo estaba algo antes de cambiar, en forma de nube. Solo se interpreta si hace falta. */
+function before(uid: string, key: string, text: string | null | undefined): (id?: string) => unknown {
+  let read: unknown;
+  let ready = false;
+  return (id) => {
+    if (!ready) {
+      ready = true;
+      try {
+        read = text ? toCloudForm(uid, key, JSON.parse(text)) : undefined;
+      } catch {
+        read = undefined;
+      }
+      if (Array.isArray(read) && isCollection(key)) read = new Map((read as Record<string, unknown>[]).map((record) => [recordId(record), record]));
+    }
+    return id === undefined ? read : read instanceof Map ? read.get(id) : undefined;
   };
 }
 
@@ -149,6 +173,8 @@ export function computeDelta(uid: string, keys: Iterable<string>, announced: Ann
   for (const key of keys) {
     if (!scoped.has(key)) continue;
     const value = readCloudForm(uid, key);
+    const was = before(uid, key, announced.texts.get(key));
+    announced.texts.set(key, localStorage.getItem(`${key}_${uid}`));
     if (isCollection(key)) {
       if (!Array.isArray(value)) continue; // ausente o ilegible: lo resuelve la sincronización completa
       const known = announced.collections.get(key) ?? new Map<string, string>();
@@ -161,26 +187,27 @@ export function computeDelta(uid: string, keys: Iterable<string>, announced: Ann
         const print = recordPrint(record);
         if (known.get(id) === print) continue;
         known.set(id, print);
-        changes.push({ key, id, record, at });
+        changes.push({ key, id, record, at, was: was(id) });
       }
       for (const id of [...known.keys()]) {
         if (seen.has(id)) continue;
         known.delete(id);
-        changes.push({ key, id, deleted: true, at });
+        changes.push({ key, id, deleted: true, at, was: was(id) });
       }
     } else if (value !== undefined) {
       const print = recordPrint(value);
       if (announced.scalars.get(key) === print) continue;
       announced.scalars.set(key, print);
-      changes.push({ key, value, at });
+      changes.push({ key, value, at, was: was() });
     }
   }
   return changes;
 }
 
 /** Lo que llega aplicado también cuenta como anunciado: no se reenvía de vuelta. */
-export function rememberAnnounced(announced: Announced, changes: DeltaChange[]): void {
+export function rememberAnnounced(uid: string, announced: Announced, changes: DeltaChange[]): void {
   for (const change of changes) {
+    announced.texts.set(change.key, localStorage.getItem(`${change.key}_${uid}`));
     if (change.id === undefined) {
       announced.scalars.set(change.key, recordPrint(change.value));
       continue;
@@ -263,6 +290,9 @@ export function applyDelta(uid: string, changes: DeltaChange[]): DeltaChange[] {
   const applied: DeltaChange[] = [];
   const next: Record<string, unknown> = {};
   const marks = readMarks(uid);
+  const edits = pendingEdits(uid);
+  /** Quien lo manda lo cambió sobre lo último de aquí, que ya le había llegado: no es un cruce. */
+  const follows = (mine: [string, string | null, ...unknown[]] | undefined, print: string | null, change: DeltaChange) => !!mine && mine[1] === print && change.over === mine[0];
 
   const byKey = new Map<string, DeltaChange[]>();
   for (const change of changes) {
@@ -285,7 +315,8 @@ export function applyDelta(uid: string, changes: DeltaChange[]): DeltaChange[] {
         const local = index >= 0 ? rows[index] : undefined;
         // Cambio propio pendiente (editado o borrado aquí desde la última
         // sincronización): no se toca; lo decide la fusión completa.
-        if (local !== undefined ? prints[change.id] !== recordPrint(local) : prints[change.id] !== undefined) continue;
+        const print = local === undefined ? null : recordPrint(local);
+        if ((prints[change.id] ?? null) !== print && !follows(edits.c[key]?.[change.id], print, change)) continue;
         // Llegó tarde: lo que hay aquí (o su borrado) es igual o más nuevo.
         const mark = marks.collections?.[key]?.[change.id];
         const known = mark?.d ?? mark?.u;
@@ -309,7 +340,8 @@ export function applyDelta(uid: string, changes: DeltaChange[]): DeltaChange[] {
     } else {
       const change = list[list.length - 1];
       const synced = base.scalars[key];
-      const pending = current === undefined ? synced !== undefined : synced !== recordPrint(current);
+      const print = current === undefined ? null : recordPrint(current);
+      const pending = (synced ?? null) !== print && !follows(edits.s[key], print, change);
       if (pending || change.value === undefined || (marks.scalars?.[key] ?? '') >= change.at) continue;
       next[key] = change.value;
       applied.push(change);

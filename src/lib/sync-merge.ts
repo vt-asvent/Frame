@@ -15,6 +15,9 @@
 //     LÁPIDA. Sin lápidas, borrar una tarea en el móvil la resucitaría desde
 //     el escritorio en la siguiente vuelta.
 //   · La fusión decide registro a registro por marca más reciente.
+//   · Si un registro cambió en los dos sitios sin haberse visto, se juntan los
+//     dos cambios campo por campo (record-merge.ts, 2.0.5): de cada cambio se
+//     anota cómo estaba el registro en la última sincronización.
 //
 // Resultado: dos dispositivos pueden trabajar a la vez y ninguno pisa al otro.
 //
@@ -26,6 +29,7 @@
 // ============================================================
 
 import { joinHabit } from '@/lib/habit-days';
+import { join } from '@/lib/record-merge';
 import { KNOWN_KEYS, type LocalSnapshot } from '@/lib/storage-snapshot';
 import type { Habit } from '@/types';
 
@@ -200,6 +204,10 @@ const newer = (a: Iso | undefined, b: Iso | undefined): boolean => {
   return a > b; // ISO 8601 en UTC: el orden lexicográfico ES el cronológico
 };
 
+/** La más reciente de las dos; `now`, si no hay ninguna. */
+const latest = (a: Iso | undefined, b: Iso | undefined, now: Iso): Iso => (newer(a, b) ? a! : b ?? now);
+const isKnown = <T,>(base: T): base is NonNullable<T> => base !== undefined && base !== null;
+
 /** Un milisegundo después de `iso`. */
 const justAfter = (iso: Iso): Iso => new Date(Date.parse(iso) + 1).toISOString();
 
@@ -294,14 +302,24 @@ function readBase(uid: string): SyncBase | null {
 // cambio por el canal, así que los dos dispositivos quedan con la misma.
 // ---------------------------------------------------------------------------
 
+/**
+ * [instante, huella; null si se borró, cómo estaba en la última sincronización, si se anunció por el canal].
+ * Lo tercero solo si se sabe con certeza: con ello, dos cambios a la vez se juntan (record-merge.ts) en vez de elegir uno.
+ */
+type Edit = [at: Iso, print: string | null, base?: unknown, aired?: 1];
 interface LocalEdits {
-  /** clave de colección → id → [instante, huella del registro; null si se borró] */
-  c: Record<string, Record<string, [Iso, string | null]>>;
-  /** clave suelta → [instante, huella del valor] */
-  s: Record<string, [Iso, string]>;
+  /** clave de colección → id → qué se le hizo */
+  c: Record<string, Record<string, Edit>>;
+  /** clave suelta → qué se le hizo */
+  s: Record<string, Edit>;
 }
 
 const editsKey = (uid: string) => `syncEdits_${uid}`;
+
+const readEdits = (uid: string): LocalEdits => {
+  const edits = readJson<Partial<LocalEdits> | null>(editsKey(uid), null);
+  return { c: edits?.c ?? {}, s: edits?.s ?? {} };
+};
 
 /** Lo mínimo de un cambio para anotarlo (sync-delta.ts lo cumple). */
 interface EditedChange {
@@ -310,6 +328,10 @@ interface EditedChange {
   record?: unknown;
   value?: unknown;
   deleted?: boolean;
+  /** Cómo estaba antes de este cambio. No viaja. */
+  was?: unknown;
+  /** Marca de la versión que se cambió: quien la reciba sabe si era la suya. */
+  over?: Iso;
   at: Iso;
 }
 
@@ -318,25 +340,27 @@ interface EditedChange {
  * (`at`, nunca anterior a la que el registro ya tenía). Devuelve los mismos
  * cambios, listos para viajar.
  */
-export function noteLocalEdits<T extends EditedChange>(uid: string, changes: T[]): T[] {
+export function noteLocalEdits<T extends EditedChange>(uid: string, changes: T[], aired = false): T[] {
   if (changes.length === 0) return changes;
   const meta = readJson<SyncMeta>(metaKey(uid), emptyMeta());
-  const edits = readJson<LocalEdits>(editsKey(uid), { c: {}, s: {} });
-  edits.c = edits.c ?? {};
-  edits.s = edits.s ?? {};
+  const edits = readEdits(uid);
+  const synced = readBase(uid);
+  /** Lo anotado de un cambio. De qué versión partía se apunta la primera vez, y solo si es la que se sincronizó. */
+  const note = (change: T, print: string | null, noted: Edit | undefined, previous: Iso | undefined, syncedPrint: string | undefined): Edit => {
+    // Ya anotado y sin volver a cambiar (Frame se reabrió sin red): conserva su hora.
+    change.at = causalStamp(noted && noted[1] === print ? noted[0] : change.at, previous);
+    change.over = previous;
+    const base = noted ? noted[2] : change.was !== undefined && syncedPrint === printOf(change.was) ? change.was : undefined;
+    delete change.was;
+    return aired ? [change.at, print, base ?? null, 1] : base === undefined || base === null ? [change.at, print] : [change.at, print, base];
+  };
   for (const change of changes) {
-    if (change.id === undefined) {
-      const noted = edits.s[change.key];
-      const print = printOf(change.value);
-      // Ya anotado y sin volver a cambiar (Frame se reabrió sin red): conserva su hora.
-      change.at = causalStamp(noted?.[1] === print ? noted[0] : change.at, meta.scalars?.[change.key]);
-      edits.s[change.key] = [change.at, print];
-    } else {
-      const previous = meta.collections?.[change.key]?.[change.id];
-      const noted = edits.c[change.key]?.[change.id];
-      const print = change.deleted ? null : printOf(change.record);
-      change.at = causalStamp(noted && noted[1] === print ? noted[0] : change.at, previous?.d ?? previous?.u);
-      (edits.c[change.key] = edits.c[change.key] ?? {})[change.id] = [change.at, print];
+    const { key, id } = change;
+    if (id === undefined) edits.s[key] = note(change, printOf(change.value), edits.s[key], meta.scalars?.[key], synced?.scalars[key]);
+    else {
+      const previous = meta.collections?.[key]?.[id];
+      const list = (edits.c[key] = edits.c[key] ?? {});
+      list[id] = note(change, change.deleted ? null : printOf(change.record), list[id], previous?.d ?? previous?.u, synced?.collections[key]?.[id]);
     }
   }
   try {
@@ -364,9 +388,9 @@ export function buildLocalState(uid: string, data: LocalSnapshot, now: Iso, sent
   // Primera vez: no hay con qué comparar, así que todo lo presente se marca
   // como recién modificado. Es deliberado — ver la nota de migración del README.
   const first = base === null;
-  const edits = first ? null : readJson<Partial<LocalEdits> | null>(editsKey(uid), null);
+  const edits = first ? null : readEdits(uid);
   /** Marca de un cambio: cuándo se editó (si sigue como se editó) o ahora. */
-  const stamp = (edit: [Iso, string | null] | undefined, print: string | null, previous: Iso | undefined): Iso =>
+  const stamp = (edit: Edit | undefined, print: string | null, previous: Iso | undefined): Iso =>
     causalStamp(edit && edit[1] === print && edit[0] <= now ? edit[0] : now, previous);
 
   for (const key of Object.keys(data)) {
@@ -434,6 +458,8 @@ export function nothingMissing(uid: string, data: LocalSnapshot): boolean {
 
 /** Las marcas de este dispositivo (sync-delta.ts compara con ellas lo que llega en vivo). */
 export const readMarks = (uid: string): SyncMeta => readJson<SyncMeta>(metaKey(uid), emptyMeta());
+/** Lo cambiado aquí que la nube aún no tiene. */
+export const pendingEdits = readEdits;
 
 /**
  * Este equipo lleva fuera más que la vida de una lápida: lo que la nube no tiene, no
@@ -497,12 +523,27 @@ export function normalizeRemote(raw: unknown, rowUpdatedAt: Iso | null): SyncSta
   return { data, meta, v: 2 };
 }
 
+/** Los que se juntan si cambiaron en los dos sitios. En los demás (una foto, un color, un corazón), el más reciente entero. */
+const JOINED = new Set([
+  'courses', 'tasks', 'notes', 'archivedTasks', 'incompleteTasks', 'archivedNotes', 'localEvents', 'habits', 'studySessions',
+  'playlists', 'spaces', 'looseNotes', 'recordings', 'loreStudy',
+]);
+/** Un registro pasa de una lista a otra al culminarlo o archivarlo: no puede acabar en las dos. */
+const FAMILIES = [['tasks', 'archivedTasks', 'incompleteTasks'], ['notes', 'archivedNotes']] as const;
+/** Todo menos lo que cambia solo, o en bloque. */
+const ownOf = ({ order: _place, courseName: _name, ...own }: Record<string, unknown>): string => stable(own);
+/** Lo escrito y lo adjuntado: lo que no se vuelve a hacer de memoria. */
+const writingOf = (r: Record<string, unknown>): string => stable([r.content, r.description, r.notes, r.text, r.attachments, r.progressNotes]);
+
 /**
  * Fusiona dos estados registro a registro. Gana siempre la marca más reciente,
  * y una lápida gana a una modificación anterior (borrar es una decisión tan
- * válida como editar, y si no, lo borrado reaparecería para siempre).
+ * válida como editar, y si no, lo borrado reaparecería para siempre). Lo que
+ * cambió en los dos sin haberse visto (`edits`: lo de aquí, con su versión de
+ * partida) se junta; y si uno borró algo sin saber que el otro estaba
+ * escribiendo en ello, se queda.
  */
-export function mergeStates(local: SyncState, remote: SyncState, now: Iso): SyncState {
+export function mergeStates(local: SyncState, remote: SyncState, now: Iso, edits: LocalEdits | null = null): SyncState {
   const merged: LocalSnapshot = {};
   const meta = emptyMeta();
   const cutoff = new Date(Date.parse(now) - TOMBSTONE_TTL_MS).toISOString();
@@ -527,8 +568,12 @@ export function mergeStates(local: SyncState, remote: SyncState, now: Iso): Sync
       const localAt = local.meta.scalars[key];
       const remoteAt = remote.meta.scalars[key];
       const takeLocal = key in local.data && (!(key in remote.data) || !newer(remoteAt, localAt));
-      merged[key] = takeLocal ? local.data[key] : remote.data[key];
-      meta.scalars[key] = (takeLocal ? localAt : remoteAt) ?? now;
+      const [win, lose] = takeLocal ? [local, remote] : [remote, local];
+      const base = edits?.s[key]?.[2];
+      const joined = isKnown(base) && key in lose.data ? join(base, win.data[key], lose.data[key], key) : win.data[key];
+      const kept = printOf(joined) === printOf(win.data[key]);
+      merged[key] = kept ? win.data[key] : joined;
+      meta.scalars[key] = kept ? win.meta.scalars[key] ?? now : justAfter(latest(localAt, remoteAt, now));
       continue;
     }
 
@@ -559,6 +604,8 @@ export function mergeStates(local: SyncState, remote: SyncState, now: Iso): Sync
     }
 
     const marks: Record<string, { u?: Iso; d?: Iso }> = {};
+    /** Las listas a las que un registro de esta pasa al cerrarse. */
+    const next = FAMILIES.find(([open]) => open === key)?.slice(1) ?? [];
     for (const id of new Set(order)) {
       const lm = localMarks[id];
       const rm = remoteMarks[id];
@@ -567,10 +614,33 @@ export function mergeStates(local: SyncState, remote: SyncState, now: Iso): Sync
       const winner = newer(remoteStamp, localStamp) ? 'remote' : 'local';
       const mark = winner === 'remote' ? rm : lm;
 
+      const mine = localById.get(id);
+      const theirs = remoteById.get(id);
+      /** Lo que se le hizo aquí desde la última sincronización, y cómo estaba entonces. */
+      const edit = edits?.c[key]?.[id];
+      const base = edit?.[2] as Record<string, unknown> | null | undefined;
+      const differs = (version: Record<string, unknown> | undefined, what: typeof ownOf): boolean => isKnown(base) && !!version && what(version) !== what(base);
+
       if (mark?.d) {
+        // Borrado en un sitio mientras en el otro se escribía, sin saberlo: se queda lo escrito. Si lo de aquí ya se anunció
+        // por el canal, quien lo borró pudo verlo: manda el borrado, salvo que solo lo haya culminado o archivado.
+        const left = winner === 'remote' ? mine : theirs;
+        const moved = next.some((list) => asArray(remote.data[list]).some((item) => recordId(item) === id));
+        if (differs(left, writingOf) && JOINED.has(key) && (winner === 'local' || !edit?.[3] || moved)) {
+          byId.set(id, left!);
+          marks[id] = { u: justAfter(mark.d) };
+          continue;
+        }
         // Lápida vigente: el registro no viaja, pero la marca sí (para que el
         // otro dispositivo también lo borre). Las viejas se descartan.
         if (mark.d > cutoff) marks[id] = { d: mark.d };
+        continue;
+      }
+
+      // Borrado en un sitio y después solo movido en el otro: sigue borrado.
+      const gone = winner === 'remote' ? lm?.d : rm?.d;
+      if (gone && isKnown(base) && JOINED.has(key) && !differs(winner === 'remote' ? theirs : mine, ownOf)) {
+        marks[id] = { d: justAfter(latest(localStamp, remoteStamp, now)) };
         continue;
       }
 
@@ -578,18 +648,22 @@ export function mergeStates(local: SyncState, remote: SyncState, now: Iso): Sync
       // explique), se toma el del otro: sin una lápida explícita NUNCA se
       // pierde un dato. Pasa, por ejemplo, cuando la colección local estaba
       // corrupta y se descartó: quedan sus marcas pero no sus registros.
-      const mine = localById.get(id);
-      const theirs = remoteById.get(id);
       const record = (winner === 'remote' ? theirs : mine) ?? theirs ?? mine;
       if (!record) continue;
       const other = record === mine ? theirs : mine;
-      if (key === 'habits' && other) {
-        // Los días de un hábito, uno a uno. Si sale algo que ninguno tenía, su marca es
-        // posterior a las dos: los dos equipos calculan lo mismo y no se la devuelven.
-        const [winAt, loseAt] = record === mine ? [localStamp, remoteStamp] : [remoteStamp, localStamp];
-        const joined = joinHabit(record as unknown as Habit, other as unknown as Habit, winAt, loseAt) as unknown as Record<string, unknown>;
-        byId.set(id, joined);
-        marks[id] = { u: joined === record ? mark?.u ?? now : justAfter(newer(loseAt, winAt) ? loseAt! : winAt ?? now) };
+      if (other && JOINED.has(key)) {
+        let joined = isKnown(base) ? (join(base, record, other) as Record<string, unknown>) : record;
+        if (key === 'habits') {
+          // Sus días, uno a uno.
+          const [winAt, loseAt] = record === mine ? [localStamp, remoteStamp] : [remoteStamp, localStamp];
+          const { completedOn, dayAt } = record as unknown as Habit;
+          const { dayAt: _joined, ...rest } = joined;
+          joined = joinHabit({ ...rest, completedOn, ...(dayAt ? { dayAt } : {}) } as unknown as Habit, other as unknown as Habit, winAt, loseAt) as unknown as Record<string, unknown>;
+        }
+        // Si sale algo que ninguno tenía, su marca es posterior a las dos: los dos equipos calculan lo mismo y no se la devuelven.
+        const kept = canonical(joined) === canonical(record);
+        byId.set(id, kept ? record : joined);
+        marks[id] = { u: kept ? mark?.u ?? now : justAfter(latest(localStamp, remoteStamp, now)) };
         continue;
       }
       byId.set(id, record);
@@ -613,6 +687,27 @@ export function mergeStates(local: SyncState, remote: SyncState, now: Iso): Sync
 
     merged[key] = [...new Set(order)].map((id) => byId.get(id)).filter(Boolean);
     meta.collections[key] = marks;
+  }
+
+  // Culminado (o archivado) en un equipo y cambiado en el otro: queda culminado, con lo que se cambió.
+  for (const [open, ...closed] of FAMILIES) {
+    for (const list of closed) {
+      const has = (state: SyncState, key: string, id: string) => asArray(state.data[key]).some((item) => recordId(item) === id);
+      const done = new Map(asArray(merged[list]).map((item) => [recordId(item), item]));
+      for (const item of asArray(merged[open])) {
+        const id = recordId(item);
+        const other = id && done.get(id);
+        if (!id || !other || [local, remote].some((state) => has(state, open, id) && has(state, list, id))) continue;
+        const [was, will] = [meta.collections[open], meta.collections[list]];
+        const base = edits?.c[open]?.[id]?.[2];
+        const joined = isKnown(base) ? join(base, other, item) : other;
+        const at = justAfter(latest(was[id]?.u, will[id]?.u, now));
+        if (stable(joined) !== stable(other)) will[id] = { u: at };
+        was[id] = { d: at };
+        merged[list] = asArray(merged[list]).map((record) => (record === other ? (joined as Record<string, unknown>) : record));
+        merged[open] = asArray(merged[open]).filter((record) => record !== item);
+      }
+    }
   }
 
   return { data: merged, meta, v: 2 };
@@ -712,7 +807,12 @@ export function noteRemoteChanges(
   meta.collections = meta.collections ?? {};
   meta.scalars = meta.scalars ?? {};
   const base = readBase(uid) ?? { v: 3 as const, collections: {}, scalars: {} };
+  const edits = readEdits(uid);
+  let settled = false;
   for (const change of changes) {
+    // Lo que se le había hecho aquí ya está dentro de lo que llega.
+    const [list, id] = change.id !== undefined ? [edits.c[change.key], change.id] : [edits.s, change.key];
+    if (list?.[id]) settled = delete list[id];
     if (change.id !== undefined) {
       const marks = (meta.collections[change.key] = meta.collections[change.key] ?? {});
       const prints = (base.collections[change.key] = base.collections[change.key] ?? {});
@@ -731,18 +831,39 @@ export function noteRemoteChanges(
   try {
     localStorage.setItem(metaKey(uid), JSON.stringify(meta));
     localStorage.setItem(baseKey(uid), JSON.stringify(base));
+    if (settled) localStorage.setItem(editsKey(uid), JSON.stringify(edits));
   } catch {
     /* sin espacio: el ciclo completo siguiente lo reconcilia igual */
   }
 }
 
-/** Guarda el resultado como nueva foto de referencia y contabilidad. */
-export function commitState(uid: string, state: SyncState): void {
+/** Lo anotado que `state` no lleva (se cambió mientras hablábamos con la nube), partiendo ya de lo que `state` dice. */
+function editsAfter(uid: string, state: SyncState): LocalEdits | null {
+  const edits = readEdits(uid);
+  const left: LocalEdits = { c: {}, s: {} };
+  let some = false;
+  const keep = (list: Record<string, Edit>, id: string, [at, print, , aired]: Edit, now: unknown) => {
+    if (print === (now === undefined ? null : printOf(now))) return;
+    list[id] = aired ? [at, print, now ?? null, 1] : now === undefined ? [at, print] : [at, print, now];
+    some = true;
+  };
+  for (const [key, list] of Object.entries(edits.c)) {
+    const byId = new Map(asArray(state.data[key]).map((record) => [recordId(record), record]));
+    for (const [id, edit] of Object.entries(list)) keep((left.c[key] = left.c[key] ?? {}), id, edit, byId.get(id));
+  }
+  for (const [key, edit] of Object.entries(edits.s)) keep(left.s, key, edit, state.data[key]);
+  return some ? left : null;
+}
+
+/** Guarda el resultado como nueva foto de referencia y contabilidad. `whole`: es también lo que hay aquí ahora mismo. */
+export function commitState(uid: string, state: SyncState, whole = false): void {
   // La contabilidad primero: es lo pequeño y lo que guarda las lápidas.
   try {
     localStorage.setItem(metaKey(uid), JSON.stringify(state.meta));
     // Lo anotado ya tiene su marca en la contabilidad.
-    localStorage.removeItem(editsKey(uid));
+    const left = whole ? null : editsAfter(uid, state);
+    if (left) localStorage.setItem(editsKey(uid), JSON.stringify(left));
+    else localStorage.removeItem(editsKey(uid));
   } catch {
     /* sin espacio: se reintentará en el próximo ciclo */
   }

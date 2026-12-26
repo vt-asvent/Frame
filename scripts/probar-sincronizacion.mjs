@@ -1982,10 +1982,121 @@ async function recordingsAcross() {
   shutdown();
 }
 
+/** Cambios a la vez en dos equipos (2.0.5): se juntan campo por campo, y nada de lo escrito se pierde. */
+async function crossed() {
+  console.log('\n▶ Cruces: los dos equipos cambian lo mismo sin haberse visto');
+  const B = 'Introducción\nDesarrollo\nCierre';
+  const cruce = async (primero) => {
+    resetWorld();
+    const laptop = device('laptop');
+    const tablet = device('tablet');
+    load(laptop, {
+      ...fixture(),
+      tasks: ['t1', 't2', 't3', 't4', 't5'].map((id, i) => ({ id, name: `Tarea ${i + 1}`, courseId: 'c1', courseName: 'Matemática', description: '', dueDate: null, progress: 0, order: i })),
+      notes: [{ id: 'n1', courseId: 'c1', content: B }, { id: 'n2', courseId: 'c1', content: 'Un solo párrafo' }, { id: 'n3', courseId: 'c1', content: 'Para archivar' }],
+      archivedTasks: [], archivedNotes: [], completedTasks: 10, completedTasksByCourse: { c1: 10 },
+      studyGoals: { monday: 60, tuesday: 60 }, spaces: [{ id: 'sp1', name: 'Proyectos', courseIds: ['c1'] }],
+      habits: [{ id: 'h1', name: 'Leer', completedOn: ['2026-12-20'] }],
+    });
+    laptop.frame.start();
+    await sleep(120);
+    tablet.frame.start();
+    await settle();
+    setOffline(laptop, true);
+    setOffline(tablet, true);
+
+    edit(laptop, 'tasks', 't1', { name: 'Ensayo de Historia' });
+    edit(tablet, 'tasks', 't1', { dueDate: '2027-01-05', description: 'Mínimo tres fuentes' });
+    edit(laptop, 'notes', 'n1', { content: `${B}\nBibliografía` });
+    edit(tablet, 'notes', 'n1', { content: B.replace('Desarrollo', 'Desarrollo, con ejemplos') });
+    edit(laptop, 'notes', 'n2', { content: 'Lo que escribió la laptop' });
+    edit(tablet, 'notes', 'n2', { content: 'Lo que escribió la tablet' });
+    // Culminar en uno y escribir en el otro.
+    const t2 = find(laptop, 'tasks', 't2');
+    drop(laptop, 'tasks', 't2');
+    add(laptop, 'archivedTasks', { ...t2, progress: 100, archivedAt: '2026-12-24T15:00:00.000Z' });
+    edit(tablet, 'tasks', 't2', { description: 'Un párrafo largo', progress: 40 });
+    const n3 = find(tablet, 'notes', 'n3');
+    drop(tablet, 'notes', 'n3');
+    add(tablet, 'archivedNotes', { ...n3, archivedAt: '2026-12-24T15:00:00.000Z' });
+    edit(laptop, 'notes', 'n3', { content: 'Para archivar\ny algo más' });
+    // Borrar en uno lo que el otro estaba escribiendo, y lo que solo cambió de sitio.
+    drop(laptop, 'tasks', 't3');
+    edit(tablet, 'tasks', 't3', { description: 'Esto no se puede perder' });
+    drop(tablet, 'tasks', 't4');
+    edit(laptop, 'tasks', 't4', { order: 9 });
+    laptop.frame.put('completedTasks', 11);
+    tablet.frame.put('completedTasks', 12);
+    laptop.frame.put('completedTasksByCourse', { c1: 11 });
+    tablet.frame.put('completedTasksByCourse', { c1: 11, c2: 1 });
+    laptop.frame.put('studyGoals', { monday: 90, tuesday: 60 });
+    tablet.frame.put('studyGoals', { monday: 60, tuesday: 30 });
+    edit(laptop, 'spaces', 'sp1', { courseIds: ['c1', 'c2'] });
+    edit(tablet, 'spaces', 'sp1', { courseIds: ['c1', 'c3'], name: 'Mis proyectos' });
+    edit(laptop, 'habits', 'h1', { name: 'Leer 20 minutos' });
+    edit(tablet, 'habits', 'h1', { completedOn: ['2026-12-20', '2026-12-24'], dayAt: { '2026-12-24': 1798210000 } });
+    edit(laptop, 'studySessions', 's1', { notes: 'Repasé límites' });
+    edit(tablet, 'studySessions', 's1', { minutes: 55 });
+    edit(laptop, 'tasks', 't5', { name: 'Nombre de la laptop' });
+    await sleep(400);
+    edit(tablet, 'tasks', 't5', { name: 'Nombre de la tablet' });
+    await sleep(400);
+
+    const before = counters();
+    const [uno, dos] = primero === 'laptop' ? [laptop, tablet] : [tablet, laptop];
+    setOffline(uno, false);
+    await settle(8_000, 700);
+    setOffline(dos, false);
+    check(await settle(), `vuelve antes la ${primero}: se calma`);
+    traffic('tráfico', since(before));
+    const los2 = (que) => [laptop, tablet].every(que);
+    check(differences(laptop, tablet).length === 0, `los dos tienen lo mismo ${JSON.stringify(differences(laptop, tablet))}`);
+    const t = (dev, id) => find(dev, 'tasks', id);
+    check(los2((d) => t(d, 't1')?.name === 'Ensayo de Historia' && t(d, 't1').dueDate === '2027-01-05' && t(d, 't1').description === 'Mínimo tres fuentes'), 'el nombre de una y la fecha y la descripción de la otra');
+    check(los2((d) => find(d, 'notes', 'n1')?.content === 'Introducción\nDesarrollo, con ejemplos\nCierre\nBibliografía'), 'una nota con un párrafo de cada una');
+    check(los2((d) => find(d, 'notes', 'n2')?.content.split('\n').sort().join('|') === 'Lo que escribió la laptop|Lo que escribió la tablet'), 'el mismo párrafo en las dos: quedan los dos textos');
+    check(los2((d) => !t(d, 't2') && find(d, 'archivedTasks', 't2')?.description === 'Un párrafo largo' && find(d, 'archivedTasks', 't2').progress === 100), 'culminada en una y escrita en la otra: culminada, con lo escrito');
+    check(los2((d) => !find(d, 'notes', 'n3') && find(d, 'archivedNotes', 'n3')?.content === 'Para archivar\ny algo más'), 'lo mismo con una nota archivada');
+    check(los2((d) => t(d, 't3')?.description === 'Esto no se puede perder'), 'borrada en una mientras la otra la escribía: sigue');
+    check(los2((d) => !t(d, 't4')), 'borrada en una y solo movida en la otra: borrada');
+    check(los2((d) => d.frame.get('completedTasks') === 13 && d.frame.get('completedTasksByCourse').c1 === 12 && d.frame.get('completedTasksByCourse').c2 === 1), `los contadores suman lo de las dos ${JSON.stringify(laptop.frame.get('completedTasksByCourse'))}`);
+    check(los2((d) => d.frame.get('studyGoals').monday === 90 && d.frame.get('studyGoals').tuesday === 30), 'la meta del lunes de una y la del martes de la otra');
+    check(los2((d) => find(d, 'spaces', 'sp1').courseIds.slice().sort().join() === 'c1,c2,c3' && find(d, 'spaces', 'sp1').name === 'Mis proyectos'), 'las asignaturas que cada una sumó a la colección');
+    check(los2((d) => find(d, 'habits', 'h1').name === 'Leer 20 minutos' && find(d, 'habits', 'h1').completedOn.join() === '2026-12-20,2026-12-24'), 'el nombre de un hábito y su día');
+    check(los2((d) => find(d, 'studySessions', 's1').notes === 'Repasé límites' && find(d, 'studySessions', 's1').minutes === 55), 'una sesión: la nota y los minutos');
+    check(los2((d) => t(d, 't5').name === 'Nombre de la tablet'), 'el mismo campo en las dos: el último');
+    return [laptop, tablet];
+  };
+  console.log('\n 1. Sin red los dos; vuelve antes la laptop');
+  await cruce('laptop');
+  console.log('\n 2. Lo mismo; vuelve antes la tablet');
+  const [laptop, tablet] = await cruce('tablet');
+
+  console.log('\n 3. En línea: uno sigue lo que acaba de escribir el otro');
+  edit(laptop, 'notes', 'n2', { content: 'Primera frase' });
+  await until(() => find(tablet, 'notes', 'n2')?.content === 'Primera frase', 3000);
+  edit(tablet, 'notes', 'n2', { content: 'Primera línea, y la segunda' });
+  check(await settle(), 'se calma');
+  check([laptop, tablet].every((d) => find(d, 'notes', 'n2').content === 'Primera línea, y la segunda'), `sin repetir nada ${JSON.stringify(find(laptop, 'notes', 'n2').content)}`);
+  edit(laptop, 'tasks', 't1', { description: 'Cambio en la laptop' });
+  await until(() => find(tablet, 'tasks', 't1')?.description === 'Cambio en la laptop', 3000);
+  drop(tablet, 'tasks', 't1');
+  check(await settle(), 'se calma');
+  check([laptop, tablet].every((d) => !find(d, 'tasks', 't1')), 'lo que se borra después de verlo, se borra');
+
+  console.log('\n 4. En línea y en el mismo instante');
+  edit(laptop, 'notes', 'n1', { content: 'Uno\nIntroducción\nCierre' });
+  edit(tablet, 'notes', 'n1', { content: 'Introducción\nDesarrollo, con ejemplos\nCierre\nBibliografía\nAnexo' });
+  check(await settle(), 'se calma');
+  check([laptop, tablet].every((d) => ['Uno', 'Anexo'].every((x) => find(d, 'notes', 'n1').content.includes(x))), `los dos cambios están ${JSON.stringify(find(laptop, 'notes', 'n1').content)}`);
+  check(differences(laptop, tablet).length === 0, 'los dos tienen lo mismo');
+  shutdown();
+}
+
 const started = Date.now();
-// --solo=dos|tres|playlists|relojes|convivencia|anterior|futuro|imagenes|corazon|recuperacion|dispositivos|referencia corre solo ese grupo.
+// --solo=dos|tres|playlists|relojes|cruces|convivencia|anterior|futuro|imagenes|corazon|recuperacion|dispositivos|referencia corre solo ese grupo.
 const only = process.argv.find((arg) => arg.startsWith('--solo='))?.slice('--solo='.length);
-const groups = { dos: twoDevices, tres: threeDevices, playlists: playlistsAcross, relojes: clockSkew, convivencia: withOldVersion, anterior: withPrevious, futuro: futureKeys, imagenes: images, corazon: favorites, recuperacion: recovery, dispositivos: devicesAcross, grabaciones: recordingsAcross, referencia: oldPair };
+const groups = { dos: twoDevices, tres: threeDevices, playlists: playlistsAcross, relojes: clockSkew, cruces: crossed, convivencia: withOldVersion, anterior: withPrevious, futuro: futureKeys, imagenes: images, corazon: favorites, recuperacion: recovery, dispositivos: devicesAcross, grabaciones: recordingsAcross, referencia: oldPair };
 for (const [name, run] of Object.entries(groups)) {
   if (only ? only === name : name !== 'referencia' || !process.argv.includes('--sin-referencia')) await run();
 }

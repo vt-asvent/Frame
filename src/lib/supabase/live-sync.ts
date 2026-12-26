@@ -135,7 +135,10 @@ export function startLiveSync(uid: string): () => void {
         // Lo que la nube ya tiene cuenta como anunciado; y si la cuenta aún no
         // tiene clave para los cambios al instante, se crea (viaja en el
         // siguiente ciclo).
+        const texts = announced?.texts;
         announced = announcedFromSync(uid);
+        // Lo que se cambió mientras tanto y aún no se ha mirado parte de lo de antes.
+        for (const key of dirty) announced?.texts.set(key, texts?.get(key) ?? null);
         ensureSyncKey(uid);
       }
       // Llegó algo de otro dispositivo: la interfaz viva relee el disco.
@@ -246,7 +249,7 @@ export function startLiveSync(uid: string): () => void {
     if (!announced) return; // sin primera sincronización: todo viaja con ella
     const keys = [...dirty];
     dirty.clear();
-    const changes = noteLocalEdits(uid, computeDelta(uid, keys, announced, new Date().toISOString()));
+    const changes = noteLocalEdits(uid, computeDelta(uid, keys, announced, new Date().toISOString()), channel !== null && navigator.onLine);
     if (changes.length > 0 && channel) void sendDelta(changes);
   };
 
@@ -268,6 +271,7 @@ export function startLiveSync(uid: string): () => void {
   const late: DeltaChange[][] = [];
   const applyArrived = (changes: DeltaChange[]) => {
     if (stopped) return;
+    flushLocal(); // lo de aquí, anotado antes de que se mezcle con lo que llega
     const cursor = readCursor(uid);
     const wasSynced = cursor !== null && cursor.localPrint === printOfLocal(uid);
     const applied = applyDelta(uid, changes);
@@ -275,7 +279,7 @@ export function startLiveSync(uid: string): () => void {
       schedule(REMOTE_DELAY_MS);
       return;
     }
-    if (announced) rememberAnnounced(announced, applied);
+    if (announced) rememberAnnounced(uid, announced, applied);
     // Si aquí no había nada pendiente, lo aplicado no es un cambio propio que
     // haya que subir: lo sube quien lo hizo. Así los dos no escriben lo mismo.
     if (wasSynced && cursor) writeCursor(uid, { ...cursor, localPrint: printOfLocal(uid) });
