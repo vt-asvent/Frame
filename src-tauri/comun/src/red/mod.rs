@@ -125,7 +125,7 @@ fn solo_a_los_sitios_de_la_lista() {
     assert_eq!(sitio("https://github.com/a/b?c=d"), Some("github.com"));
     // Los almacenes de GitHub, también el que estrene mañana.
     for suyo in ["release-assets", "objects", "objects-origin", "github-releases", "otro.nuevo"] {
-        assert!(sitio(&format!("https://{suyo}.githubusercontent.com/x?y=z")).is_some(), "{suyo}");
+        assert!(sitio_de(&format!("https://{suyo}.githubusercontent.com/x?y=z"), &GITHUB).is_some(), "{suyo}");
     }
     for malo in ["https://malogithubusercontent.com/", "https://githubusercontent.com.malo.com/", "https://malo.com\\.githubusercontent.com/", "https://malo.com@x.githubusercontent.com/", "https://malo.com#.githubusercontent.com"] {
         assert_eq!(sitio(malo), None, "{malo}");

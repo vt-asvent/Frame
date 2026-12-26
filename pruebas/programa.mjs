@@ -40,6 +40,8 @@ async function abrir() {
 }
 const enElDisco = (texto) => existsSync(path.join(local, ID, 'datos')) && readdirSync(path.join(local, ID, 'datos'), { recursive: true, withFileTypes: true }).some((e) => e.isFile() && e.name !== 'candado' && readFileSync(path.join(e.parentPath, e.name), 'utf8').includes(texto));
 
+/** Dos megas con una eñe cada 32 KB, delante y detrás de lo demás: el motor tiene que leerlas todas (pruebas/tildes.mjs). */
+const LETRAS = `['aLargo', 'zLargo'].map((k) => (localStorage.getItem(k) ?? '').split('ñ').length - 1).join()`;
 let abierta;
 try {
   abierta = await abrir();
@@ -47,13 +49,18 @@ try {
   mirar('abre, y quien llega ve la pantalla de acceso', await p.ev(`!!document.querySelector('#terms')`));
   mirar('guarda en el almacén de Frame, y no en el del motor web', (await p.ev('typeof window.__almacen')) === 'object');
   mirar('dice que está guardado cuando lo está', await p.ev(`(localStorage.setItem('prueba', 'lo de siempre'), window.__almacen?.confirmar(['prueba']))`) && enElDisco('lo de siempre'));
+  await p.ev(`for (const k of ['aLargo', 'zLargo']) localStorage.setItem(k, ('a'.repeat(32000) + 'ñ').repeat(30)); window.__almacen.confirmar()`);
   await p.recargar();
   await p.hasta(`document.body.innerText.length > 40`);
+  let letras = await p.ev(LETRAS);
+  mirar('lee bien cada letra al volver a cargar', letras === '30,30', letras);
   mirar('la política de seguridad deja pasar todo lo suyo, y no hay errores', p.errores.length === 0, p.errores.slice(0, 3).join(' ‖ '));
   await abierta.matar();
   abierta = await abrir();
   ({ p } = abierta);
   mirar('si Windows lo cierra a la fuerza, al volver está lo guardado', (await p.ev(`localStorage.getItem('prueba')`)) === 'lo de siempre');
+  letras = await p.ev(LETRAS);
+  mirar('y cada letra es la que era', letras === '30,30', letras);
 } finally {
   await abierta?.matar();
   for (let i = 0; i < 20; i++) try { rmSync(base, { recursive: true, force: true }); break; } catch { await espera(500); }

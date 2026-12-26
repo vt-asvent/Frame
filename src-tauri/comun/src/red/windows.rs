@@ -43,11 +43,11 @@ fn cabecera(peticion: &Asa, cual: u32) -> String {
 pub(super) fn una(pedido: &Pedido, url: &str, sitio: &str, saco: &mut Saco) -> Result<(u16, String), String> {
     static SESION: OnceLock<Option<Asa>> = OnceLock::new();
     let abrir = || {
-        // El de Windows, salvo que quien abre Frame diga otro (así las pruebas la dejan sin internet).
-        let otro = std::env::var("HTTPS_PROXY").ok().map(|p| ancho(p.trim_start_matches("http://").trim_end_matches('/')));
-        let (como, cual) = otro.as_ref().map_or((WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, null()), |p| (WINHTTP_ACCESS_TYPE_NAMED_PROXY, p.as_ptr()));
         // SAFETY: textos acabados en cero que viven durante la llamada.
-        Asa::nueva(unsafe { WinHttpOpen(ancho(AGENTE).as_ptr(), como, cual, null(), 0) }).ok()
+        let con = |como, cual| Asa::nueva(unsafe { WinHttpOpen(ancho(AGENTE).as_ptr(), como, cual, null(), 0) }).ok();
+        // El proxy de Windows, salvo que quien abre Frame diga otro (así las pruebas la dejan sin internet) y WinHTTP lo entienda.
+        let otro = std::env::var("HTTPS_PROXY").ok().map(|p| ancho(p.trim_start_matches("http://").trim_end_matches('/')));
+        otro.and_then(|p| con(WINHTTP_ACCESS_TYPE_NAMED_PROXY, p.as_ptr())).or_else(|| con(WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, null()))
     };
     let sesion = SESION.get_or_init(abrir).as_ref().ok_or("Sin conexión.")?;
     let cuerpo = pedido.cuerpo.unwrap_or_default();
