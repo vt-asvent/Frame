@@ -8,7 +8,7 @@ import { Alert, AlertDescription, AlertTitle } from '../ui/alert';
 import type { UserProfile } from '@/types';
 import { useToast } from '@/hooks/use-toast';
 import { isSupabaseConfigured } from '@/lib/supabase/client';
-import { tidyName, updatePersonNames, updateUsername } from '@/lib/supabase/auth';
+import { describeAuthError, signOut, tidyName, updatePersonNames, updateUsername } from '@/lib/supabase/auth';
 import { pushToCloud } from '@/lib/supabase/sync';
 import AuthShell, { validateUsername } from '@/components/auth/AuthShell';
 import { SUGGESTED_NAMES_KEY } from '@/components/auth/AuthForm';
@@ -116,7 +116,7 @@ export default function CompleteProfileForm({ onProfileComplete }: CompleteProfi
       });
     } catch (err: any) {
       console.error(err);
-      const message = err?.message || tr('No se pudo guardar tu perfil. Inténtalo de nuevo.');
+      const message = err?.message ? describeAuthError(String(err.message)) : tr('No se pudo guardar tu perfil. Inténtalo de nuevo.');
       setError(message);
       toast({ variant: 'destructive', title: tr('No se pudo guardar tu perfil'), description: message });
     } finally {
@@ -125,6 +125,14 @@ export default function CompleteProfileForm({ onProfileComplete }: CompleteProfi
   };
 
   const ready = username.trim().length > 0;
+
+  /** La cuenta equivocada, o una que no responde: de vuelta al acceso. Aún no hay nada suyo aquí. */
+  const leave = async () => {
+    setIsLoading(true);
+    await signOut().catch(() => undefined);
+    localStorage.removeItem('userProfile');
+    window.dispatchEvent(new Event('profileUpdated'));
+  };
 
   return (
     <AuthShell
@@ -163,6 +171,11 @@ export default function CompleteProfileForm({ onProfileComplete }: CompleteProfi
             {tr('Guardar y continuar')}
           </Button>
         </CardFooter>
+        {!isGuest && (
+          <button type="button" onClick={() => void leave()} disabled={isLoading} className="mx-auto -mt-2 mb-4 block rounded px-2 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50 android:py-2">
+            {tr('Usar otra cuenta')}
+          </button>
+        )}
       </form>
     </AuthShell>
   );

@@ -591,6 +591,11 @@ export async function flushEvents(): Promise<number> {
 
   flushing = true;
   let sent = 0;
+  /** Lo que queda al quitar un lote, contando lo que se anotó mientras viajaba. */
+  const without = (batch: QueuedEvent[]): QueuedEvent[] => {
+    const gone = new Set(batch.map((item) => JSON.stringify(item)));
+    return readQueue(uid).filter((item) => !gone.delete(JSON.stringify(item)));
+  };
   try {
     let queue = readQueue(uid);
     while (queue.length > 0) {
@@ -600,8 +605,7 @@ export async function flushEvents(): Promise<number> {
         // Un lote que el servidor rechaza por su contenido no se arregla
         // reintentando: se descarta para no bloquear la cola para siempre.
         if (status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429) {
-          queue = queue.slice(batch.length);
-          writeQueue(uid, queue);
+          writeQueue(uid, (queue = without(batch)));
           continue;
         }
         flushFailures += 1;
@@ -609,8 +613,7 @@ export async function flushEvents(): Promise<number> {
       }
       flushFailures = 0;
       sent += batch.length;
-      queue = queue.slice(batch.length);
-      writeQueue(uid, queue);
+      writeQueue(uid, (queue = without(batch)));
     }
     lastFlushAt = Date.now();
     // Quedó algo (fallo a mitad): se reintenta más tarde.

@@ -10,7 +10,7 @@ import {
 import { Button } from '@/components/ui/button';
 import SubjectPicker from '@/components/courses/SubjectPicker';
 import EchoWord from '@/components/shared/EchoWord';
-import TaskComposer, { type TaskDraft } from '@/components/tasks/TaskComposer';
+import TaskComposer, { hasUnfinishedTask, type TaskDraft } from '@/components/tasks/TaskComposer';
 import NoteEditor from '@/components/temporizador/NoteEditor';
 import { isRichNoteEmpty } from '@/lib/rich-note';
 import { useCourse } from '@/context/CourseContext';
@@ -48,12 +48,14 @@ export default function QuickCreateButton() {
   const [courseId, setCourseId] = useState<string | null>(null);
   const [noteText, setNoteText] = useState('');
 
+  // Cerrarlo sin querer (Esc, un clic fuera) no tira lo escrito: al volver a abrirlo sigue ahí. (Se guarda con la persona.)
+  const keep = `crear-${userProfile?.id ?? ''}`;
   useEffect(() => {
-    if (open) return;
+    if (open || (mode === 'task' && hasUnfinishedTask(keep)) || (mode === 'note' && !isRichNoteEmpty(noteText))) return;
     setMode('menu');
     setCourseId(null);
     setNoteText('');
-  }, [open]);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const course = useMemo(() => courses.find((c) => c.id === courseId), [courses, courseId]);
 
@@ -110,6 +112,9 @@ export default function QuickCreateButton() {
         description: tr('Sin asignatura: la tienes en Inicio.'),
       });
     }
+    setNoteText('');
+    setMode('menu');
+    setCourseId(null);
     setOpen(false);
   };
 
@@ -254,7 +259,7 @@ export default function QuickCreateButton() {
                       </span>
                       <span className="h-px flex-1 bg-border" />
                     </div>
-                    <TaskComposer onCreate={saveTask} />
+                    <TaskComposer onCreate={saveTask} keep={keep} />
                   </div>
                 ) : (
                   <div className="space-y-2">

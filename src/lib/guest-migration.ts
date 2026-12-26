@@ -15,6 +15,7 @@
 // ============================================================
 
 import { guestLinkedTo } from '@/lib/guest-link';
+import type { UserProfile } from '@/types';
 
 // Basta con una para ofrecer la fusión. Incluye lo que no exige asignatura
 // (anotaciones sueltas, grabaciones, el calendario y sus colores): un invitado
@@ -44,30 +45,60 @@ const hasData = (uid: string): boolean =>
     }
   });
 
-interface GuestCandidate {
-  id: string;
-  username: string;
-}
-
-/** El perfil de invitado de este equipo que merece ofrecerse, o null. */
-export function findGuestToAdopt(accountUid: string): GuestCandidate | null {
+const parse = <T,>(key: string): T | null => {
   try {
-    if (localStorage.getItem(`guestAdoptionAnswered_${accountUid}`)) return null;
-    const raw = localStorage.getItem('lastLocalProfile');
-    if (!raw) return null;
-    const guest = JSON.parse(raw) as { id?: string; username?: string; isGuest?: boolean };
-    if (!guest?.id || guest.id === accountUid || !hasData(guest.id)) return null;
-    // Ya vinculado a una cuenta: sus datos están donde deben.
-    if (guestLinkedTo(guest.id)) return null;
-    return { id: guest.id, username: guest.username ?? '' };
+    return JSON.parse(localStorage.getItem(key) ?? 'null') as T | null;
   } catch {
     return null;
   }
+};
+
+// Los perfiles de invitado que se cerraron en este equipo. `lastLocalProfile` guarda el último (el único que recordaban
+// las versiones anteriores); los demás van en la lista: empezar uno nuevo no puede dejar al anterior sin puerta.
+const LAST_KEY = 'lastLocalProfile';
+const LIST_KEY = 'closedGuests';
+
+/** Del último al primero, sin los que ya pasaron a una cuenta. */
+export function closedGuests(): UserProfile[] {
+  const all = [parse<UserProfile>(LAST_KEY), ...(parse<UserProfile[]>(LIST_KEY) ?? [])];
+  const seen = new Set<string>();
+  return all.filter((guest): guest is UserProfile => {
+    if (!guest?.id || !/^\d{12}$/.test(guest.id) || seen.has(guest.id) || guestLinkedTo(guest.id)) return false;
+    return !!seen.add(guest.id);
+  });
 }
 
-export function rememberAdoptionAnswer(accountUid: string): void {
+/** Cierra su sesión: se podrá volver a él. */
+export function rememberGuest(guest: UserProfile): void {
+  const others = closedGuests().filter((g) => g.id !== guest.id);
+  localStorage.setItem(LIST_KEY, JSON.stringify(others));
+  localStorage.setItem(LAST_KEY, JSON.stringify(guest));
+}
+
+/** Se ha vuelto a él. */
+export function reopenGuest(id: string): void {
+  const [last, ...others] = closedGuests().filter((g) => g.id !== id);
+  if (last) localStorage.setItem(LAST_KEY, JSON.stringify(last));
+  else localStorage.removeItem(LAST_KEY);
+  localStorage.setItem(LIST_KEY, JSON.stringify(others));
+}
+
+const answeredKey = (accountUid: string) => `guestAdoptionAnswered_${accountUid}`;
+/** Por cuáles se le preguntó ya. Hasta la 2.0.4 solo se apuntaba que se había preguntado: por el que hubiera entonces. */
+const answered = (accountUid: string): string[] => {
+  const said = parse<string[] | number>(answeredKey(accountUid));
+  return Array.isArray(said) ? said : said ? closedGuests().slice(0, 1).map((g) => g.id) : [];
+};
+
+/** El perfil de invitado de este equipo que merece ofrecerse, o null. */
+export function findGuestToAdopt(accountUid: string): UserProfile | null {
+  const asked = answered(accountUid);
+  return closedGuests().find((guest) => !asked.includes(guest.id) && hasData(guest.id)) ?? null;
+}
+
+export function rememberAdoptionAnswer(accountUid: string, guestId: string): void {
   try {
-    localStorage.setItem(`guestAdoptionAnswered_${accountUid}`, '1');
+    localStorage.setItem(answeredKey(accountUid), JSON.stringify([...answered(accountUid), guestId]));
   } catch {
     /* se volverá a preguntar */
   }

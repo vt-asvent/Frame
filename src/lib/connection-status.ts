@@ -14,6 +14,8 @@ import { useSyncExternalStore } from 'react';
 // ============================================================
 
 const LOST_KEY = 'frameSessionLost';
+/** Cuándo se perdió: cada vez es una notificación nueva. */
+const LOST_AT_KEY = 'frameSessionLostAt';
 export const CONNECTION_FLASH_EVENT = 'frame:connection-flash';
 /** Un corte más corto que esto no se anuncia (el wifi del colegio parpadea). */
 const OFFLINE_GRACE_MS = 3000;
@@ -21,13 +23,14 @@ const OFFLINE_GRACE_MS = 3000;
 interface ConnectionState {
   /** Sin internet desde (ms), o null con conexión. */
   offlineSince: number | null;
-  /** Cuenta cuya sesión en la nube se cerró sola (persiste entre arranques). */
+  /** Cuenta cuya sesión en la nube se cerró sola (persiste entre arranques), y desde cuándo. */
   sessionLostFor: string | null;
+  sessionLostAt: number;
 }
 
-const readLost = (): string | null => {
+const read = (key: string): string | null => {
   try {
-    return localStorage.getItem(LOST_KEY);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
@@ -35,7 +38,8 @@ const readLost = (): string | null => {
 
 let state: ConnectionState = {
   offlineSince: typeof navigator !== 'undefined' && navigator.onLine === false ? Date.now() : null,
-  sessionLostFor: typeof window !== 'undefined' ? readLost() : null,
+  sessionLostFor: typeof window !== 'undefined' ? read(LOST_KEY) : null,
+  sessionLostAt: typeof window !== 'undefined' ? Number(read(LOST_AT_KEY)) || 0 : 0,
 };
 const listeners = new Set<() => void>();
 
@@ -65,12 +69,14 @@ function flash(): void {
 export function markSessionLost(uid: string): void {
   // Ya está dicho: sin repetir el aviso animado cada vez que algo lo confirma.
   if (state.sessionLostFor === uid) return;
+  const at = Date.now();
   try {
     localStorage.setItem(LOST_KEY, uid);
+    localStorage.setItem(LOST_AT_KEY, String(at));
   } catch {
     /* solo es el aviso */
   }
-  setState({ sessionLostFor: uid });
+  setState({ sessionLostFor: uid, sessionLostAt: at });
   flash();
 }
 
@@ -78,10 +84,11 @@ export function clearSessionLost(): void {
   if (state.sessionLostFor === null) return;
   try {
     localStorage.removeItem(LOST_KEY);
+    localStorage.removeItem(LOST_AT_KEY);
   } catch {
     /* nada */
   }
-  setState({ sessionLostFor: null });
+  setState({ sessionLostFor: null, sessionLostAt: 0 });
 }
 
 /** Pide el recuadro «Vuelve a conectar tu cuenta» (ReconnectDialog). */

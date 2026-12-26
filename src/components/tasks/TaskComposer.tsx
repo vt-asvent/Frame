@@ -83,6 +83,14 @@ const priorityStyles: Record<TaskPriority, { text: string; badge: string; dropdo
 
 
 
+/** Lo que quedó escrito al cerrarse el recuadro que lo contiene (Esc, un clic fuera): se encuentra al volver a abrirlo. */
+interface Unfinished {
+  name: string; description: string; dueDate?: Date; priority: Task['priority'] | null; kind: TaskKind | null; difficulty: TaskDifficulty | null;
+  reminder: ReminderConfig; estimate: number; attachments: TaskAttachment[];
+}
+const unfinished = new Map<string, Unfinished>();
+export const hasUnfinishedTask = (keep: string): boolean => unfinished.has(keep);
+
 export default function TaskComposer({
   onCreate,
   className,
@@ -90,6 +98,7 @@ export default function TaskComposer({
   disabled = false,
   disabledReason,
   submitLabel = tr('Añadir Tarea'),
+  keep,
 }: {
   /** `false`: no se guardó, y lo escrito se queda. */
   onCreate: (draft: TaskDraft) => boolean;
@@ -97,22 +106,36 @@ export default function TaskComposer({
   disabled?: boolean;
   disabledReason?: string;
   submitLabel?: string;
+  /** Con qué nombre se recuerda lo que quede a medias. */
+  keep?: string;
 }) {
   // Sin modo Avanzado, el redactor pide solo tipo, fecha y recordatorio; la
   // tarea nace con importancia y dificultad «Media» y sin tiempo estimado,
   // igual que si se dejaran sin tocar.
   const { advancedMode } = useCourse();
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [dueDate, setDueDate] = useState<Date | undefined>(undefined);
-  const [priority, setPriority] = useState<Task['priority'] | null>(null);
-  const [kind, setKind] = useState<TaskKind | null>(null);
-  const [difficulty, setDifficulty] = useState<TaskDifficulty | null>(null);
+  const [left] = useState(() => (keep ? unfinished.get(keep) : undefined));
+  const [name, setName] = useState(left?.name ?? '');
+  const [description, setDescription] = useState(left?.description ?? '');
+  const [dueDate, setDueDate] = useState<Date | undefined>(left?.dueDate);
+  const [priority, setPriority] = useState<Task['priority'] | null>(left?.priority ?? null);
+  const [kind, setKind] = useState<TaskKind | null>(left?.kind ?? null);
+  const [difficulty, setDifficulty] = useState<TaskDifficulty | null>(left?.difficulty ?? null);
   const [isCalendarOpen, setCalendarOpen] = useState(false);
   // El recordatorio nace APAGADO: se enciende solo en lo que no se puede olvidar.
-  const [reminder, setReminder] = useState<ReminderConfig>(DEFAULT_REMINDER);
-  const [estimate, setEstimate] = useState(0);
-  const [attachments, setAttachments] = useState<TaskAttachment[]>([]);
+  const [reminder, setReminder] = useState<ReminderConfig>(left?.reminder ?? DEFAULT_REMINDER);
+  const [estimate, setEstimate] = useState(left?.estimate ?? 0);
+  const [attachments, setAttachments] = useState<TaskAttachment[]>(left?.attachments ?? []);
+
+  const written = useRef<Unfinished | null>(null);
+  written.current = { name, description, dueDate, priority, kind, difficulty, reminder, estimate, attachments };
+  useEffect(() => {
+    if (!keep) return;
+    return () => {
+      const now = written.current!;
+      if (now.name.trim() || now.description.trim() || now.attachments.length > 0) unfinished.set(keep, now);
+      else unfinished.delete(keep);
+    };
+  }, [keep]);
 
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
 

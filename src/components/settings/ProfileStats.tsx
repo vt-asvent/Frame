@@ -164,7 +164,7 @@ export default function ProfileStats() {
     let run = 0;
     let previous: number | null = null;
     for (const day of sortedDays) {
-      const time = Date.parse(`${day}T00:00:00`);
+      const time = Date.parse(`${day}T00:00:00Z`); // días, no horas: los del cambio de hora también son seguidos
       run = previous !== null && time - previous === 86400000 ? run + 1 : 1;
       longestStreak = Math.max(longestStreak, run);
       previous = time;
@@ -280,9 +280,9 @@ export default function ProfileStats() {
           />
           <Metric
             icon={Flame}
-            label={tr('Mejor racha')}
+            label={tr('Días seguidos')}
             value={stats.longestStreak > 0 ? `${stats.longestStreak} d` : '—'}
-            hint={tr('días seguidos')}
+            hint={tr('estudiando algo')}
             accent="from-orange-500/[0.06]"
           />
           <Metric

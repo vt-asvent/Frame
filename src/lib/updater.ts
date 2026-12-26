@@ -486,6 +486,12 @@ export async function startUpdateInstall(): Promise<void> {
         setState({ phase: 'ready', progress: 1, speed: null, stepStartedAt: null, dialogOpen: true });
         return;
       }
+      // La ocultó para seguir con lo suyo: tampoco se cierra Frame en medio.
+      if (!state.dialogOpen) {
+        setState({ phase: 'ready', progress: 1, speed: null, stepStartedAt: null });
+        toast({ title: tr('Frame {version} lista para instalar', { version: state.version ?? '' }), description: tr('Cuando te venga bien, desde el icono de descarga junto a tu perfil.'), duration: 12000 });
+        return;
+      }
     }
     await handOver();
   } catch (e) {
@@ -659,9 +665,9 @@ export function recordUpdateLanding(): void {
   const total = now - mark.at;
 
   if (mark.to !== APP_VERSION) {
-    // Aún no es la versión nueva (o el instalador falló): la marca se tira
-    // cuando ya no puede ser de una instalación en curso.
-    if (total > 15 * 60_000) forget(LANDING_KEY);
+    // Sigue la de antes: el instalador no llegó a correr, o se canceló.
+    forget(LANDING_KEY);
+    if (!IS_ANDROID && total < 15 * 60_000) toast({ variant: 'destructive', title: tr('La actualización no se instaló'), description: tr('Frame sigue en la {version}. Puedes volver a intentarlo.', { version: APP_VERSION }), duration: 12000 });
     return;
   }
   forget(LANDING_KEY);

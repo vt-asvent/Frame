@@ -17,8 +17,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { takeDeletedNotice } from '@/lib/account-deletion';
-import { clearGuestLinkPending, guestLinkedTo, markGuestLinkPending } from '@/lib/guest-link';
-import { GUEST_NAME } from '@/lib/enum-labels';
+import { clearGuestLinkPending, markGuestLinkPending } from '@/lib/guest-link';
+import { closedGuests, reopenGuest } from '@/lib/guest-migration';
+import { GUEST_NAME, usernameLabel } from '@/lib/enum-labels';
 import { flushEvents, trackEvent } from '@/lib/telemetry';
 import type { UserProfile } from '@/types';
 import { useToast } from '@/hooks/use-toast';
@@ -37,10 +38,9 @@ import { isTauri } from '@tauri-apps/api/core';
 import AuthShell, { PasswordInput, validateUsername } from '@/components/auth/AuthShell';
 import GoogleGlyph from '@/components/auth/GoogleGlyph';
 import { EchoHeader } from '@/components/shared/EchoWord';
-import { tr } from '@/lib/i18n';
+import { intlLocale, tr } from '@/lib/i18n';
 
 interface AuthFormProps {
-  onAuthSuccess?: () => void;
   /**
    * Vincular la cuenta de un invitado: el MISMO recuadro de acceso, dentro de
    * un recuadro emergente. Con Google o con correo, antes de abrir la sesión
@@ -55,8 +55,6 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Nombres que sugiere Google: «Completa tu perfil» los propone ya escritos. */
 export const SUGGESTED_NAMES_KEY = 'frameSuggestedNames';
 
-const MIN_PASSWORD = 8;
-
 /** Lo que se le cuenta al usuario en cada etapa del acceso con Google. */
 const GOOGLE_STAGE_TEXT: Record<GoogleAuthStage, string> = {
   get browser() { return tr('Elige tu cuenta en el navegador. Al terminar, vuelve a Frame: el acceso se completa solo.'); },
@@ -69,28 +67,6 @@ const GOOGLE_STAGE_TEXT: Record<GoogleAuthStage, string> = {
 // Al registrarse con Google, el avatar de la app arranca siendo la foto de la
 // cuenta de Google (en alta resolución). Solo si el usuario aún no puso una:
 // después puede cambiarla o quitarla en Ajustes con total libertad.
-/**
- * Perfil de invitado que este equipo recuerda (se guarda al cerrar su sesión)
- * y que aún no se vinculó a ninguna cuenta: se ofrece retomarlo.
- */
-function rememberedGuest(): UserProfile | null {
-  try {
-    const raw = localStorage.getItem('lastLocalProfile');
-    if (!raw) return null;
-    const profile = JSON.parse(raw) as Partial<UserProfile>;
-    if (!profile?.id || !/^\d{12}$/.test(profile.id) || guestLinkedTo(profile.id)) return null;
-    return {
-      ...profile,
-      id: profile.id,
-      username: profile.username || GUEST_NAME,
-      isGuest: true,
-      createdAt: profile.createdAt || new Date().toISOString(),
-    } as UserProfile;
-  } catch {
-    return null;
-  }
-}
-
 export default function AuthForm({ linkGuest }: AuthFormProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [mode, setMode] = useState<'login' | 'register'>('login');
@@ -103,6 +79,8 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
   /** Etapa del acceso con Google en curso (null = ninguno). */
   const [googleStage, setGoogleStage] = useState<GoogleAuthStage | null>(null);
   const [googleAttempt, setGoogleAttempt] = useState(0);
+  /** Lo que hay que saber antes de entrar: se acaba de eliminar una cuenta aquí, o falta confirmar el correo de una nueva. */
+  const [notice, setNotice] = useState(takeDeletedNotice);
   const { toast } = useToast();
 
   // Tras entrar, este recuadro sigue girando hasta que la app abre la sesión
@@ -175,11 +153,7 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
         return;
       }
       if (!session) {
-        toast({
-          title: tr('Confirma tu correo'),
-          description: tr('Te enviamos un enlace para activar tu cuenta. Ábrelo y vuelve aquí a iniciar sesión (mira también en spam).'),
-          duration: 12000,
-        });
+        setNotice({ title: tr('Confirma tu correo'), text: tr('Te enviamos un enlace para activar tu cuenta. Ábrelo y vuelve aquí a iniciar sesión (mira también en spam).') });
         setMode('login');
         setIsLoading(false);
       }
@@ -330,22 +304,20 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
   // El perfil nace con nombre («Invitado», editable en Ajustes) para entrar
   // directamente en la app. Después se vincula Google desde dentro sin perder
   // nada (la «G» del pie del menú o Ajustes → Cuenta: GuestLinkDialog).
-  const [resumeCandidate, setResumeCandidate] = useState<UserProfile | null>(null);
-  /** Se acaba de eliminar una cuenta en este equipo: qué se borró. */
-  const [deletedNotice] = useState(takeDeletedNotice);
-
+  /** Los que se cerraron en este equipo y aún no son de ninguna cuenta: se ofrece retomarlos. */
+  const [guests, setGuests] = useState<UserProfile[]>([]);
   const enterAsGuest = (resume: UserProfile | null) => {
     try {
-      const profile: UserProfile = resume ?? {
+      const profile: UserProfile = resume ? { ...resume, username: resume.username || GUEST_NAME, isGuest: true, createdAt: resume.createdAt || new Date().toISOString() } : {
         id: String(Date.now()).slice(-8) + String(Math.floor(Math.random() * 10000)).padStart(4, '0'),
         username: GUEST_NAME,
         isGuest: true,
         createdAt: new Date().toISOString(),
       };
       localStorage.setItem('userProfile', JSON.stringify(profile));
-      if (resume) localStorage.removeItem('lastLocalProfile');
+      if (resume) reopenGuest(resume.id);
       trackEvent('guest_started', { resumed: Boolean(resume) });
-      setResumeCandidate(null);
+      setGuests([]);
       window.dispatchEvent(new Event('profileUpdated'));
     } catch {
       toast({ variant: 'destructive', title: tr('No se pudo entrar como invitado'), description: tr('Inténtalo de nuevo.') });
@@ -353,8 +325,8 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
   };
 
   const handleGuest = () => {
-    const remembered = rememberedGuest();
-    if (remembered) setResumeCandidate(remembered);
+    const closed = closedGuests();
+    if (closed.length > 0) setGuests(closed);
     else enterAsGuest(null);
   };
 
@@ -372,24 +344,38 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
   );
 
   const resumeDialog = (
-    <Dialog open={resumeCandidate !== null} onOpenChange={(open) => !open && setResumeCandidate(null)}>
+    <Dialog open={guests.length > 0} onOpenChange={(open) => !open && setGuests([])}>
       <DialogContent className="sm:max-w-md">
         <EchoHeader word={tr('Invitado')}>
           <DialogHeader>
             <DialogTitle className="text-center text-lg font-bold text-primary">{tr(IS_ANDROID ? 'Ya hay un invitado en este dispositivo' : 'Ya hay un invitado en este equipo')}</DialogTitle>
             <DialogDescription className="text-center text-xs">
-              {resumeCandidate?.username && resumeCandidate.username !== GUEST_NAME
-                ? tr('Se usó Frame como invitado con el nombre «{username}». ', { username: resumeCandidate.username })
+              {guests.length > 1
+                ? null
+                : guests[0]?.username && guests[0].username !== GUEST_NAME
+                ? tr('Se usó Frame como invitado con el nombre «{username}». ', { username: guests[0].username })
                 : tr(IS_ANDROID ? 'Se usó Frame como invitado en este dispositivo. ' : 'Se usó Frame como invitado en este equipo. ')}
-              {tr('Puedes seguir con ese perfil y todo lo que tiene, o empezar uno nuevo (el anterior no se borra).')}
+              {guests.length > 1
+                ? tr('Elige con cuál seguir, o empieza uno nuevo (los anteriores no se borran).')
+                : tr('Puedes seguir con ese perfil y todo lo que tiene, o empezar uno nuevo (el anterior no se borra).')}
             </DialogDescription>
           </DialogHeader>
         </EchoHeader>
+        {guests.length > 1 && (
+          <div className="flex max-h-60 flex-col gap-2 overflow-y-auto">
+            {guests.map((guest) => (
+              <Button key={guest.id} variant="outline" className="w-full justify-between" onClick={() => enterAsGuest(guest)}>
+                <span className="truncate">{usernameLabel(guest.username || GUEST_NAME)}</span>
+                {guest.createdAt && <span className="text-xs font-normal text-muted-foreground">{new Date(guest.createdAt).toLocaleDateString(intlLocale())}</span>}
+              </Button>
+            ))}
+          </div>
+        )}
         <DialogFooter className="gap-2">
           <Button variant="outline" onClick={() => enterAsGuest(null)}>
             {tr('Empezar uno nuevo')}
           </Button>
-          <Button onClick={() => resumeCandidate && enterAsGuest(resumeCandidate)}>{tr('Seguir con ese perfil')}</Button>
+          {guests.length === 1 && <Button onClick={() => enterAsGuest(guests[0])}>{tr('Seguir con ese perfil')}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -404,10 +390,10 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
 
   return (
     <AuthShell inDialog={Boolean(linkGuest)}>
-        {deletedNotice && (
+        {notice && (
           <div role="status" className="mx-6 mt-5 space-y-1 rounded-md border bg-muted/40 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
-            <p className="font-semibold text-foreground">{deletedNotice.title}</p>
-            <p>{deletedNotice.text}</p>
+            <p className="font-semibold text-foreground">{notice.title}</p>
+            <p>{notice.text}</p>
           </div>
         )}
         {isSupabaseConfigured ? (

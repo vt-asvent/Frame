@@ -133,7 +133,7 @@ export default function NotificationCenter() {
       if (userProfile && !userProfile.isGuest) {
         if (connection.sessionLostFor === userProfile.id) {
           items.push({
-            id: 'sesion-perdida',
+            id: `sesion-perdida-${connection.sessionLostAt}`,
             kind: 'conexion',
             title: tr('Sin conexión con tu cuenta'),
             detail: tr('Pulsa para volver a conectarla; tus datos siguen aquí'),
@@ -152,7 +152,7 @@ export default function NotificationCenter() {
       if (userProfile && !userProfile.isGuest && syncIssues.length > 0) {
         const n = syncIssues.length;
         items.push({
-          id: `sincronizacion-${n}`,
+          id: `sincronizacion-${n}-${format(today, 'yyyy-MM-dd')}`, // mientras siga, una vez al día
           kind: 'sincronizacion',
           title: n === 1 ? tr('1 elemento sin sincronizar') : tr('{n} elementos sin sincronizar', { n }),
           detail: tr('Pulsa para ver cuáles, dónde están y por qué'),
@@ -233,7 +233,7 @@ export default function NotificationCenter() {
       markRead(entry.id);
       setOpen(false);
       if (entry.kind === 'conexion') {
-        if (entry.id === 'sesion-perdida') askToReconnect();
+        if (entry.id.startsWith('sesion-perdida') && getConnectionState().sessionLostFor) askToReconnect();
         return;
       }
       if (entry.kind === 'actualizacion') {

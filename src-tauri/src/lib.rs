@@ -15,6 +15,8 @@ use tauri::{Emitter, Manager};
 /// Se levanta cuando ya se preguntó al frontend si puede cerrarse. Una segunda
 /// pulsación de la X cierra la app sin más, pase lo que pase en la interfaz.
 static CLOSE_ASKED: AtomicBool = AtomicBool::new(false);
+/// La interfaz está escuchando la X (AppCloseGuard): solo entonces se le pregunta.
+static CLOSE_GUARDED: AtomicBool = AtomicBool::new(false);
 
 /// Idioma de la interfaz (1.6.7): lo fija el frontend al arrancar y al
 /// cambiarlo. Solo lo usan los títulos de ventanas y de los selectores de
@@ -1355,6 +1357,12 @@ fn cancel_quit() {
     CLOSE_ASKED.store(false, Ordering::SeqCst);
 }
 
+#[tauri::command]
+fn close_guard(on: bool) {
+    CLOSE_GUARDED.store(on, Ordering::SeqCst);
+    CLOSE_ASKED.store(false, Ordering::SeqCst);
+}
+
 // ------------------------------------------------------------
 // Guardas de los comandos que tocan archivos.
 //
@@ -2086,6 +2094,7 @@ pub fn run() {
             schedule_peek_resize,
             quit_app,
             cancel_quit,
+            close_guard,
             open_stored_file,
             save_stored_copy,
             rescue_edited_notes,
@@ -2156,7 +2165,8 @@ pub fn run() {
                 // Segunda pulsación de la X: se cierra sin preguntar. Es la
                 // válvula de escape si la interfaz no respondiera. Termina el
                 // proceso: destruir solo `main` dejaba viva la vista flotante.
-                if CLOSE_ASKED.swap(true, Ordering::SeqCst) {
+                // Y sin nadie escuchando (la pantalla de acceso, la de carga), a la primera.
+                if !CLOSE_GUARDED.load(Ordering::SeqCst) || CLOSE_ASKED.swap(true, Ordering::SeqCst) {
                     window.app_handle().exit(0);
                     return;
                 }

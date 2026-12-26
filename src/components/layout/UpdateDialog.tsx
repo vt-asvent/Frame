@@ -124,10 +124,12 @@ export default function UpdateDialog() {
   // Obligatoria (1.7.2): el recuadro no se cierra hasta instalar. Con algo en
   // marcha que impida instalar sí se puede cerrar (y se vuelve a abrir solo
   // en cuanto se libera).
-  const locked = required && !blocked;
+  // Y sin internet tampoco se puede instalar: dejar fuera a alguien de lo suyo no arregla nada.
+  const offline = useConnectionState().offlineSince !== null;
+  const locked = required && !blocked && !offline;
   useEffect(() => {
-    if (required && !blocked && !dialogOpen) openUpdateDialog();
-  }, [required, blocked, dialogOpen]);
+    if (locked && !dialogOpen) openUpdateDialog();
+  }, [locked, dialogOpen]);
 
   const statusOf = (step: UpdateStep): StepStatus => {
     if (!started || !estimate.current) return 'pending';

@@ -107,7 +107,7 @@ class AuthCancelled extends Error {
   }
 }
 
-async function authorize({ scopes, prompt, loginHint, offline }: AuthorizeOptions): Promise<GoogleTokens> {
+async function authorize({ scopes, prompt, loginHint, offline }: AuthorizeOptions, onProgress?: GoogleAuthProgress): Promise<GoogleTokens> {
   if (!isTauri()) {
     throw new Error(tr('Las integraciones de Google requieren la app de escritorio Frame.'));
   }
@@ -142,7 +142,7 @@ async function authorize({ scopes, prompt, loginHint, offline }: AuthorizeOption
     // 1. Armar la escucha ANTES de abrir el navegador.
     const waiter = invoke<{ params: Record<string, string> }>('oauth_wait_callback', {
       port,
-      timeoutSecs: 300,
+      timeoutSecs: 900, // crear una cuenta de Google lleva su tiempo
     });
 
     // Pequeño margen para detectar un fallo de bind inmediato.
@@ -164,6 +164,7 @@ async function authorize({ scopes, prompt, loginHint, offline }: AuthorizeOption
     const authUrl = `${GOOGLE_AUTH_URL}?${params.toString()}`;
     let stopClosedWatch: (() => void) | undefined;
     const closedByUser = new Promise<never>((_, reject) => {
+      cancelWait = () => reject(new AuthCancelled());
       void listen('auth-window-closed', () => reject(new AuthCancelled()))
         .then((unlisten) => { stopClosedWatch = unlisten; })
         .catch(() => undefined);
@@ -176,7 +177,10 @@ async function authorize({ scopes, prompt, loginHint, offline }: AuthorizeOption
     try {
       await invoke('open_auth_window', { url: authUrl });
     } catch {
+      // En el navegador del sistema no hay X que lo cancele: lo dice y lo ofrece el recuadro de acceso.
       inApp = false;
+      reopen = () => void openUrl(authUrl);
+      onProgress?.('browser');
       await openUrl(authUrl);
     }
 
@@ -191,6 +195,7 @@ async function authorize({ scopes, prompt, loginHint, offline }: AuthorizeOption
       }
       throw e;
     } finally {
+      cancelWait = reopen = () => undefined;
       stopClosedWatch?.();
       if (inApp) void invoke('close_auth_window').catch(() => undefined);
     }
@@ -286,17 +291,19 @@ export async function revokeGoogleToken(token: string): Promise<void> {
   }).catch(() => undefined);
 }
 
-/** En qué va un acceso con Google abierto en el navegador. Es de Android: aquí Google se abre en una ventana de Frame,
- *  que ya dice en qué va y se cierra con su X. */
+/** En qué va un acceso con Google abierto en el navegador. Aquí Google se abre en una ventana de Frame, que ya dice en qué
+ *  va y se cierra con su X; el navegador del sistema, solo si esa ventana no se puede abrir. */
 export type GoogleAuthStage = 'browser' | 'returning' | 'exchanging' | 'retrying' | 'finishing';
 export type GoogleAuthProgress = (stage: GoogleAuthStage, detail?: { attempt?: number }) => void;
-export const cancelGoogleAuth = (): void => undefined;
-export const reopenGoogleAuth = (): void => undefined;
+let cancelWait: () => void = () => undefined;
+let reopen: () => void = () => undefined;
+export const cancelGoogleAuth = (): void => cancelWait();
+export const reopenGoogleAuth = (): void => reopen();
 export const isGoogleAuthMessage = (_message: string): boolean => false;
 
-export async function googleSignIn(_onProgress?: GoogleAuthProgress, options: { loginHint?: string } = {}): Promise<GoogleIdentity & { idToken?: string }> {
+export async function googleSignIn(onProgress?: GoogleAuthProgress, options: { loginHint?: string } = {}): Promise<GoogleIdentity & { idToken?: string }> {
   // `loginHint`: al volver a conectar una cuenta (ReconnectDialog), Google la trae ya escrita.
-  const tokens = await authorize({ scopes: IDENTITY_SCOPES, prompt: 'select_account', loginHint: options.loginHint });
+  const tokens = await authorize({ scopes: IDENTITY_SCOPES, prompt: 'select_account', loginHint: options.loginHint }, onProgress);
   const identity = await fetchIdentity(tokens.accessToken);
   return { ...identity, idToken: tokens.idToken };
 }

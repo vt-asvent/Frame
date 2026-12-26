@@ -48,7 +48,7 @@ import { APP_VERSION, BUILD_DATE } from '@/lib/version';
 import LegalDocument from '@/components/settings/LegalDocument';
 import { INFO_VERSION, SUPPORT_VERSION, TERMS_VERSION } from '@/lib/legal/versions';
 import { isSupabaseConfigured } from '@/lib/supabase/client';
-import { updateUsername } from '@/lib/supabase/auth';
+import { saveUsername } from '@/lib/supabase/auth';
 import StreakStatusCard from '@/components/settings/StreakStatusCard';
 import EchoWord from '@/components/shared/EchoWord';
 
@@ -447,7 +447,7 @@ export default function SettingsPage() {
     // Con cuenta, el nombre vive también en Supabase: sin subirlo, el próximo
     // arranque rehidrata el perfil desde la nube y devolvía el nombre antiguo.
     if (!userProfile.isGuest && isSupabaseConfigured) {
-      void updateUsername(updatedProfile.username ?? '').catch(() => undefined);
+      void saveUsername(userProfile.id, updatedProfile.username);
     }
 
     setIsEditingProfile(false);
@@ -472,6 +472,7 @@ export default function SettingsPage() {
 
   const handleAvatarUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
+    event.target.value = ''; // sin esto, volver a elegir la misma no avisa
     if (file && userProfile) {
         const reader = new FileReader();
         reader.onloadend = () => {
@@ -514,11 +515,11 @@ export default function SettingsPage() {
         });
     } else {
         const minutes = Number(editedStreakValue);
-        if (!isNaN(minutes) && minutes > 0) {
-            updateStreakGoal({
-                minutes: minutes
-            });
+        if (!(minutes > 0)) {
+            toast({ variant: 'destructive', title: tr('Revisa tus datos'), description: tr('Escribe los minutos de estudio de cada día: uno como mínimo.') });
+            return;
         }
+        updateStreakGoal({ minutes });
     }
     setIsEditingStreakGoal(false);
     toast({

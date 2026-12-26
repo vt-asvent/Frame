@@ -38,7 +38,8 @@ import {
   updatePersonNames,
   updateUsername,
 } from '@/lib/supabase/auth';
-import { CLOUD_APPLIED_EVENT, pushToCloud, pullFromCloud } from '@/lib/supabase/sync';
+import { CLOUD_APPLIED_EVENT, pushToCloud, pullFromCloud, readCursor } from '@/lib/supabase/sync';
+import { toast } from '@/hooks/use-toast';
 import { startLiveSync } from '@/lib/supabase/live-sync';
 import { startAccountSettings } from '@/lib/account-settings';
 import { startImageRefs } from '@/lib/image-refs';
@@ -183,6 +184,16 @@ function MainApp({ children, userProfile }: { children: ReactNode; userProfile: 
   );
 }
 
+/** El nombre con que este equipo guarda el perfil de esa cuenta. */
+function usernameHere(uid: string): string {
+  try {
+    const profile = JSON.parse(localStorage.getItem('userProfile') ?? 'null') as UserProfile | null;
+    return profile?.id === uid ? profile.username || '' : '';
+  } catch {
+    return '';
+  }
+}
+
 function AppController({ children }: { children: React.ReactNode }) {
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [authStatus, setAuthStatus] = useState<'loading' | 'unauthenticated' | 'needs-completion' | 'authenticated'>('loading');
@@ -299,7 +310,7 @@ function AppController({ children }: { children: React.ReactNode }) {
       hydratedUid = user.id;
       // Sesión viva de nuevo: fuera el aviso de «vuelve a entrar».
       clearSessionLost();
-      const username = (user.user_metadata?.username as string) || '';
+      const username = waitingUsername(user.id) || (user.user_metadata?.username as string) || '';
       const firstNames = String(user.user_metadata?.first_names ?? '').trim();
       const lastNames = String(user.user_metadata?.last_names ?? '').trim();
       const profile: UserProfile = {
@@ -325,11 +336,14 @@ function AppController({ children }: { children: React.ReactNode }) {
         // disco: cuando termine, que relea lo fusionado. Si no, su siguiente
         // guardado pisaría lo que llegó de la nube.
         if (first === null) {
+          // Un equipo recién estrenado se vería vacío sin decir por qué.
+          const notice = background || readCursor(user.id) ? null : toast({ title: tr('Trayendo tus datos de la nube'), description: tr('La conexión va lenta: irán apareciendo solos.'), duration: Infinity });
           void pull
             .then((result) => {
               if (result.applied) window.dispatchEvent(new Event(CLOUD_APPLIED_EVENT));
             })
-            .catch(() => undefined);
+            .catch(() => undefined)
+            .finally(() => notice?.dismiss());
         }
       } catch (e) {
         console.error('pullFromCloud failed', e);
@@ -359,7 +373,7 @@ function AppController({ children }: { children: React.ReactNode }) {
           markGuestLinkPending({ id: guest.id, username: guest.username, isGuest: true, createdAt: '' });
           pending = readPendingGuestLink();
           asked = true;
-        } else if (guest) rememberAdoptionAnswer(user.id);
+        } else if (guest) rememberAdoptionAnswer(user.id, guest.id);
       }
       let linkedGuest: PendingGuestLink | null = null;
       if (pending && !guestLinkInFlight) {
@@ -417,6 +431,8 @@ function AppController({ children }: { children: React.ReactNode }) {
           }
         }
       }
+      // Lo pudo completar en este equipo mientras la nube contestaba.
+      if (!finalUsername) finalUsername = usernameHere(user.id);
       const finalProfile: UserProfile = {
         ...profile,
         username: finalUsername,
@@ -449,7 +465,11 @@ function AppController({ children }: { children: React.ReactNode }) {
       if (!isSupabaseConfigured) return;
       try {
         const session = await getActiveSession();
-        if (!session?.user) return;
+        if (!session?.user) {
+          // Una cuenta sin sesión guardada no vuelve sola: que se sepa, y cómo reconectarla.
+          if (stored && !stored.isGuest && !hasStoredSession()) markSessionLost(stored.id);
+          return;
+        }
         // La misma cuenta que ya está pintada: la nube, en segundo plano. Otra
         // (o ninguna guardada): se hidrata como siempre.
         const background = !!stored && !stored.isGuest && stored.id === session.user.id;
@@ -516,11 +536,14 @@ function AppController({ children }: { children: React.ReactNode }) {
             }
             // ¿Lo pidió el usuario? Si no (la nube cerró la sesión por su
             // cuenta: token revocado, cambio de contraseña…), NO se le echa:
-            // sus datos siguen en el equipo y una franja le ofrece volver a
-            // entrar cuando quiera para seguir sincronizando.
-            if (!consumeIntentionalSignOut()) {
-              const current = hydratedUid;
-              if (current) markSessionLost(current);
+            // sus datos siguen en el equipo y la campana le ofrece volver a
+            // conectar cuando quiera para seguir sincronizando.
+            const asked = consumeIntentionalSignOut();
+            // Sin cuenta a la vista (un invitado, la pantalla de acceso) es el aviso atrasado de un cierre que ya pasó:
+            // quien entró después no tiene nada que ver con él.
+            if (!hydratedUid) return;
+            if (!asked) {
+              markSessionLost(hydratedUid);
               return;
             }
             hydratedUid = null;
@@ -538,12 +561,6 @@ function AppController({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const handleAuthSuccess = useCallback(() => {
-    // This is called after a guest profile is created and stored in localStorage.
-    // The next step is to complete the profile.
-    setAuthStatus('needs-completion');
-  }, []);
-
   const handleProfileComplete = useCallback((completedProfile: UserProfile) => {
     // The form has already saved the full profile to localStorage.
     // Now we update the state to render the main app.
@@ -556,6 +573,7 @@ function AppController({ children }: { children: React.ReactNode }) {
   if (authStatus === 'loading') {
     return <PageLoader />;
   }
+  if (authStatus !== 'authenticated') mark('listo'); // el acceso también es haber abierto bien
   
   if (authStatus === 'authenticated' && userProfile) {
     mark('perfil-leido');
@@ -583,7 +601,7 @@ function AppController({ children }: { children: React.ReactNode }) {
   // Default to unauthenticated
   return (
     <>
-      <AuthForm onAuthSuccess={handleAuthSuccess} />
+      <AuthForm />
       <Toaster />
       <GuestLinkOverlay />
     </>

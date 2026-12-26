@@ -54,11 +54,14 @@ export default function AppCloseGuard() {
 
   useEffect(() => {
     if (!isTauri()) return;
+    // Solo mientras esto escucha se le pregunta: en la pantalla de acceso, la X cierra a la primera.
+    void invoke('close_guard', { on: true }).catch(() => undefined);
     const unlisten = listen('main-close-requested', () => {
       if (isRecorderBusy()) setRecorderOpen(true);
       else goOn();
     });
     return () => {
+      void invoke('close_guard', { on: false }).catch(() => undefined);
       void unlisten.then((off) => off());
     };
   }, [goOn]);

@@ -26,6 +26,9 @@ import { disconnectGoogle } from '@/lib/google/auth';
 import { isSupabaseConfigured } from '@/lib/supabase/client';
 import { deleteRemoteAccount, signOut, within, type DeleteAccountMode } from '@/lib/supabase/auth';
 import { pushToCloud } from '@/lib/supabase/sync';
+import { rememberGuest } from '@/lib/guest-migration';
+import { collectLocalData } from '@/lib/storage-snapshot';
+import { pendingChanges } from '@/lib/sync-merge';
 import { cn } from '@/lib/utils';
 import type { UserProfile } from '@/types';
 import { errorText, tr } from '@/lib/i18n';
@@ -72,6 +75,8 @@ export default function AccountMenu({ userProfile }: { userProfile: UserProfile 
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  /** Cambios que el último respaldo no pudo subir: se dice antes de salir. */
+  const [unsaved, setUnsaved] = useState(0);
 
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [phase, setPhase] = useState<DeletePhase>('confirm');
@@ -105,12 +110,14 @@ export default function AccountMenu({ userProfile }: { userProfile: UserProfile 
 
     // Último respaldo antes de salir: el ciclo automático es de 60 s y, sin
     // esto, se perdería hasta un minuto de trabajo.
-    if (isCloud) {
-      try {
-        // Con tope: en una red colgada, salir no puede quedarse esperando.
-        await within(pushToCloud(userProfile.id), 8000);
-      } catch {
-        /* respaldo de cortesía: no debe impedir cerrar sesión */
+    if (isCloud && !unsaved) {
+      // Con tope: en una red colgada, salir no puede quedarse esperando.
+      const backup = await within(pushToCloud(userProfile.id), 8000).catch(() => undefined);
+      const left = backup?.ok ? 0 : pendingChanges(userProfile.id, collectLocalData(userProfile.id)).length;
+      if (left > 0) {
+        setUnsaved(left);
+        setIsLoggingOut(false);
+        return; // el recuadro lo cuenta, y la segunda vez sale
       }
     }
 
@@ -130,7 +137,7 @@ export default function AccountMenu({ userProfile }: { userProfile: UserProfile 
     // sus datos (guest-migration); sin esto quedarían huérfanos.
     if (!isCloud) {
       try {
-        localStorage.setItem('lastLocalProfile', JSON.stringify(userProfile));
+        rememberGuest(userProfile);
       } catch {
         /* si no cabe, el borrado de sesión sigue adelante */
       }
@@ -245,7 +252,10 @@ export default function AccountMenu({ userProfile }: { userProfile: UserProfile 
               variant="outline"
               size="sm"
               className="w-full justify-start android:h-11"
-              onClick={pick(() => setLogoutOpen(true))}
+              onClick={pick(() => {
+                setUnsaved(0);
+                setLogoutOpen(true);
+              })}
             >
               <LogOut className="h-4 w-4" />
               {tr('Cerrar sesión')}
@@ -290,7 +300,9 @@ export default function AccountMenu({ userProfile }: { userProfile: UserProfile 
           <AlertDialogHeader>
             <AlertDialogTitle>{tr('¿Cerrar sesión?')}</AlertDialogTitle>
             <AlertDialogDescription>
-              {isCloud
+              {unsaved > 0
+                ? tr('No se pudo subir el último respaldo: {n} cambios están solo en este equipo. No se borran; subirán cuando vuelvas a entrar aquí con tu cuenta.', { n: unsaved })
+                : isCloud
                 ? tr('Se cerrará tu sesión en este dispositivo y volverás a la pantalla de acceso. Antes de salir se guarda un último respaldo, así que tus datos sincronizados se conservan intactos.')
                 : tr(IS_ANDROID ? 'Tu sesión es de invitado. Tus datos NO se borran: se quedan en este dispositivo y vuelves a ellos pulsando «Entrar como invitado». Para no depender de este dispositivo, mejor vincula antes tu cuenta (en esta misma rueda, «Vincular mi cuenta»): tus datos pasan a tu cuenta y quedan respaldados en la nube.' : 'Tu sesión es de invitado. Tus datos NO se borran: se quedan en este equipo y vuelves a ellos pulsando «Entrar como invitado». Para no depender de este equipo, mejor vincula antes tu cuenta (en esta misma rueda, «Vincular mi cuenta»): tus datos pasan a tu cuenta y quedan respaldados en la nube.')}
             </AlertDialogDescription>

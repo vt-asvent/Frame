@@ -121,11 +121,14 @@ export function setNotificationUser(uid: string | null) {
   emit();
 }
 
+/** Las que siguen vigentes: el tope no las quita (volverían a salir, sin leer, en cada cambio). */
+let standing = new Set<string>();
+
 function persist() {
   if (!currentUser) return;
-  entries = entries.slice(0, MAX);
+  entries = entries.filter((entry, i) => i < MAX || standing.has(entry.id));
   writeJson(logKey(currentUser), entries);
-  writeJson(clearedKey(currentUser), [...cleared].slice(-MAX));
+  writeJson(clearedKey(currentUser), [...cleared].filter((id, i, all) => i >= all.length - MAX || standing.has(id)));
   emit();
 }
 
@@ -141,6 +144,7 @@ export function useNotificationLog(): LogEntry[] {
  */
 export function syncCurrent(current: Omit<LogEntry, 'at' | 'read'>[], readIds?: Set<string>) {
   if (!currentUser) return;
+  standing = new Set(current.map((n) => n.id));
   const known = new Set(entries.map((e) => e.id));
   const fresh = current.filter((n) => !known.has(n.id) && !cleared.has(n.id));
   // Las que siguen vigentes estrenan texto si cambió (otro idioma, otra fecha).
