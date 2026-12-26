@@ -7,7 +7,8 @@
 use super::archivos::{self, Sitio, Vista};
 use super::{es_persona, Almacen, Falla};
 use base64::Engine;
-use std::sync::Arc;
+use std::fmt::Write;
+use std::sync::{Arc, Mutex};
 
 /// Donde la página de Windows manda lo que guarda. (La de Android usa un objeto de Kotlin: su motor no enseña el cuerpo de
 /// las peticiones.)
@@ -23,6 +24,17 @@ pub struct Puente {
     llave: String,
     /** Lo que deja entrar en la página el guion de `pagina`, y ningún otro (`permiso`). */
     sello: String,
+    /** Los datos de la primera página, si ya están hechos. */
+    primera: Mutex<Primera>,
+}
+
+#[derive(Default)]
+enum Primera {
+    #[default]
+    SinHacer,
+    /** Con cuántos lotes escritos se hicieron: si luego hubo otro, ya no valen. */
+    Hecha(u64, String),
+    Servida,
 }
 
 /// Lo largo que puede ser el nombre de un documento: Word lo abre donde está, y Excel no admite una ruta de más de 218 letras.
@@ -58,12 +70,12 @@ fn al_azar() -> String {
 
 impl Puente {
     pub fn nuevo(almacen: Arc<Almacen>) -> Self {
-        Self { almacen, llave: al_azar(), sello: al_azar() }
+        Self::con_llave(almacen, al_azar())
     }
 
     #[doc(hidden)]
     pub fn con_llave(almacen: Arc<Almacen>, llave: String) -> Self {
-        Self { almacen, llave, sello: al_azar() }
+        Self { almacen, llave, sello: al_azar(), primera: Mutex::default() }
     }
 
     pub fn almacen(&self) -> &Arc<Almacen> {
@@ -76,13 +88,30 @@ impl Puente {
         if mudar && !principal {
             return html.into(); // Una ventana auxiliar no decide una mudanza: usa lo que haya.
         }
+        let datos = match std::mem::replace(&mut *self.primera.lock().unwrap(), Primera::Servida) {
+            Primera::Hecha(n, datos) if n == self.almacen.lotes() => datos,
+            _ => self.datos(mudar),
+        };
+        inyectar(html, &datos, &self.sello)
+    }
+
+    /// Deja hechos los datos de la primera página mientras el motor web arranca, que es lo que más tarda: cuando la pide, ya están.
+    pub fn preparar(&self) {
+        let mut primera = self.primera.lock().unwrap();
+        if matches!(*primera, Primera::SinHacer) && self.almacen.estrenado() {
+            *primera = Primera::Hecha(self.almacen.lotes(), self.datos(false));
+        }
+    }
+
+    fn datos(&self, mudar: bool) -> String {
         let todo = self.almacen.leer();
         let avisos: Vec<_> = todo.avisos.iter().map(|a| serde_json::json!({ "caja": a.caja, "de": a.de })).collect();
-        let datos = serde_json::json!({
-            "tilde": "ñ", "llave": self.llave, "mudar": mudar, "viejo": self.almacen.queda_lo_viejo(), "desde": self.almacen.desde(), "n": todo.n, "mapa": todo.mapa, "avisos": avisos, "sinLeer": todo.sin_leer,
+        let resto = serde_json::json!({
+            "tilde": "ñ", "llave": self.llave, "mudar": mudar, "viejo": self.almacen.queda_lo_viejo(), "desde": self.almacen.desde(), "n": todo.n, "avisos": avisos, "sinLeer": todo.sin_leer,
             "archivos": self.almacen.archivos(), "nombre": nombre_max(self.almacen.raiz()), "raiz": if cfg!(target_os = "android") { self.almacen.raiz().to_string_lossy() } else { "".into() },
         });
-        inyectar(html, &datos.to_string(), &self.sello)
+        // Lo de la persona, que son megas, se escribe una sola vez. Y delante: `tilde` va detrás (ver `inyectar`).
+        format!("{{\"mapa\":{},{}", serde_json::to_string(&todo.mapa).unwrap_or_else(|_| "{}".into()), &resto.to_string()[1..])
     }
 
     /// La política de seguridad con que se sirve esa página (Content-Security-Policy), ampliada para el guion que se le puso. Sin
@@ -222,11 +251,15 @@ impl Puente {
 /// detrás, a megas de distancia, y el motor no la espera: leía mal todas las tildes hasta llegar a ella (2.0.4 y 2.0.5). `data-tilde` y
 /// `tilde`, una delante y otra detrás de los datos: con ellas el puente sabe que lo de en medio se leyó bien.
 pub fn inyectar(html: &str, datos: &str, sello: &str) -> String {
+    let (delante, detras) = html.split_at(html.find("<head>").map_or(0, |i| i + 6));
+    let mut pagina = String::with_capacity(html.len() + PUENTE_JS.len() + datos.len() + datos.len() / 32 + 512);
+    pagina.push_str(delante);
+    pagina.push_str("<meta charset=\"utf-8\"><script type=\"application/json\" id=\"frame-almacen\" data-tilde=\"ñ\">");
     // `<` solo puede estar dentro de un texto de JSON, y ahí se puede escribir así: nada cierra la etiqueta antes de tiempo.
-    let datos = datos.replace('<', "\\u003c");
-    let pieza = format!("<meta charset=\"utf-8\"><script type=\"application/json\" id=\"frame-almacen\" data-tilde=\"ñ\">{datos}</script><script nonce=\"{sello}\">{PUENTE_JS}</script>");
-    match html.find("<head>") {
-        Some(i) => format!("{}{}{}", &html[..i + 6], pieza, &html[i + 6..]),
-        None => format!("{pieza}{html}"),
+    for (i, parte) in datos.split('<').enumerate() {
+        pagina.push_str(if i == 0 { "" } else { "\\u003c" });
+        pagina.push_str(parte);
     }
+    let _ = write!(pagina, "</script><script nonce=\"{sello}\">{PUENTE_JS}</script>{detras}");
+    pagina
 }

@@ -14,7 +14,8 @@ static PUENTE: OnceLock<Puente> = OnceLock::new();
 
 /// Una vez, antes de crear ninguna ventana. `datos`: la carpeta de esta app en la que guardar.
 pub fn abrir(datos: PathBuf) {
-    PUENTE.get_or_init(|| Puente::nuevo(Almacen::abrir(datos)));
+    let puente = PUENTE.get_or_init(|| Puente::nuevo(Almacen::abrir(datos)));
+    std::thread::spawn(|| puente.preparar());
     // La copia de cada día, sin estorbar al arranque ni depender de que Frame se cierre.
     std::thread::spawn(|| loop {
         std::thread::sleep(Duration::from_secs(90));

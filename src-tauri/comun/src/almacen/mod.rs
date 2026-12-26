@@ -267,6 +267,11 @@ impl Almacen {
         todo
     }
 
+    /// Cuántos lotes se han escrito desde que se abrió.
+    pub(super) fn lotes(&self) -> u64 {
+        self.turno.lock().unwrap().n
+    }
+
     /// ¿Se dejan leer ya las que no se dejaban? La página, entonces, se vuelve a cargar.
     pub fn se_deja_leer(&self) -> bool {
         self.turno.lock().unwrap().sin_leer.iter().all(|dir| diario::abrir(dir).is_ok())

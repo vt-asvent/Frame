@@ -736,6 +736,27 @@ fn la_mudanza_es_entera_y_una_sola_vez() {
     assert!(p.pagina(html, false).contains("\"viejo\":false"));
 }
 
+#[test]
+fn lo_preparado_es_lo_mismo_y_solo_vale_si_nadie_escribio_despues() {
+    let c = Carpeta::nueva();
+    let p = Puente::con_llave(Almacen::abrir(&c.0), "k".into());
+    let guarda = |p: &Puente, t: &str| assert!(p.pedir("k", "guardar", &json!({ EQUIPO: [["tema", t]] }).to_string()).parse::<u64>().is_ok());
+    p.preparar(); // sin estrenar no hay nada que preparar: la primera página es la que muda
+    assert!(p.pagina("<head></head>", true).contains("\"mudar\":true"));
+    assert_eq!(p.pedir("k", "mudar", &json!({ EQUIPO: { "tema": "<oscuro> ñ" } }).to_string()), "0");
+    let p = Puente::con_llave(p.almacen().clone(), "k".into());
+    p.preparar();
+    let (hecha, leida) = (p.pagina("<head></head>", true), p.pagina("<head></head>", true));
+    assert!(hecha == leida && hecha.contains("\\u003coscuro> ñ"));
+    // Y es un JSON con todo dentro.
+    let datos: Value = serde_json::from_str(hecha.split_once("data-tilde=\"ñ\">").unwrap().1.split_once("</script>").unwrap().0).unwrap();
+    assert_eq!((&datos["mapa"]["tema"], &datos["tilde"], &datos["llave"]), (&json!("<oscuro> ñ"), &json!("ñ"), &json!("k")));
+    let p = Puente::con_llave(p.almacen().clone(), "k".into());
+    p.preparar();
+    guarda(&p, "claro");
+    assert!(p.pagina("<head></head>", true).contains("claro"));
+}
+
 // ------------------------------------------------------------
 // Los archivos
 // ------------------------------------------------------------

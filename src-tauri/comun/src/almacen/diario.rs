@@ -251,12 +251,15 @@ fn leer_diario(f: &Path) -> io::Result<Diario> {
 /// no se conoce, y escribir detrás, sería perderlo.
 pub fn abrir(dir: &Path) -> io::Result<(Foto, Option<String>)> {
     let mut aviso = None;
-    // La buena es la más nueva de las que se leen enteras. Un corte mientras se hacía otra puede haber dejado cualquiera.
+    // La buena es la más nueva de las que se leen enteras: un corte mientras se hacía otra puede haber dejado cualquiera. Entender una
+    // son megas, así que se empieza por la que dice ser la más nueva, y casi siempre basta.
     let mut fotos = Vec::new();
-    for f in [ANTES, NUEVA, FOTO] {
-        fotos.extend(leer_foto(&dir.join(f))?);
+    for f in [FOTO, NUEVA, ANTES] {
+        let bytes = leer(&dir.join(f))?;
+        fotos.push((bytes.split(|b| *b == b' ').nth(1).and_then(|n| std::str::from_utf8(n).ok()?.parse::<u64>().ok()), bytes));
     }
-    let foto = fotos.into_iter().max_by_key(|f| f.n).or_else(|| {
+    fotos.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
+    let foto = fotos.into_iter().find_map(|(_, bytes)| entender(bytes)).or_else(|| {
         let copia = copias(dir).into_iter().rev().find_map(|c| leer_foto(&dir.join(c.nombre())).ok()?.map(|f| (c.dia, f)));
         if let Some((dia, _)) = &copia {
             aviso = Some(format!("copia del día {dia}"));
