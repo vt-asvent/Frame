@@ -16,7 +16,7 @@ Un Worker de Cloudflare (`frame-ia`), en el plan gratis, para lo que Frame no pu
 | `/app/socket?ticket=` | El WebSocket de cada Frame (pase de 1 min y un solo uso). |
 | `/app/horario` | Lee las clases de una foto con Workers AI (Qwen; Gemma de respaldo). 6 al día por cuenta. La foto no se guarda. |
 | `/app/traducir` | La letra de una canción, para las apps que aún lo piden (1.9.2 a 1.9.8). |
-| `/app/lore/{acceso,codigo,activar}` | Activar la Biblioteca con un código que llega al correo del colegio. |
+| `/app/lore/{acceso,codigo,activar,retirar}` | Activar la Biblioteca con un código que llega al correo del colegio, y dejarla. |
 | `/app/biblioteca`, `/app/biblioteca/{archivo,vista,tarjetas}/…` | El índice, los archivos, las portadas y las tarjetas. |
 | `/app/lore`, `/app/lore/{archivo,vista}/…` | La Biblioteca de las apps 1.9.2 a 1.9.6. |
 | `/app/cuenta/borrar` | Lo que esta nube guarda de una cuenta, antes de eliminarla. |

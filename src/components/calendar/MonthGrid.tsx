@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Bell, ClipboardList } from 'lucide-react';
-import { cn, IS_PHONE } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import {
   addDays,
   capitalize,
@@ -21,6 +21,7 @@ import {
 } from './calendar-model';
 import { EVENT_TINT, PAINT_TINT, eventInk, tintVar } from './CalendarBits';
 import { tr } from '@/lib/i18n';
+import { IS_PHONE } from '@/lib/platform';
 
 // ============================================================
 // Cuadrícula de un mes.
@@ -441,7 +442,7 @@ export default function MonthGrid({
             aria-label={weekday.long}
             className={cn(
               'border-b border-r border-border bg-card/80 p-2 text-center text-xs font-bold',
-              index >= 5 ? 'text-muted-foreground/70' : 'text-muted-foreground'
+              index >= 5 ? 'text-muted-foreground' : 'text-muted-foreground'
             )}
           >
             <span className="hidden lg:inline">{weekday.long}</span>

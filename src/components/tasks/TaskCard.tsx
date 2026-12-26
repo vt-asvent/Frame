@@ -109,7 +109,7 @@ const chip = 'inline-flex items-center gap-1.5 rounded';
 const chipEditable =
   '-mx-1 cursor-pointer px-1 outline-none transition-colors hover:bg-primary/10 focus-visible:bg-primary/10 data-[state=open]:bg-primary/10';
 /** Dato aún sin valor: solo se ve al editar, para poder añadirlo. */
-const chipGhost = 'text-muted-foreground/60 underline decoration-dashed underline-offset-2';
+const chipGhost = 'text-muted-foreground underline decoration-dashed underline-offset-2';
 
 type PendingConfirm = 'complete' | 'incomplete' | 'delete' | 'retry' | 'purge' | null;
 

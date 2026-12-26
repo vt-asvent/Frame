@@ -5,6 +5,9 @@
 
 import { SUPPORT_VERSION } from './versions.ts';
 
+/** El mismo documento para las dos apps: donde difieren, primero lo de Android. */
+const A = __ANDROID__;
+
 export function supportDocumentEn({
   appVersion,
   installId,
@@ -32,13 +35,15 @@ The times below are **service goals, not contractual commitments**: a failure th
 
 ## 2. Before you write
 
-These checks solve a considerable share of cases:
-
+${A ? `Three checks solve a considerable share of cases:
+` : `These checks solve a considerable share of cases:
+`}
 - Make sure you’re using the **latest version** available, since the failure may already be fixed.
 - Check whether the problem persists **after closing and reopening the application**.
-- If the failure affects Gmail, YouTube or Classroom, check whether the same service works in your browser: if it doesn’t work there either, the problem is Google’s and not Frame’s.
+${A ? `- If the failure affects YouTube, check whether it works in your browser: if it doesn’t work there either, the problem is Google’s and not Frame’s.
+` : `- If the failure affects Gmail, YouTube or Classroom, check whether the same service works in your browser: if it doesn’t work there either, the problem is Google’s and not Frame’s.
 - If your **antivirus flags Frame** or its installer: Frame doesn’t carry a commercial code-signing certificate yet, and some security programs distrust every new installer without one. Make sure you downloaded it from the official page and write to us with the antivirus’s name and the exact warning: we report it to its maker as a false positive. Don’t turn your antivirus off for Frame.
-
+`}
 ## 3. How to write a report that can be solved
 
 A failure that can be reproduced is half solved. Send an email to the support address with this structure:
@@ -51,8 +56,9 @@ A failure that can be reproduced is half solved. Send an email to the support ad
 One sentence.
 
 ### 2. What happened instead
-Precisely. “The floating window closed by itself a minute after starting the session” is useful; “it doesn’t work” forces three emails before we can start.
-
+${A ? `Precisely. “The music stopped by itself a minute after starting the study session” is useful; “it doesn’t work” forces three emails before we can start.
+` : `Precisely. “The floating window closed by itself a minute after starting the session” is useful; “it doesn’t work” forces three emails before we can start.
+`}
 ### 3. Exact steps to reproduce it
 Numbered, from a known situation —for example, “with the application just opened”— up to the moment of the failure. Include which screen, which button and in what order.
 
@@ -60,11 +66,13 @@ Numbered, from a known situation —for example, “with the application just op
 Always, intermittently, or just once.
 
 ### 5. Your account identifier
-Yours is **${installId}**. You can see it in Settings, next to your profile (one click copies it), and at the top of the “System information” screen.
-
+${A ? `Yours is **${installId}**. You can see it in Settings, next to your profile (one tap copies it), and at the top of the “System information” screen.
+` : `Yours is **${installId}**. You can see it in Settings, next to your profile (one click copies it), and at the top of the “System information” screen.
+`}
 ### 6. Environment
-Frame version, Windows version and, if the failure is about performance, the computer’s specifications.
-
+${A ? `Frame version, Android version and device model (tablet or phone) and, if the failure is about performance, its memory and free space.
+` : `Frame version, Windows version and, if the failure is about performance, the computer’s specifications.
+`}
 ### 7. Evidence
 A screenshot or a short recording, if the failure is visible. Cover or crop any personal data that appears.
 

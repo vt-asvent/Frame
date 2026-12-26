@@ -60,7 +60,7 @@ import {
 import { parseISO, format } from 'date-fns';
 
 import type { Course, Note, NoteKind, Task } from '@/types';
-import { cn } from '@/lib/utils';
+import { cn, onEnter } from '@/lib/utils';
 import { formatMinutes, sessionSeconds } from '@/lib/duration';
 import { TaskCard } from '@/components/tasks/TaskCard';
 import { CompletedTaskCard, minutesByTask } from '@/components/tasks/CompletedTasksView';
@@ -325,7 +325,7 @@ const SortableNoteCard = ({
                     {showTrash && (
                       <AlertDialog>
                         <AlertDialogTrigger asChild>
-                          <Button
+                          <Button aria-label={tr('Eliminar recurso')}
                             size="icon"
                             variant="ghost"
                             className="h-7 w-7 text-red-500/80"
@@ -379,6 +379,9 @@ const SortableNoteCard = ({
                   />
                 ) : (
                   <div
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={onEnter(() => onStartEdit(note))}
                       onClick={() => onStartEdit(note)}
                       className={cn(
                           "text-xs text-muted-foreground whitespace-pre-wrap cursor-text min-h-[20px]",
@@ -386,7 +389,7 @@ const SortableNoteCard = ({
                           showSeparator ? "pt-2" : "pt-0"
                       )}
                   >
-                      {note.content ? <RichNoteView text={note.content} /> : <span className="italic text-muted-foreground/50">{tr(IS_ANDROID ? 'Toca para añadir contenido...' : 'Haz clic para añadir contenido...')}</span>}
+                      {note.content ? <RichNoteView text={note.content} /> : <span className="italic text-muted-foreground">{tr(IS_ANDROID ? 'Toca para añadir contenido...' : 'Haz clic para añadir contenido...')}</span>}
                   </div>
                 )
               ) : kind === 'url' ? (
@@ -533,7 +536,7 @@ const ManageResourcesDialog = ({
                               />
                             )}
                             {kind === 'text' ? (
-                              <Textarea
+                              <Textarea aria-label={tr('Texto')}
                                 value={draft.content ?? ''}
                                 rows={3}
                                 onChange={(e) => setDraft((d) => ({ ...d, content: e.target.value }))}
@@ -1136,8 +1139,8 @@ export default function CourseDetailsClient({ id }: { id: string }) {
                 className="h-9 text-center text-sm text-muted-foreground"
               />
               <div className="flex items-center gap-1">
-                <Button size="icon" variant="ghost" onClick={handleSaveCourse}><Check className="h-5 w-5 text-green-500"/></Button>
-                <Button size="icon" variant="ghost" onClick={handleCancelEditCourse}><X className="h-5 w-5 text-red-500"/></Button>
+                <Button aria-label={tr('Guardar')} size="icon" variant="ghost" onClick={handleSaveCourse}><Check className="h-5 w-5 text-green-500"/></Button>
+                <Button aria-label={tr('Cancelar')} size="icon" variant="ghost" onClick={handleCancelEditCourse}><X className="h-5 w-5 text-red-500"/></Button>
               </div>
             </div>
           ) : (
@@ -1240,7 +1243,7 @@ export default function CourseDetailsClient({ id }: { id: string }) {
                       {label}
                     </h4>
                     <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-bold text-primary">
-                      {monthTasks.length} {monthTasks.length === 1 ? tr('tarea') : tr('tareas')}
+                      {monthTasks.length} {monthTasks.length === 1 ? tr('tarea') : tr('tareas', { n: monthTasks.length })}
                     </span>
                     <span className="h-px flex-1 bg-border" />
                   </div>

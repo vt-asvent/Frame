@@ -142,7 +142,7 @@ function PhaseRings({
         <div className="flex flex-1 flex-col items-center justify-center gap-1 text-center">
           <Icon className="h-7 w-7 text-muted-foreground/40" />
           <p className="text-xs text-muted-foreground">{tr('Sin hábitos de {phase}.', { phase: lowerFirst(info.label, true) })}</p>
-          <p className="px-4 text-[10px] text-muted-foreground/70">{tr('Añade uno y elige «{phase}» como momento.', { phase: info.label })}</p>
+          <p className="px-4 text-[10px] text-muted-foreground">{tr('Añade uno y elige «{phase}» como momento.', { phase: info.label })}</p>
         </div>
       ) : showData ? (
         // Cara de datos: qué hábito es cada color y cómo va en la semana.
@@ -240,7 +240,7 @@ function PhaseRings({
           </svg>
           {hidden > 0 && (
             <p className="text-center text-[10px] text-muted-foreground">
-              +{hidden} {hidden === 1 ? tr('hábito no cabe') : tr('hábitos no caben')}{' '}{tr('en el gráfico')}
+              +{hidden} {hidden === 1 ? tr('hábito no cabe') : tr('hábitos no caben', { n: hidden })}{' '}{tr('en el gráfico')}
             </p>
           )}
         </div>

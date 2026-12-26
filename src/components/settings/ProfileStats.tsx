@@ -224,8 +224,8 @@ export default function ProfileStats() {
                   {formatMinutes(stats.totalSeconds / 60)}
                 </p>
                 <p className="mt-1.5 text-xs text-muted-foreground">
-                  {stats.sessionCount} {stats.sessionCount === 1 ? tr('sesión') : tr('sesiones')} ·{' '}
-                  {stats.activeDays} {stats.activeDays === 1 ? tr('día') : tr('días')}{' '}{tr('activos · media de')}{' '}
+                  {stats.sessionCount} {stats.sessionCount === 1 ? tr('sesión') : tr('sesiones', { n: stats.sessionCount })} ·{' '}
+                  {stats.activeDays} {stats.activeDays === 1 ? tr('día') : tr('días', { n: stats.activeDays })}{' '}{tr('activos · media de')}{' '}
                   {stats.avgSeconds > 0 ? formatDurationLabel(Math.round(stats.avgSeconds)) : '—'}
                 </p>
               </div>
@@ -316,7 +316,7 @@ export default function ProfileStats() {
                       {difficultyTotal}
                     </span>
                     <span className="text-[9px] text-muted-foreground">
-                      {tr('tareas')}
+                      {tr('tareas', { n: difficultyTotal })}
                     </span>
                   </div>
                 </div>

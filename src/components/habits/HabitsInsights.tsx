@@ -296,7 +296,7 @@ function RhythmChart({ series, height = 150 }: { series: PeriodStats['series']; 
 function Delta({ now, before, suffix = '' }: { now: number; before: number | null; suffix?: string }) {
   const diff = Math.round(now - (before ?? 0));
   if (before === null) {
-    return <span className="text-[11px] text-muted-foreground/70">{tr('Sin datos previos')}</span>;
+    return <span className="text-[11px] text-muted-foreground">{tr('Sin datos previos')}</span>;
   }
   const Icon = diff > 0 ? ArrowUpRight : diff < 0 ? ArrowDownRight : ArrowRight;
   const tone = diff > 0 ? 'text-emerald-500' : diff < 0 ? 'text-red-400' : 'text-muted-foreground';
@@ -495,7 +495,7 @@ export default function HabitsInsights({ weekOffset = 0 }: { weekOffset?: number
         <Card className="flex h-40 flex-col items-center justify-center gap-2 border-dashed bg-card/50">
           <Target className="h-6 w-6 text-muted-foreground/60" />
           <p className="text-sm text-muted-foreground">{tr('Todavía no hay hábitos activos.')}</p>
-          <p className="px-6 text-center text-xs text-muted-foreground/70">
+          <p className="px-6 text-center text-xs text-muted-foreground">
             {tr('Crea uno arriba y aquí aparecerá cómo lo vas sosteniendo.')}
           </p>
         </Card>
@@ -667,7 +667,7 @@ export default function HabitsInsights({ weekOffset = 0 }: { weekOffset?: number
           <div className="flex justify-center gap-1 overflow-x-auto pb-1">
             <div className="mr-1 flex flex-col gap-1 pt-[1px]">
               {dayInitials().map((initial, index) => (
-                <span key={index} className="flex h-3.5 items-center text-[9px] leading-none text-muted-foreground/70">
+                <span key={index} className="flex h-3.5 items-center text-[9px] leading-none text-muted-foreground">
                   {initial}
                 </span>
               ))}

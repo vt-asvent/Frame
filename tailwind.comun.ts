@@ -56,7 +56,7 @@ export const tailwind = ({ android, contenido }: { android: boolean; contenido: 
           foreground: 'hsl(var(--accent-foreground))',
         },
         destructive: {
-          DEFAULT: 'hsl(var(--destructive))',
+          DEFAULT: 'hsl(var(--destructive))', // de fondo; el de los textos, en `textColor`
           foreground: 'hsl(var(--destructive-foreground))',
         },
         border: 'hsl(var(--border))',
@@ -80,6 +80,8 @@ export const tailwind = ({ android, contenido }: { android: boolean; contenido: 
           ring: 'hsl(var(--sidebar-ring))',
         },
       },
+      // El rojo de un botón y el de un texto no pueden ser el mismo: sobre el fondo oscuro, el primero no se lee.
+      textColor: { destructive: 'hsl(var(--destructive-text))' },
       borderRadius: {
         lg: 'var(--radius)',
         md: 'calc(var(--radius) - 2px)',

@@ -18,6 +18,8 @@ const DIARIO: &str = "diario";
 const DIARIO_ANTES: &str = "diario.antes";
 const COPIA: &str = "copia-";
 const COPIA_NUEVA: &str = "copia.nueva";
+/// Cuántas semanas atrás llega una copia, además de las de cada día: siempre hay una de hace un mes.
+const SEMANAS: usize = 5;
 const MARCA: &str = "frame1";
 /// Con un diario así se hace otra foto.
 const DIARIO_MAX: u64 = 1024 * 1024;
@@ -429,7 +431,7 @@ pub fn sin_rastro(dir: &Path, cambios: &[Value]) -> io::Result<bool> {
 }
 
 // ------------------------------------------------------------
-// Una copia por día
+// Una copia por día, y una por semana
 // ------------------------------------------------------------
 
 /// `copia-<lote>-<día>`. Se ordenan por el lote, que solo crece: un reloj mal puesto no hace vieja a la de hoy.
@@ -469,9 +471,16 @@ pub fn copia_del_dia(dir: &Path, dia: u64, cuantas: usize) -> io::Result<()> {
     fs::copy(dir.join(FOTO), &provisional).and_then(|_| mover(&provisional, &dir.join(Copia { n, dia }.nombre()))).inspect_err(|_| {
         let _ = fs::remove_file(&provisional);
     })?;
+    // Las `cuantas` últimas y, de las de antes, una por semana: lo de hace un mes también se puede recuperar.
     let todas = copias(dir);
-    for vieja in &todas[..todas.len().saturating_sub(cuantas)] {
-        let _ = fs::remove_file(dir.join(vieja.nombre()));
+    let (mut semana, mut quedan) = (None, SEMANAS);
+    for vieja in todas[..todas.len().saturating_sub(cuantas)].iter().rev() {
+        if quedan > 0 && semana != Some(vieja.dia / 7) {
+            semana = Some(vieja.dia / 7);
+            quedan -= 1;
+        } else {
+            let _ = fs::remove_file(dir.join(vieja.nombre()));
+        }
     }
     Ok(())
 }

@@ -42,6 +42,9 @@ export interface Timetable {
   classes: TimetableClass[];
   /** pending: aún sin leer; failed: no se pudo (se puede reintentar). */
   read: ReadState;
+  /** Por qué no se pudo leer: qué pasó (timetable-read.ts lo dice en el idioma de quien lo mira) y, para las versiones hasta la
+   *  2.0.4, el texto en el de quien lo intentó. */
+  why?: string;
   error?: string;
 }
 
@@ -242,6 +245,7 @@ function sanitize(raw: unknown): Timetable | null {
     classes: Array.isArray(value.classes) ? value.classes.map(cleanClass).filter((item): item is TimetableClass => item !== null) : [],
     read,
     ...(read === 'failed' && typeof value.error === 'string' ? { error: value.error.slice(0, 200) } : {}),
+    ...(read === 'failed' && typeof value.why === 'string' ? { why: value.why.slice(0, 40) } : {}),
   };
 }
 
@@ -273,7 +277,7 @@ function writeTimetables(uid: string, list: Timetable[]): void {
   const stored = new Map(storedList(uid).map((raw) => [sanitize(raw)?.id, raw as object]));
   const written = list.map((item) => {
     const raw = stored.get(item.id);
-    return raw && JSON.stringify(sanitize(raw)) === JSON.stringify(item) ? raw : { ...raw, error: undefined, ...item };
+    return raw && JSON.stringify(sanitize(raw)) === JSON.stringify(item) ? raw : { ...raw, error: undefined, why: undefined, ...item };
   });
   safeWrite(listKey(uid), written);
   changed();
@@ -291,7 +295,10 @@ export function updateTimetable(uid: string, id: string, patch: Partial<Omit<Tim
     readTimetables(uid).map((item) => {
       if (item.id !== id) return item;
       const next = { ...item, ...patch };
-      if (next.read !== 'failed') delete next.error;
+      if (next.read !== 'failed') {
+        delete next.error;
+        delete next.why;
+      }
       return next;
     })
   );

@@ -36,6 +36,8 @@ export default function MarqueeText({
   const animationRef = useRef<Animation | null>(null);
 
   const [overflows, setOverflows] = useState(false);
+  // Con «reducir movimiento», recortado y quieto.
+  const [still] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
   // Medición: un único <span> invisible con el texto sin recortar contra el
   // ancho real del contenedor. ResizeObserver cubre el colapso del sidebar y
@@ -48,7 +50,7 @@ export default function MarqueeText({
     const check = () => {
       const available = viewport.clientWidth;
       // 1 px de holgura: evita animar por errores de redondeo subpíxel.
-      setOverflows(available > 0 && measure.scrollWidth > available + 1);
+      setOverflows(!still && available > 0 && measure.scrollWidth > available + 1);
     };
 
     check();
@@ -76,7 +78,7 @@ export default function MarqueeText({
       window.removeEventListener('resize', check);
       observer.disconnect();
     };
-  }, [text]);
+  }, [text, still]);
 
   // Animación en bucle. Las dos copias miden lo mismo (el hueco va como
   // padding de cada una), así que desplazar el 50% del carril encadena la
@@ -138,7 +140,7 @@ export default function MarqueeText({
           </span>
         </div>
       ) : (
-        <div className={cn('w-full', align === 'center' ? 'text-center' : 'text-left')}>{text}</div>
+        <div title={still ? text : undefined} className={cn('w-full', still && 'truncate', align === 'center' ? 'text-center' : 'text-left')}>{text}</div>
       )}
     </div>
   );

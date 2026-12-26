@@ -1,3 +1,4 @@
+import type { KeyboardEvent } from "react";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 
@@ -5,5 +6,9 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
-/** Frame corre en un celular (lado corto de menos de 600 dp; lo decide index.html antes del primer pintado). */
-export const IS_PHONE = __ANDROID__ && document.documentElement.dataset.device === 'phone';
+/** Intro o espacio, sobre algo que no es un botón, hacen lo que el clic. */
+export const onEnter = (run: () => void) => (event: KeyboardEvent): void => {
+  if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+  event.preventDefault();
+  run();
+};

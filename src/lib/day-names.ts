@@ -40,11 +40,29 @@ const INITIALS: Record<Lang, string[]> = {
   ja: ['月', '火', '水', '木', '金', '土', '日'],
 };
 
+/** El día que se repite: «los lunes» / «on Mondays». */
+const WEEKLY: Record<Lang, (index: number) => string> = {
+  es: (i) => `los ${NAMES.es[i]}${i > 4 ? 's' : ''}`,
+  en: (i) => `on ${NAMES.en[i]}s`,
+  de: (i) => `${NAMES.de[i].toLowerCase()}s`,
+  fr: (i) => `le ${NAMES.fr[i]}`,
+  it: (i) => `${i === 6 ? 'la' : 'il'} ${NAMES.it[i]}`,
+  pt: (i) => (i > 4 ? `aos ${NAMES.pt[i]}s` : `às ${NAMES.pt[i].replace('-', 's-')}s`),
+  ru: (i) => `по ${['понедельникам', 'вторникам', 'средам', 'четвергам', 'пятницам', 'субботам', 'воскресеньям'][i]}`,
+  ja: (i) => `毎週${NAMES.ja[i]}`,
+};
+
 /** `getDay()` (0 = domingo) → índice desde el lunes. */
 export const fromSunday = (day: number): number => (day + 6) % 7;
 
 /** «lunes» / «Monday». */
 export const dayName = (index: number): string => NAMES[getLang()][index];
+
+/** «los lunes» / «on Mondays»: dentro de una frase. */
+export const dayWeekly = (index: number): string => WEEKLY[getLang()](index);
+
+/** «lun» / «Mon»: el corto dentro de una frase. En inglés y alemán los días llevan mayúscula. */
+export const dayShortInside = (index: number): string => (getLang() === 'en' || getLang() === 'de' ? dayShort(index) : dayShort(index).toLowerCase());
 
 /** «Lunes» / «Monday». */
 export const dayTitle = (index: number): string => {

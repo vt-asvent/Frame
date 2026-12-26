@@ -75,8 +75,14 @@
         "startMenuFolder": "Frame",
         "installerIcon": "icons/icon.ico",
         "languages": [
+          "English",
           "Spanish",
-          "English"
+          "German",
+          "French",
+          "Italian",
+          "PortugueseBR",
+          "Russian",
+          "Japanese"
         ],
         "displayLanguageSelector": false
       }

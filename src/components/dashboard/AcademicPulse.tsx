@@ -330,7 +330,7 @@ export function ConsistencyCard({ pulse, className }: { pulse: WeekPulse; classN
           </div>
           <p className="text-[11px] text-muted-foreground">
             {pulse.activeDays}{' '}{tr('de')}{' '}{pulse.elapsedDays}{' '}
-            {pulse.elapsedDays === 1 ? tr('día') : tr('días')}{' '}{tr('con estudio')}
+            {pulse.elapsedDays === 1 ? tr('día') : tr('días', { n: pulse.elapsedDays })}{' '}{tr('con estudio')}
           </p>
         </div>
       </CardContent>

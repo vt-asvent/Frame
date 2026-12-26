@@ -186,7 +186,7 @@ export function SessionSubjectPicker({
           <span className="truncate">{showBack && current ? current.name : title}</span>
           {subjectIds.length > 0 && (
             <span className="shrink-0 text-xs font-normal text-primary">
-              · {subjectIds.length} {subjectIds.length === 1 ? tr('marcada') : tr('marcadas')}
+              · {subjectIds.length} {subjectIds.length === 1 ? tr('marcada') : tr('marcadas', { n: subjectIds.length })}
             </span>
           )}
         </p>
@@ -220,7 +220,7 @@ export function SessionSubjectPicker({
                   subtitle={
                     marked > 0
                       ? tr('{marked} de {length} marcadas', { marked, length: group.courses.length })
-                      : `${group.courses.length} ${group.courses.length === 1 ? tr('asignatura') : tr('asignaturas')}`
+                      : `${group.courses.length} ${group.courses.length === 1 ? tr('asignatura') : tr('asignaturas', { n: group.courses.length })}`
                   }
                   onSelect={() => setOpenGroup(group.id)}
                 />
@@ -246,7 +246,7 @@ export function SessionSubjectPicker({
                   key={course.id}
                   title={course.name}
                   imageKeys={[`courseImage_${course.id}`]}
-                  subtitle={pending > 0 ? `${pending} ${pending === 1 ? tr('tarea') : tr('tareas')}` : undefined}
+                  subtitle={pending > 0 ? `${pending} ${pending === 1 ? tr('tarea') : tr('tareas', { n: pending })}` : undefined}
                   selected={chosen.has(course.id)}
                   onSelect={() => toggleSubject(course.id)}
                 />

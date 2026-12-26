@@ -1,7 +1,8 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { extKey, extRead, extWrite, useExtensionOn } from '@/lib/extensions/store';
-import { AKLORE, demoOn, fetchLoreAccess, LORE_LOCKED_EVENT, type LoreAccess } from '@/lib/extensions/aklore/source';
+import { AKLORE, demoOn, fetchLoreAccess, LORE_LOCKED_EVENT, retireLore, type LoreAccess } from '@/lib/extensions/aklore/source';
 import { activeProfileId } from '@/lib/profile-scope';
+import { safeRead, safeRemove, safeWrite } from '@/lib/safe-storage';
 import { SESSION_RESTORED_EVENT } from '@/lib/connection-status';
 
 // ============================================================
@@ -47,7 +48,17 @@ function remembered(uid: string): boolean {
 export function rememberLoreAccess(uid: string, access: LoreAccess): void {
   extWrite(AKLORE, name(uid), access.active ? ({ until: access.until ?? null } satisfies Remembered) : null);
   answered.set(uid, { state: access.active ? 'allowed' : 'locked', at: Date.now() });
+  if (access.active && access.until) safeWrite(usedKey(uid), true);
   notify();
+}
+
+/** Activada con un código en esta cuenta: al apagarla aquí hay que decírselo a la nube, aunque sea otro día. */
+const usedKey = (uid: string) => `loreUsed_${uid}`;
+async function retire(uid: string): Promise<void> {
+  if (!safeRead(usedKey(uid), false) || asking.has(uid)) return;
+  asking.add(uid);
+  await retireLore().then(() => safeRemove(usedKey(uid)), () => undefined);
+  asking.delete(uid);
 }
 
 async function ask(uid: string): Promise<void> {
@@ -93,7 +104,8 @@ export function useAkLoreAccess(uid: string | null | undefined): LoreAccessState
   );
 
   useEffect(() => {
-    if (!on || !uid || demoOn()) return;
+    if (!uid || demoOn()) return;
+    if (!on) return void retire(uid);
     void ask(uid);
     const again = () => {
       if (answered.get(uid)?.state === 'offline') answered.delete(uid);

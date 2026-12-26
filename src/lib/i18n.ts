@@ -187,12 +187,25 @@ type Vars = Record<string, unknown>;
 const fill = (text: string, vars?: Vars) =>
   vars ? text.replace(/\{(\w+)\}/g, (match, name: string) => (name in vars ? String(vars[name]) : match)) : text;
 
+/**
+ * El ruso tiene tres formas para lo que se cuenta («1 задача», «2 задачи», «5 задач»): van juntas en su diccionario,
+ * separadas por «|», y elige la cifra que lleva el texto: `n` o, si no la hay, la primera.
+ */
+let russian: Intl.PluralRules | null = null;
+function inflect(text: string, vars?: Vars): string {
+  if (current !== 'ru' || !text.includes('|')) return text;
+  const count = Number(vars && ('n' in vars ? vars.n : Object.values(vars).find((value) => typeof value === 'number')));
+  const form = (russian ??= new Intl.PluralRules('ru')).select(Math.abs(count) || 0); // sin cifra, la de «muchos»
+  const [one, few, many] = text.split('|');
+  return form === 'one' ? one : form === 'few' ? few : many;
+}
+
 /** Traduce un texto escrito en español al idioma de la interfaz. */
 export function tr(text: string, vars?: Vars): string {
   if (current === 'es' || !dictionaries[current]) return fill(text, vars);
   const translated = lookup(text);
   if (translated === undefined && import.meta.env.DEV) console.warn('[idioma] sin traducir:', text);
-  return fill(translated ?? text, vars);
+  return fill(inflect(translated ?? text, vars), vars);
 }
 
 /**
@@ -204,7 +217,7 @@ export function trc(context: string, text: string, vars?: Vars): string {
   if (current === 'es' || !dictionaries[current]) return fill(text, vars);
   const translated = lookup(`${context}|${text}`) ?? lookup(text);
   if (translated === undefined && import.meta.env.DEV) console.warn('[idioma] sin traducir:', `${context}|${text}`);
-  return fill(translated ?? text, vars);
+  return fill(inflect(translated ?? text, vars), vars);
 }
 
 /**
@@ -257,11 +270,8 @@ export function errorText(error: unknown): string {
   return raw;
 }
 
-/** «a, b y c» / «a, b and c»: una lista en el idioma de la interfaz. */
-export function listText(items: string[]): string {
-  if (items.length <= 1) return items[0] ?? '';
-  return tr('{list} y {last}', { list: items.slice(0, -1).join(', '), last: items[items.length - 1] });
-}
+/** «a, b y c» / «a, b and c» / «a、b、c»: una lista en el idioma de la interfaz (con «e» ante «i» en español). */
+export const listText = (items: string[]): string => new Intl.ListFormat(current === 'en' ? 'en-GB' : current).format(items);
 
 /** Un texto traducido que va dentro de una frase («Alta» → «alta»). Baja solo
  *  la primera letra: `toLowerCase()` entero rompería los sustantivos alemanes

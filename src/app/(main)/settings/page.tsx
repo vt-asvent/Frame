@@ -1,12 +1,12 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Image from '@/lib/image';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { useCourse } from '@/context/CourseContext';
 import type { StudyGoals, UserProfile, WeekGoals } from '@/types';
 import { useToast } from '@/hooks/use-toast';
-import { cn, IS_PHONE } from '@/lib/utils';
-import { IS_ANDROID } from '@/lib/platform';
+import { cn, onEnter } from '@/lib/utils';
+import { IS_ANDROID, IS_PHONE } from '@/lib/platform';
 import { dayShort } from '@/lib/day-names';
 import {
   User,
@@ -20,7 +20,6 @@ import {
   Monitor,
   CalendarDays,
   Copy,
-  LoaderCircle,
   ChevronDown,
   Languages,
   Info,
@@ -36,7 +35,7 @@ import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Switch } from '@/components/ui/switch';
 import { saveImage, useStoredImage } from '@/data/images';
-import { Dialog, DialogTrigger, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import AvatarCropper from '@/components/auth/AvatarCropper';
 import AccountMenu from '@/components/settings/AccountCard';
@@ -45,15 +44,11 @@ import { useContributions, useExtensionOn } from '@/lib/extensions/store';
 import { ANIMACIONES, effectiveLook, useLook } from '@/lib/extensions/animaciones';
 import ProfileStats from '@/components/settings/ProfileStats';
 import ReportCenter from '@/components/settings/ReportCenter';
-import { APP_VERSION, BUILD_DATE } from '@/lib/version';
-import LegalDocument from '@/components/settings/LegalDocument';
-import { INFO_VERSION, SUPPORT_DATE, SUPPORT_VERSION, TERMS_DATE, TERMS_VERSION } from '@/lib/legal/versions';
+import { APP_VERSION } from '@/lib/version';
+import { LegalDialog, useLegalDocs } from '@/components/settings/legal-docs';
 import { isSupabaseConfigured } from '@/lib/supabase/client';
 import { saveUsername } from '@/lib/supabase/auth';
 import StreakStatusCard from '@/components/settings/StreakStatusCard';
-import EchoWord from '@/components/shared/EchoWord';
-
-
 import { dateLocale, LANG_NAMES, LANGS, setLang, tr, useLang } from '@/lib/i18n';
 import { usernameLabel } from '@/lib/enum-labels';
 
@@ -259,7 +254,6 @@ function AdvancedModeCard() {
         checked={advancedMode}
         onCheckedChange={setAdvancedMode}
         aria-label={tr('Modo Avanzado')}
-        className="data-[state=unchecked]:bg-muted-foreground/30"
       />
       </div>
     </div>
@@ -303,11 +297,11 @@ function AdvancedCompareButton() {
             {ADVANCED_COMPARE.map((row, i) => (
               <React.Fragment key={row.area}>
                 <div className={cn('border-r border-border/60 px-3 py-2', i < ADVANCED_COMPARE.length - 1 && 'border-b')}>
-                  <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{tr(row.area)}</p>
+                  <p className="text-[11px] font-bold text-muted-foreground">{tr(row.area)}</p>
                   <p>{tr(row.basic)}</p>
                 </div>
                 <div className={cn('px-3 py-2', i < ADVANCED_COMPARE.length - 1 && 'border-b border-border/60')}>
-                  <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{tr(row.area)}</p>
+                  <p className="text-[11px] font-bold text-muted-foreground">{tr(row.area)}</p>
                   <p>{tr(row.advanced)}</p>
                 </div>
               </React.Fragment>
@@ -317,27 +311,6 @@ function AdvancedCompareButton() {
       </Dialog>
     </>
   );
-}
-
-function LegalBody({ load }: { load: () => Promise<string> }) {
-  const [markdown, setMarkdown] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    void load()
-      .then((text) => alive && setMarkdown(text))
-      .catch(() => alive && setMarkdown(tr('No se pudo abrir el documento.')));
-    return () => {
-      alive = false;
-    };
-  }, [load]);
-  if (markdown === null) {
-    return (
-      <div className="flex h-40 items-center justify-center">
-        <LoaderCircle className="h-6 w-6 animate-spin text-primary" />
-      </div>
-    );
-  }
-  return <LegalDocument markdown={markdown} />;
 }
 
 export default function SettingsPage() {
@@ -527,52 +500,7 @@ export default function SettingsPage() {
     });
   };
 
-  // Los tres documentos de la app, con los datos de esta instalación ya
-  // interpolados (versión, identificador y fecha de la compilación). En
-  // inglés, su traducción (el español es el que manda: cláusula 29). En los
-  // idiomas de 1.7.3 se muestra esa misma traducción inglesa: los documentos
-  // no se tradujeron a esos idiomas y el auténtico sigue siendo el español.
-  const lang = useLang();
-  const LEGAL_DIALOGS = useMemo(() => {
-    const english = lang !== 'es';
-    const appVersion = APP_VERSION;
-    const installId = accountCode(userProfile?.id) ?? tr('sin identificador');
-    const stamp = (date: string) => format(parseISO(date), tr('d \'de\' MMMM \'de\' yyyy'), { locale: dateLocale() });
-
-    return [
-      {
-        key: 'info',
-        label: tr('Información del sistema'),
-        title: tr('Información y novedades'),
-        subtitle: tr('Frame {appVersion} · documento versión {INFO_VERSION}', { appVersion, INFO_VERSION }),
-        load: async () =>
-          english
-            ? (await import('@/lib/legal/info-en')).infoDocumentEn({ appVersion, installId, releaseDate: stamp(BUILD_DATE) })
-            : (await import('@/lib/legal/info')).infoDocument({ appVersion, installId, releaseDate: stamp(BUILD_DATE) }),
-      },
-      {
-        key: 'terms',
-        label: tr('Términos de servicio'),
-        title: tr('Términos, condiciones y privacidad'),
-        subtitle: tr('Versión {TERMS_VERSION} · Legislación peruana · Ley N.º 29733 y Ley N.º 29571', { TERMS_VERSION }),
-        load: async () =>
-          english
-            ? (await import('@/lib/legal/terms-en')).termsDocumentEn({ appVersion, effectiveDate: stamp(TERMS_DATE) })
-            : (await import('@/lib/legal/terms')).termsDocument({ appVersion, effectiveDate: stamp(TERMS_DATE) }),
-      },
-      {
-        key: 'support',
-        label: tr('Reportar un error'),
-        title: tr('Soporte y reporte de errores'),
-        subtitle: tr('Versión {SUPPORT_VERSION} · Incluye el puerto seguro para vulnerabilidades', { SUPPORT_VERSION }),
-        load: async () =>
-          english
-            ? (await import('@/lib/legal/support-en')).supportDocumentEn({ appVersion, installId, effectiveDate: stamp(SUPPORT_DATE) })
-            : (await import('@/lib/legal/support')).supportDocument({ appVersion, installId, effectiveDate: stamp(SUPPORT_DATE) }),
-      },
-    ];
-    // El idioma también: al cambiarlo en Ajustes, los documentos cambian con él.
-  }, [userProfile, lang]);
+  const legalDocs = useLegalDocs(userProfile?.id);
 
 
   const identity = (
@@ -583,6 +511,7 @@ export default function SettingsPage() {
               IS_ANDROID ? 'shrink-0 min-[1200px]:h-24 min-[1200px]:w-24' : 'min-[1400px]:h-24 min-[1400px]:w-24 2xl:h-28 2xl:w-28',
           isEditingProfile && 'cursor-pointer animate-pulse-border-infinite border-2 border-primary'
         )}
+        {...(isEditingProfile && { role: 'button', tabIndex: 0, 'aria-label': tr('Foto de perfil'), onKeyDown: onEnter(handleAvatarClick) })}
         onClick={() => {
           if (isEditingProfile) handleAvatarClick();
         }}
@@ -765,10 +694,10 @@ export default function SettingsPage() {
                 <div className="absolute right-0 flex items-center gap-2">
                     {isEditingGoals ? (
                         <>
-                            <Button variant="ghost" size="icon" onClick={handleSaveGoals} className="h-8 w-8 text-green-500 hover:text-green-600">
+                            <Button aria-label={tr('Guardar')} variant="ghost" size="icon" onClick={handleSaveGoals} className="h-8 w-8 text-green-500 hover:text-green-600">
                                 <Check className="h-5 w-5" />
                             </Button>
-                            <Button variant="ghost" size="icon" onClick={handleCancelEditGoals} className="h-8 w-8 text-red-500 hover:text-red-600">
+                            <Button aria-label={tr('Cancelar')} variant="ghost" size="icon" onClick={handleCancelEditGoals} className="h-8 w-8 text-red-500 hover:text-red-600">
                                 <X className="h-5 w-5" />
                             </Button>
                         </>
@@ -849,8 +778,8 @@ export default function SettingsPage() {
                             <div className="absolute right-4">
                                 {isEditingStreakGoal ? (
                                     <div className="flex items-center gap-1">
-                                        <Button onClick={handleSaveStreakGoal} size="icon" variant="ghost" className="h-7 w-7 text-green-500 hover:text-green-600"><Check className="h-4 w-4" /></Button>
-                                        <Button onClick={handleCancelEditStreakGoal} size="icon" variant="ghost" className="h-7 w-7 text-red-500 hover:text-red-600"><X className="h-4 w-4" /></Button>
+                                        <Button aria-label={tr('Guardar')} onClick={handleSaveStreakGoal} size="icon" variant="ghost" className="h-7 w-7 text-green-500 hover:text-green-600"><Check className="h-4 w-4" /></Button>
+                                        <Button aria-label={tr('Cancelar')} onClick={handleCancelEditStreakGoal} size="icon" variant="ghost" className="h-7 w-7 text-red-500 hover:text-red-600"><X className="h-4 w-4" /></Button>
                                     </div>
                                 ) : (
                                     <Button onClick={handleStartEditStreakGoal} title={tr('Cambiar la meta de racha')} size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground opacity-0 group-hover/streak:opacity-100 transition-opacity"><Pencil className="h-4 w-4" /></Button>
@@ -860,7 +789,7 @@ export default function SettingsPage() {
                         <CardContent className="p-4 pt-3 flex flex-col flex-grow items-center justify-center">
                             {selectionMode === 'rendimiento' ? (
                                 <div className="flex items-center justify-center gap-4">
-                                    <Button size="icon" variant="ghost" onClick={() => handleChangeGrade('prev')} disabled={!isEditingStreakGoal || editedStreakValue === 'B'} className="h-8 w-8">
+                                    <Button aria-label={tr('Anterior')} size="icon" variant="ghost" onClick={() => handleChangeGrade('prev')} disabled={!isEditingStreakGoal || editedStreakValue === 'B'} className="h-8 w-8">
                                         <ChevronLeft className="h-6 w-6" />
                                     </Button>
                                     <span className="text-2xl font-bold w-12 text-center">
@@ -869,14 +798,14 @@ export default function SettingsPage() {
                                             : streakGoal.grade
                                         }
                                     </span>
-                                    <Button size="icon" variant="ghost" onClick={() => handleChangeGrade('next')} disabled={!isEditingStreakGoal || editedStreakValue === 'AD'} className="h-8 w-8">
+                                    <Button aria-label={tr('Siguiente')} size="icon" variant="ghost" onClick={() => handleChangeGrade('next')} disabled={!isEditingStreakGoal || editedStreakValue === 'AD'} className="h-8 w-8">
                                         <ChevronRight className="h-6 w-6" />
                                     </Button>
                                 </div>
                             ) : (
                                 <div className="flex items-center justify-center gap-2">
                                     {isEditingStreakGoal ? (
-                                        <Input
+                                        <Input aria-label={tr('Meta de racha')}
                                             type="number"
                                             value={editedStreakValue}
                                             onChange={(e) => setEditedStreakValue(e.target.value)}
@@ -916,42 +845,15 @@ export default function SettingsPage() {
           Frame{' '}{APP_VERSION}{' '}{tr(IS_ANDROID ? '· Tus datos viven en este dispositivo · © 2026 Asvent' : '· Tus datos viven en este equipo · © 2026 Asvent')}
         </p>
 
-        {/* ------------------------------------------------------------------
-            Los tres documentos de la app. El texto vive en src/lib/legal/*
-            como Markdown y lo pinta <LegalDocument />: así se actualiza un
-            documento legal editando una cadena, y los campos que solo el
-            titular puede rellenar se ven resaltados en vez de colarse.
-            ------------------------------------------------------------------ */}
         <div className="flex flex-wrap items-center justify-center gap-2 text-center text-xs text-muted-foreground">
-          {LEGAL_DIALOGS.map(({ key, label, title, subtitle, load }, index) => (
-            <React.Fragment key={key}>
+          {legalDocs.map((doc, index) => (
+            <React.Fragment key={doc.key}>
               {index > 0 && <span className="text-muted-foreground">·</span>}
-              <Dialog>
-                <DialogTrigger asChild>
-                  <Button
-                    variant="link"
-                    className="h-auto p-0 text-xs font-normal text-muted-foreground hover:text-primary"
-                  >
-                    [{label}]
-                  </Button>
-                </DialogTrigger>
-                <DialogContent className="flex max-h-[88vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
-                  <DialogHeader className="shrink-0 px-6 pb-4 pt-6 relative overflow-hidden">
-                    <EchoWord word={title.split(' ')[0].replace(',', '')} />
-                    <DialogTitle className="text-center text-xl font-bold text-primary">
-                      {title}
-                    </DialogTitle>
-                    <p className="text-center text-[11px] text-muted-foreground">{subtitle}</p>
-                  </DialogHeader>
-                  <div aria-hidden className="mx-6 h-px shrink-0 bg-border" />
-                  {/* Scroll nativo, no ScrollArea: son documentos de decenas
-                      de páginas y aquí hace falta una barra VISIBLE que diga
-                      cuánto queda por leer. */}
-                  <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-                    <LegalBody load={load} />
-                  </div>
-                </DialogContent>
-              </Dialog>
+              <LegalDialog doc={doc}>
+                <Button variant="link" className="h-auto p-0 text-xs font-normal text-muted-foreground hover:text-primary">
+                  [{doc.label}]
+                </Button>
+              </LegalDialog>
             </React.Fragment>
           ))}
         </div>

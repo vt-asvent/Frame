@@ -1,8 +1,9 @@
 import { IS_ANDROID } from '@/lib/platform';
 import { adoptGooglePicture } from '@/lib/google/picture';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
@@ -38,7 +39,9 @@ import { cancelGoogleAuth, googleSignIn, isGoogleConfigured, reopenGoogleAuth, t
 import { isTauri } from '@tauri-apps/api/core';
 import AuthShell, { PasswordInput, validateUsername } from '@/components/auth/AuthShell';
 import GoogleGlyph from '@/components/auth/GoogleGlyph';
+import { LegalDialog, useLegalDocs } from '@/components/settings/legal-docs';
 import { EchoHeader } from '@/components/shared/EchoWord';
+import { acceptTerms, termsAccepted } from '@/lib/terms-acceptance';
 import { intlLocale, tr } from '@/lib/i18n';
 
 interface AuthFormProps {
@@ -97,6 +100,34 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
     return () => window.removeEventListener(SESSION_OPEN_FAILED_EVENT, onFailed);
   }, [toast]);
 
+  // Los Términos se aceptan una vez en cada equipo, entre como entre (cláusula 3.2).
+  const [askTerms] = useState(() => !termsAccepted());
+  const [agreed, setAgreed] = useState(false);
+  const termsBox = useRef<HTMLButtonElement>(null);
+  const terms = useLegalDocs(undefined).find((doc) => doc.key === 'terms')!;
+  const consented = (): boolean => {
+    if (askTerms && !agreed) {
+      termsBox.current?.focus();
+      toast({ title: tr('Falta un paso'), description: tr('Para continuar, marca que aceptas los Términos y la Política de Privacidad.') });
+      return false;
+    }
+    acceptTerms();
+    return true;
+  };
+  const [before, after] = tr('Acepto los {link}', { link: '|' }).split('|');
+  const consent = askTerms && (
+    <div className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
+      <Checkbox ref={termsBox} id="terms" checked={agreed} onCheckedChange={(value) => setAgreed(value === true)} disabled={isLoading} className="mt-0.5" />
+      <span>
+        <label htmlFor="terms" className="cursor-pointer">{before}</label>
+        <LegalDialog doc={terms}>
+          <button type="button" className="text-primary underline-offset-2 hover:underline">{tr('Términos y la Política de Privacidad')}</button>
+        </LegalDialog>
+        {after}
+      </span>
+    </div>
+  );
+
   // El invitado se convierte en cuenta desde dentro («Vincular con Google»,
   // guest-link.ts): sus datos pasan solos, sin archivos de por medio.
 
@@ -114,6 +145,7 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
   // El cambio de vista (login -> app) lo dispara onAuthChange en el AppController.
   const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!consented()) return;
     setIsLoading(true);
 
     // Validación propia (1.6.7): las burbujas del navegador hablarían en el
@@ -194,6 +226,7 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
   };
 
   const handleGoogle = async () => {
+    if (!consented()) return;
     setIsLoading(true);
 
     // App de escritorio: flujo OAuth nativo (PKCE) en una ventana de Frame.
@@ -327,6 +360,7 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
   };
 
   const handleGuest = () => {
+    if (!consented()) return;
     const closed = closedGuests();
     if (closed.length > 0) setGuests(closed);
     else enterAsGuest(null);
@@ -460,6 +494,7 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
                 {!linkGuest && guestButton}
               </form>
             </Tabs>
+            {consent}
           </CardContent>
         ) : (
           <CardContent className="space-y-4 pt-5">
@@ -468,6 +503,7 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
             </p>
             {isGoogleConfigured && googleButton}
             {!linkGuest && guestButton}
+            {consent}
           </CardContent>
         )}
 

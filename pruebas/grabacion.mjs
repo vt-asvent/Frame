@@ -72,7 +72,7 @@ try {
   await p.ev(`window.permiso()`);
   await espera(700);
   mirar('cancelar mientras se pide no graba, y suelta el micrófono', await p.ev(`window.pista?.getTracks().every((t) => t.readyState === 'ended') && !document.querySelector('[role=dialog]')`));
-  mirar('sin errores en la consola', p.errores.filter((e) => !/sin guardar|no cabe|dejar de|WebSocket/i.test(e)).length === 0, p.errores.slice(0, 4).join(' ‖ ').slice(0, 600));
+  mirar('sin errores en la consola', p.errores.filter((e) => !/sin guardar|no cabe|dejar de|WebSocket|Sin aviso de grabación/i.test(e)).length === 0, p.errores.slice(0, 4).join(' ‖ ').slice(0, 600));
 } catch (e) {
   mirar('la prueba llegó al final', false, `${e.stack}\n${p.errores.slice(0, 4).join('\n')}\n${await p.texto().catch(() => '')}`.slice(0, 1500));
 } finally {

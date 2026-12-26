@@ -163,7 +163,7 @@ export function startPack(items: readonly BibItem[], all = false): void {
     const left = queue.length - state.done;
     set({
       status: left === 0 ? 'done' : 'stopped',
-      message: left === 0 ? null : stop ?? (mine.signal.aborted ? null : tr('{n} archivos no se pudieron bajar. Vuelve a pulsar «Descargar» para reintentarlos.', { n: left })),
+      message: left === 0 ? null : stop ?? (mine.signal.aborted ? null : left === 1 ? tr('1 archivo no se pudo bajar. Vuelve a pulsar «Descargar» para reintentarlo.') : tr('{n} archivos no se pudieron bajar. Vuelve a pulsar «Descargar» para reintentarlos.', { n: left })),
     });
   });
 }

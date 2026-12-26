@@ -11,6 +11,7 @@ import { mark } from '@/lib/boot-trace';
 import { IS_ANDROID } from '@/lib/platform';
 import { nativeStore } from '@/lib/safe-storage';
 import { startPlatform } from '@/lib/start';
+import { initZoom } from '@/lib/zoom';
 import WaitingForData from '@/components/layout/WaitingForData';
 import TextFieldMenu, { openTextFieldMenu, textFieldAt } from '@/components/layout/TextFieldMenu';
 
@@ -85,6 +86,7 @@ const windowLabel = (() => {
 
 const isMiniTimerWindow = windowLabel === 'minitimer';
 const isSchedulePeekWindow = windowLabel === 'schedulepeek';
+if (!IS_ANDROID && windowLabel === 'main') initZoom();
 
 const store = nativeStore();
 /** Los datos no se dejaron leer: no se empieza sin ellos. */

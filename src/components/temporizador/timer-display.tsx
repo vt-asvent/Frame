@@ -331,7 +331,7 @@ export default function TimerDisplay({ onSessionComplete, disabled = false }: Ti
               {dialHours > 0 && (
                 <span className="mb-1.5 font-mono text-2xl font-bold text-primary">
                   {dialHours}{' '}
-                  <span className="font-sans text-base font-semibold">{dialHours === 1 ? tr('hora') : tr('horas')}</span>
+                  <span className="font-sans text-base font-semibold">{dialHours === 1 ? tr('hora') : tr('horas', { n: dialHours })}</span>
                 </span>
               )}
               <span className="font-mono text-5xl font-bold text-foreground tabular-nums">{dialClock}</span>

@@ -5,7 +5,7 @@ import { WheelColumn } from '@/components/ui/wheel-picker';
 import { cn } from '@/lib/utils';
 import type { Task } from '@/types';
 import { listText, tr } from '@/lib/i18n';
-import { dayInitial } from '@/lib/day-names';
+import { dayInitial, dayShortInside, dayWeekly } from '@/lib/day-names';
 import { ensureNotificationPermission } from '@/lib/notify';
 import { IS_ANDROID } from '@/lib/platform';
 
@@ -52,23 +52,15 @@ export function reminderToTask(config: ReminderConfig) {
 }
 
 /** Lunes primero, como se lee una semana aquí. */
-const WEEK: { day: number; letter: string; short: string }[] = [
-  { day: 1, get letter() { return dayInitial(0); }, get short() { return tr('lun'); } },
-  { day: 2, get letter() { return dayInitial(1); }, get short() { return tr('mar'); } },
-  { day: 3, get letter() { return dayInitial(2); }, get short() { return tr('mié'); } },
-  { day: 4, get letter() { return dayInitial(3); }, get short() { return tr('jue'); } },
-  { day: 5, get letter() { return dayInitial(4); }, get short() { return tr('vie'); } },
-  { day: 6, get letter() { return dayInitial(5); }, get short() { return tr('sáb'); } },
-  { day: 0, get letter() { return dayInitial(6); }, get short() { return tr('dom'); } },
-];
+const WEEK = [1, 2, 3, 4, 5, 6, 0].map((day, index) => ({ day, index, get letter() { return dayInitial(index); } }));
 
 const REPEATS: { minutes: number; label: string }[] = [
   { minutes: 0, get label() { return tr('Una vez'); } },
   { minutes: 15, get label() { return tr('15 min'); } },
   { minutes: 30, get label() { return tr('30 min'); } },
-  { minutes: 60, label: '1 h' },
-  { minutes: 120, label: '2 h' },
-  { minutes: 180, label: '3 h' },
+  { minutes: 60, get label() { return tr('{h} h', { h: 1 }); } },
+  { minutes: 120, get label() { return tr('{h} h', { h: 2 }); } },
+  { minutes: 180, get label() { return tr('{h} h', { h: 3 }); } },
 ];
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
@@ -78,15 +70,15 @@ const two = (n: number) => String(n).padStart(2, '0');
 /** «Lun, mié y vie a las 18:30 · cada 30 min» */
 export function describeReminder(config: ReminderConfig): string {
   if (!config.enabled) return tr('Sin recordatorio');
-  const chosen = WEEK.filter((d) => config.days.includes(d.day)).map((d) => d.short);
+  const chosen = WEEK.filter((d) => config.days.includes(d.day));
   const daysText =
     chosen.length === 0 || chosen.length === 7
       ? tr('Todos los días')
       : chosen.length === 1
-        ? tr('Los {p}', { p: chosen[0] })
-        : listText(chosen);
+        ? dayWeekly(chosen[0].index)
+        : listText(chosen.map((d) => dayShortInside(d.index)));
   const repeat = REPEATS.find((r) => r.minutes === config.repeatMinutes);
-  const repeatText = config.repeatMinutes > 0 ? tr(' · se repite cada {p}', { p: repeat?.label ?? `${config.repeatMinutes} min` }) : '';
+  const repeatText = config.repeatMinutes > 0 ? tr(' · se repite cada {p}', { p: repeat?.label ?? tr('{m} min', { m: config.repeatMinutes }) }) : '';
   const text = tr('{daysText} a las {time}{repeatText}', { daysText, time: config.time, repeatText });
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
@@ -174,7 +166,7 @@ export default function ReminderEditor({
               </button>
             </div>
             <div className="grid grid-cols-7 gap-1">
-              {WEEK.map(({ day, letter, short }) => {
+              {WEEK.map(({ day, letter, index }) => {
                 const active = value.days.length === 0 || value.days.includes(day);
                 return (
                   <button
@@ -182,7 +174,7 @@ export default function ReminderEditor({
                     type="button"
                     onClick={() => toggleDay(day)}
                     aria-pressed={value.days.includes(day)}
-                    title={short}
+                    title={dayShortInside(index)}
                     className={cn(
                       'h-8 rounded-md border text-xs font-bold transition-colors',
                       value.days.includes(day)

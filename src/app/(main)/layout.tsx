@@ -58,9 +58,7 @@ import { IS_ANDROID } from '@/lib/platform';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { prepareProfile } from '@/lib/profile-scope';
 import type { Session } from '@supabase/supabase-js';
-
-
-
+import { recordAcceptance } from '@/lib/terms-acceptance';
 import { tr, useLang } from '@/lib/i18n';
 import { GUEST_NAME, usernameLabel } from '@/lib/enum-labels';
 import { disconnectGoogle } from '@/lib/google/auth';
@@ -431,6 +429,7 @@ function AppController({ children }: { children: React.ReactNode }) {
       };
 
       localStorage.setItem('userProfile', JSON.stringify(finalProfile));
+      void recordAcceptance(user);
       // Solo los inicios de sesión de verdad, no cada arranque con sesión viva.
       if (fresh) trackEvent('account_signed_in', { provider: String(user.app_metadata?.provider ?? 'email') });
       if (linkedGuest) {

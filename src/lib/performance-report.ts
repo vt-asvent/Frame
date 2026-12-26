@@ -473,7 +473,7 @@ function readPeriod(data: ReportData): string {
   }
   const parts: string[] = [];
   parts.push(
-    tr('Se registraron {hm} de estudio en {sessionCount} {p}, repartidas en {activeDays} de {periodDays} {p2}', { hm: hm(data.totalMinutes), sessionCount: data.sessionCount, p: data.sessionCount === 1 ? tr('sesión') : tr('sesiones'), activeDays: data.activeDays, periodDays: data.periodDays, p2: data.periodDays === 1 ? tr('día') : tr('días') })
+    tr('Se registraron {hm} de estudio en {sessionCount} {p}, repartidas en {activeDays} de {periodDays} {p2}', { hm: hm(data.totalMinutes), sessionCount: data.sessionCount, p: data.sessionCount === 1 ? tr('sesión') : tr('sesiones', { n: data.sessionCount }), activeDays: data.activeDays, periodDays: data.periodDays, p2: data.periodDays === 1 ? tr('día') : tr('días', { n: data.periodDays }) })
   );
   if (data.goalMinutes > 0) {
     const ratio = Math.round(share(data.totalMinutes, data.goalMinutes));
@@ -494,7 +494,7 @@ function readPeriod(data: ReportData): string {
     parts.push('. ');
   }
   if (data.tasksDone > 0) {
-    parts.push(tr('Se culminaron {tasksDone} {p}', { tasksDone: data.tasksDone, p: data.tasksDone === 1 ? tr('tarea') : tr('tareas') }));
+    parts.push(tr('Se culminaron {tasksDone} {p}', { tasksDone: data.tasksDone, p: data.tasksDone === 1 ? tr('tarea') : tr('tareas', { n: data.tasksDone }) }));
     if (data.tasksWithDeadline > 0) parts.push(tr(', {tasksOnTime} de ellas dentro del plazo', { tasksOnTime: data.tasksOnTime }));
     parts.push('. ');
   }
@@ -680,7 +680,7 @@ function performanceBlocks(data: ReportData, options: PerformanceDocOptions = {}
         label: row.name,
         value: hm(row.minutes),
         percent: share(row.minutes, maxSubject),
-        note: tr('{sessions} {p} · {p2} % del total', { sessions: row.sessions, p: row.sessions === 1 ? tr('sesión') : tr('sesiones'), p2: Math.round(row.percent) }),
+        note: tr('{sessions} {p} · {p2} % del total', { sessions: row.sessions, p: row.sessions === 1 ? tr('sesión') : tr('sesiones', { n: row.sessions }), p2: Math.round(row.percent) }),
       })),
     });
     if (data.bySpace.length > 0) {
@@ -755,7 +755,7 @@ function performanceBlocks(data: ReportData, options: PerformanceDocOptions = {}
     });
     blocks.push({
       kind: 'paragraph',
-      text: tr('La calificación diaria se calcula sobre 20 a partir de la valoración de enfoque de cada sesión y del tiempo frente a la meta del día. La media del periodo es {p} sobre {graded} {p2}.', { p: decimalText(data.gradeAverage), graded, p2: graded === 1 ? tr('día calificado') : tr('días calificados') }),
+      text: tr('La calificación diaria se calcula sobre 20 a partir de la valoración de enfoque de cada sesión y del tiempo frente a la meta del día. La media del periodo es {p} sobre {graded} {p2}.', { p: decimalText(data.gradeAverage), graded, p2: graded === 1 ? tr('día calificado') : tr('días calificados', { n: graded }) }),
       tone: 'muted',
     });
   }
@@ -766,7 +766,7 @@ function performanceBlocks(data: ReportData, options: PerformanceDocOptions = {}
       kind: 'section',
       index: num(),
       title: tr('Detalle de las sesiones'),
-      note: tr('{length} registros', { length: data.sessions.length }),
+      note: data.sessions.length === 1 ? tr('1 registro') : tr('{length} registros', { length: data.sessions.length }),
     });
     blocks.push({
       kind: 'table',

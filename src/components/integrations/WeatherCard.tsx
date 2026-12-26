@@ -525,7 +525,7 @@ export default function WeatherCard() {
               onKeyDown={(e) => e.key === 'Enter' && void handleSearch()}
               className="bg-card border-primary"
             />
-            <Button onClick={() => void handleSearch()} disabled={isSearching || query.trim().length < 2}>
+            <Button aria-label={tr('Buscar')} onClick={() => void handleSearch()} disabled={isSearching || query.trim().length < 2}>
               {isSearching ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
             </Button>
           </div>

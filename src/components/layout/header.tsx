@@ -293,19 +293,17 @@ export default function Header({ userProfile }: HeaderProps) {
       {chromePattern && <ChromePattern chrome={chromePattern} size={180} />}
       {/* Los dos extremos miden lo mismo: así la frase queda centrada de verdad. En Android, sin la barra
           lateral fija (menos de 1024 px), el izquierdo lleva además el botón del menú: dos botones de dedo
-          a cada lado, justos. */}
+          a cada lado, justos. En Windows, igual con la ventana a menos de 768 px. */}
       <div className="flex w-36 shrink-0 items-center justify-start gap-2 android:w-24 android:lg:w-28">
-        {IS_ANDROID && (
-          <Button
-            size="icon"
-            variant="ghost"
-            className="h-11 w-11 lg:hidden"
-            title={tr('Abrir el menú')}
-            onClick={() => window.dispatchEvent(new Event(MOBILE_NAV_EVENT))}
-          >
-            <Menu className="h-6 w-6" />
-          </Button>
-        )}
+        <Button
+          size="icon"
+          variant="ghost"
+          className={IS_ANDROID ? 'h-11 w-11 lg:hidden' : 'h-9 w-9 md:hidden'}
+          title={tr('Abrir el menú')}
+          onClick={() => window.dispatchEvent(new Event(MOBILE_NAV_EVENT))}
+        >
+          <Menu className={IS_ANDROID ? 'h-6 w-6' : 'h-5 w-5'} />
+        </Button>
 
         {/* Crear una tarea o una anotación sin salir de donde estés. */}
         <QuickCreateButton />

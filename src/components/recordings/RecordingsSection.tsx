@@ -475,7 +475,9 @@ function RecordingCard({ recording, showCourse = true }: { recording: Recording;
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <h3 className="truncate text-sm font-bold text-foreground">{recording.name}</h3>
+              <h3 className="flex min-w-0 text-sm font-bold text-foreground">
+                <button type="button" className="max-w-full truncate rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={(e) => { e.stopPropagation(); setOpen(true); }}>{recording.name}</button>
+              </h3>
               <span
                 className={cn(
                   'shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold',

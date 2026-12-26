@@ -121,6 +121,26 @@ fn lote(azar: &mut Azar, modelo: &mut Mapa) -> Value {
     json!(cajas)
 }
 
+/// Las de siete días y una de cada una de las cinco semanas de antes: lo de hace un mes aún se puede recuperar.
+#[test]
+fn copias_de_la_semana_y_del_mes() {
+    let c = Carpeta::nueva();
+    let a = Almacen::abrir(&c.0);
+    guarda(&a, json!({ "equipo": [["tema", "oscuro"]] })).unwrap();
+    a.copia_del_dia();
+    drop(a);
+    let dir = c.0.join("equipo");
+    quitar_copias(&dir);
+    for dia in 20_000..20_060 {
+        diario::copia_del_dia(&dir, dia, COPIAS).unwrap();
+    }
+    let mut dias: Vec<u64> = fs::read_dir(&dir).unwrap().flatten().filter_map(|e| e.file_name().to_str()?.strip_prefix("copia-")?.split_once('-')?.1.parse().ok()).collect();
+    dias.sort_unstable();
+    assert_eq!(dias[5..], (20_053..20_060).collect::<Vec<_>>());
+    assert_eq!(dias[..5].iter().map(|d| d / 7).collect::<Vec<_>>(), [2_860, 2_861, 2_862, 2_863, 2_864]);
+    assert!(20_059 - dias[0] >= 30, "{dias:?}");
+}
+
 #[test]
 fn lo_guardado_vuelve_igual() {
     let c = Carpeta::nueva();
@@ -649,7 +669,7 @@ fn un_lote_mal_hecho_no_escribe_nada() {
 
 /// Siete, las últimas que se hicieron, aunque el reloj diga otra cosa.
 #[test]
-fn las_copias_diarias_son_siete() {
+fn un_reloj_mal_puesto_no_hace_vieja_la_copia_de_hoy() {
     let c = Carpeta::nueva();
     let dir = c.caja(EQUIPO);
     fs::create_dir_all(&dir).unwrap();
@@ -660,7 +680,8 @@ fn las_copias_diarias_son_siete() {
         diario::copia_del_dia(&dir, *dia, COPIAS).unwrap();
     }
     let hay = |dia: u64| diario::hay_copia(&dir, dia);
-    assert!((100..105).all(hay) && hay(909) && hay(908) && !hay(907));
+    // Las siete últimas en hacerse y, de las otras, una por semana.
+    assert!((100..105).all(hay) && hay(909) && hay(908) && hay(907) && !hay(906));
 }
 
 #[test]

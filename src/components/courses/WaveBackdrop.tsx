@@ -2,21 +2,18 @@ import { cn } from '@/lib/utils';
 
 // Olas animadas (fondo transparente): varias líneas curvas finas del azul
 // primario que se desplazan de lado a lado de forma permanente, con
-// desvanecimiento progresivo entre capas. Se usa en las tarjetas de
-// asignatura sin imagen, detrás del título en el panel de cada asignatura y
-// como fondo a pantalla completa de la pantalla de acceso.
+// desvanecimiento progresivo entre capas. Se usa donde una asignatura, una
+// playlist o una sesión no tienen imagen, y como uno de los fondos de la
+// extensión Animaciones.
 
 interface WaveBackdropProps {
   /** Multiplicador de opacidad de todas las capas (1 = valores originales). */
   intensity?: number;
   /** Alto de cada onda en píxeles (por defecto 40, el `h-10` original). */
   lineHeight?: number;
-  /** Duplica el número de líneas: útil en superficies muy altas
-   *  (pantalla de acceso) donde 5 capas quedan demasiado separadas. */
+  /** Duplica el número de líneas: útil en superficies muy altas, donde
+   *  5 capas quedan demasiado separadas. */
   dense?: boolean;
-  /** `fixed inset-0` en lugar de `absolute inset-0`: cubre todo el viewport
-   *  sin depender de que el padre sea `relative`. */
-  fullscreen?: boolean;
   className?: string;
   /** Multiplicador de velocidad (1 = la de siempre). */
   speed?: number;
@@ -36,7 +33,6 @@ export default function WaveBackdrop({
   intensity = 1,
   lineHeight = 40,
   dense = false,
-  fullscreen = false,
   className,
   speed = 1,
   color = null,
@@ -62,11 +58,7 @@ export default function WaveBackdrop({
 
   return (
     <div
-      className={cn(
-        'pointer-events-none overflow-hidden',
-        fullscreen ? 'fixed inset-0' : 'absolute inset-0',
-        className
-      )}
+      className={cn('pointer-events-none absolute inset-0 overflow-hidden', className)}
       aria-hidden
     >
       {layers.map((l, i) => (

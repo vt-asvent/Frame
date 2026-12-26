@@ -11,6 +11,9 @@ import { SUPPORT_VERSION } from './versions.ts';
 
 export { SUPPORT_VERSION };
 
+/** El mismo documento para las dos apps: donde difieren, primero lo de Android. */
+const A = __ANDROID__;
+
 export function supportDocument({
   appVersion,
   installId,
@@ -36,13 +39,15 @@ Los tiempos que siguen son **objetivos de servicio, no compromisos contractuales
 
 ## 2. Antes de escribir
 
-Estas comprobaciones resuelven una parte considerable de los casos:
-
+${A ? `Tres comprobaciones resuelven una parte considerable de los casos:
+` : `Estas comprobaciones resuelven una parte considerable de los casos:
+`}
 - Confirma que usas la **última versión** disponible, ya que el fallo puede estar corregido.
 - Comprueba si el problema persiste **tras cerrar y volver a abrir la aplicación**.
-- Si el fallo afecta a Gmail, YouTube o Classroom, comprueba si el mismo servicio funciona en tu navegador: si tampoco funciona allí, el problema es de Google y no de Frame.
+${A ? `- Si el fallo afecta a YouTube, comprueba si funciona en tu navegador: si tampoco funciona allí, el problema es de Google y no de Frame.
+` : `- Si el fallo afecta a Gmail, YouTube o Classroom, comprueba si el mismo servicio funciona en tu navegador: si tampoco funciona allí, el problema es de Google y no de Frame.
 - Si tu **antivirus marca Frame** o su instalador: Frame aún no lleva un certificado comercial de firma de código, y algunos programas de seguridad desconfían de todo instalador nuevo sin él. Comprueba que lo descargaste de la página oficial y escríbenos con el nombre del antivirus y el aviso exacto: lo reportamos a su fabricante como falso positivo. No desactives tu antivirus por Frame.
-
+`}
 ## 3. Cómo redactar un reporte que se pueda resolver
 
 Un fallo que puede reproducirse está medio resuelto. Envía un correo a la dirección de soporte con esta estructura:
@@ -55,8 +60,9 @@ Un fallo que puede reproducirse está medio resuelto. Envía un correo a la dire
 Una frase.
 
 ### 2. Qué ocurrió en su lugar
-Con precisión. «La ventana flotante se cerró sola al minuto de iniciar la sesión» es útil; «no funciona» obliga a escribir tres correos antes de empezar.
-
+${A ? `Con precisión. «La música se detuvo sola al minuto de iniciar la sesión de estudio» es útil; «no funciona» obliga a escribir tres correos antes de empezar.
+` : `Con precisión. «La ventana flotante se cerró sola al minuto de iniciar la sesión» es útil; «no funciona» obliga a escribir tres correos antes de empezar.
+`}
 ### 3. Pasos exactos para reproducirlo
 Numerados, desde una situación conocida —por ejemplo, «con la aplicación recién abierta»— hasta el momento del fallo. Incluye qué pantalla, qué botón y en qué orden.
 
@@ -64,11 +70,13 @@ Numerados, desde una situación conocida —por ejemplo, «con la aplicación re
 Siempre, de forma intermitente, o una sola vez.
 
 ### 5. Tu identificador de cuenta
-El tuyo es **${installId}**. Lo ves en Ajustes, junto a tu perfil (un clic lo copia), y en la parte superior de la pantalla «Información del sistema».
-
+${A ? `El tuyo es **${installId}**. Lo ves en Ajustes, junto a tu perfil (un toque lo copia), y en la parte superior de la pantalla «Información del sistema».
+` : `El tuyo es **${installId}**. Lo ves en Ajustes, junto a tu perfil (un clic lo copia), y en la parte superior de la pantalla «Información del sistema».
+`}
 ### 6. Entorno
-Versión de Frame, versión de Windows y, si el fallo es de rendimiento, características del equipo.
-
+${A ? `Versión de Frame, versión de Android y modelo del dispositivo (tablet o teléfono) y, si el fallo es de rendimiento, su memoria y su espacio libre.
+` : `Versión de Frame, versión de Windows y, si el fallo es de rendimiento, características del equipo.
+`}
 ### 7. Evidencia
 Captura de pantalla o grabación breve, si el fallo es visible. Cubre o recorta cualquier dato personal que aparezca.
 

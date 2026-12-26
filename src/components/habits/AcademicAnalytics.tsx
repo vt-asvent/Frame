@@ -105,10 +105,10 @@ function Delta({
 }) {
   const diff = now - (before ?? 0);
   if (before === null) {
-    return <span className="text-[11px] text-muted-foreground/70">{tr('Sin datos previos')}</span>;
+    return <span className="text-[11px] text-muted-foreground">{tr('Sin datos previos')}</span>;
   }
   if (Math.abs(diff) < 0.5) {
-    return <span className="text-[11px] text-muted-foreground/70">{tr('Igual que')}{' '}{scopeLabel}</span>;
+    return <span className="text-[11px] text-muted-foreground">{tr('Igual que')}{' '}{scopeLabel}</span>;
   }
   const Icon = diff > 0 ? TrendingUp : TrendingDown;
   const magnitude = formatValue ? formatValue(Math.abs(diff)) : String(Math.round(Math.abs(diff)));
@@ -442,7 +442,7 @@ export default function AcademicAnalytics() {
           <p className="text-sm text-muted-foreground">
             {tr('Aún no hay actividad registrada en este periodo.')}
           </p>
-          <p className="px-6 text-center text-xs text-muted-foreground/70">
+          <p className="px-6 text-center text-xs text-muted-foreground">
             {tr('Estudia con el reloj de Estudio o culmina tareas y tus métricas aparecerán aquí.')}
           </p>
         </Card>
@@ -520,7 +520,7 @@ export default function AcademicAnalytics() {
                 format={(value, s) => (s.key === 'Tareas' ? String(value) : formatMinutes(value))}
               />
               {subjectKeys.includes(unassignedSubject()) && (
-                <p className="mt-2 text-center text-[10px] text-muted-foreground/70">
+                <p className="mt-2 text-center text-[10px] text-muted-foreground">
                   {tr('Las sesiones sin asignatura elegida se agrupan como «{name}».', { name: unassignedSubject() })}
                 </p>
               )}
@@ -551,7 +551,7 @@ export default function AcademicAnalytics() {
                   <MetricBar
                     label={tr('Constancia de hábitos')}
                     value={current.habitConsistency}
-                    hint={`${activeHabits} ${activeHabits === 1 ? tr('hábito activo') : tr('hábitos activos')}`}
+                    hint={`${activeHabits} ${activeHabits === 1 ? tr('hábito activo') : tr('hábitos activos', { n: activeHabits })}`}
                   />
                 )}
               </div>

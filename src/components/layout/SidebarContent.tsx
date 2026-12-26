@@ -228,7 +228,7 @@ export function SidebarContent({
               {!collapsed && <h1 className="select-none text-xl font-bold text-foreground">{tr('FRAME')}</h1>}
             </div>
             {!collapsed && showCloseButton && onLinkClick && (
-              <Button
+              <Button aria-label={tr('Cerrar')}
                 variant="ghost"
                 size="icon"
                 onClick={onLinkClick}
@@ -410,7 +410,7 @@ export function SidebarContent({
               <p className="text-[11px] text-muted-foreground">
                 {selectedSongIds.length === 0
                   ? tr('Ninguna canción añadida todavía')
-                  : `${selectedSongIds.length} ${selectedSongIds.length === 1 ? tr('canción añadida') : tr('canciones añadidas')}`}
+                  : `${selectedSongIds.length} ${selectedSongIds.length === 1 ? tr('canción añadida') : tr('canciones añadidas', { n: selectedSongIds.length })}`}
               </p>
               <Button onClick={() => setCreatePlaylistOpen(false)} disabled={selectedSongIds.length === 0}>
                 {tr('Listo')}

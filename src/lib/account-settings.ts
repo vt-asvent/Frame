@@ -126,7 +126,9 @@ export function startAccountSettings(uid: string): () => void {
   // los avisos de cambio no se anotan: anotarían lo de antes encima.
   let applying = 0;
   const record = () => {
-    if (applying === 0) write(uid, current(read(uid)));
+    // En un equipo nuevo, hasta que baje lo de la cuenta no hay nada que anotar: con la red lenta, la ciudad que el clima
+    // encontró solo guardaba también el idioma de aquí, y pisaba el de los demás equipos.
+    if (applying === 0 && (read(uid) || getSyncStatus().lastOkAt !== null)) write(uid, current(read(uid)));
   };
   const applyStored = () => {
     const settings = read(uid);

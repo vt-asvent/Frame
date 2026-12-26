@@ -251,10 +251,12 @@ export default function NotionImportDialog({
       });
       if (!saved) return;
       toast({
-        title: tr('{length} {p} de Notion', { length: chosen.length, p: chosen.length === 1 ? tr('tarea importada') : tr('tareas importadas') }),
+        title: tr('{length} {p} de Notion', { length: chosen.length, p: chosen.length === 1 ? tr('tarea importada') : tr('tareas importadas', { n: chosen.length }) }),
         description:
           created.size > 0
-            ? tr('Con {count} asignaturas nuevas. Las que no tenían asignatura están al final de Inicio.', { count: created.size })
+            ? created.size === 1
+              ? tr('Con 1 asignatura nueva. Las que no tenían asignatura están al final de Inicio.')
+              : tr('Con {count} asignaturas nuevas. Las que no tenían asignatura están al final de Inicio.', { count: created.size })
             : tr('Las que no tenían asignatura están al final de Inicio, para colocarlas.'),
       });
     } else {
@@ -275,7 +277,7 @@ export default function NotionImportDialog({
       });
       if (!saved) return;
       toast({
-        title: tr('{length} {p} al calendario', { length: chosen.length, p: chosen.length === 1 ? tr('fecha importada') : tr('fechas importadas') }),
+        title: tr('{length} {p} al calendario', { length: chosen.length, p: chosen.length === 1 ? tr('fecha importada') : tr('fechas importadas', { n: chosen.length }) }),
         description: tr('Las verás en Calendario.'),
       });
     }
@@ -370,7 +372,7 @@ export default function NotionImportDialog({
                 </select>
               )}
               <span className="font-semibold text-foreground">{table.name}</span>
-              <span className="text-muted-foreground">· {table.rows.length}{' '}{tr('filas')}</span>
+              <span className="text-muted-foreground">· {table.rows.length} {table.rows.length === 1 ? tr('fila') : tr('filas', { n: table.rows.length })}</span>
               <div className="ml-auto flex overflow-hidden rounded-full border border-border/70">
                 {(['tasks', 'events'] as ImportAs[]).map((value) => (
                   <button
@@ -498,7 +500,7 @@ export default function NotionImportDialog({
               </Button>
               <Button onClick={runImport} disabled={chosenCount === 0}>
                 {tr('Importar')}{' '}{chosenCount}{' '}
-                {importAs === 'tasks' ? (chosenCount === 1 ? tr('tarea') : tr('tareas')) : chosenCount === 1 ? tr('fecha') : tr('fechas')}
+                {importAs === 'tasks' ? (chosenCount === 1 ? tr('tarea') : tr('tareas', { n: chosenCount })) : chosenCount === 1 ? tr('fecha') : tr('fechas', { n: chosenCount })}
               </Button>
             </div>
           </>

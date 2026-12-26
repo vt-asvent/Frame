@@ -6,6 +6,7 @@ const Textarea = React.forwardRef<HTMLTextAreaElement, React.ComponentProps<'tex
   ({className, ...props}, ref) => {
     return (
       <textarea
+        aria-label={props.id ? undefined : props.placeholder} // sin otra etiqueta, su nombre es lo que pide
         className={cn(
           'flex min-h-[45px] w-full rounded-md border border-input bg-background px-3 py-2 text-xs ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50',
           className

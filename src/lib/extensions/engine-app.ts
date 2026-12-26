@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { catalogApp, loadCatalog } from '@/lib/extensions/remote-catalog';
 import type { EngineClient, EngineStatus } from '@/lib/extensions/yt-mp3';
+import { tr } from '@/lib/i18n';
 
 // ============================================================
 // El programa de una fuente de música, siempre listo (1.9.0, Diego: «una vez
@@ -70,7 +71,7 @@ export const engineError = (sourceId: string): string | null => lastError.get(so
 export async function downloadEngineInstaller(sourceId: string, name: string): Promise<void> {
   if (!catalogApp(sourceId)) await loadCatalog().catch(() => undefined);
   const app = catalogApp(sourceId);
-  if (!app) throw new Error('El catálogo de Frame no responde. Revisa tu conexión.');
+  if (!app) throw new Error(tr('El catálogo de Frame no responde. Revisa tu conexión.'));
   await invoke<string>('ext_app_download_installer', { updates: app.updates, name });
 }
 

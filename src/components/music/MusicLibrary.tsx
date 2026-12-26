@@ -217,7 +217,7 @@ export default function MusicLibrary() {
           />
           <span className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground" aria-live="polite">
             <span className="font-semibold text-foreground/70">{filteredSongs.length}</span>{' '}
-            {filteredSongs.length === 1 ? tr('canción') : tr('canciones')}
+            {filteredSongs.length === 1 ? tr('canción') : tr('canciones', { n: filteredSongs.length })}
           </span>
         </label>
 
@@ -240,7 +240,7 @@ export default function MusicLibrary() {
               <ChevronLeft className="h-4 w-4" />
             </Button>
             <span className="min-w-[3.25rem] text-center text-xs tabular-nums text-foreground/80 android:min-w-[2.25rem]">
-              {safePage + 1}<span className="text-muted-foreground/70">{IS_ANDROID ? '/' : ' / '}{pageCount}</span>
+              {safePage + 1}<span className="text-muted-foreground">{IS_ANDROID ? '/' : ' / '}{pageCount}</span>
             </span>
             <Button
               variant="ghost"

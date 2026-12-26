@@ -49,7 +49,9 @@ const TOO_LONG_MS = 6 * 3_600_000;
 
 let uid = '';
 let selection: 'rendimiento' | 'tiempo' = 'tiempo';
-let state: StudyState = { mode: 'focus', goal: 0, open: false, running: false, finish: null };
+/** Con lo que espera el temporizador: en cero, «Iniciar» salía apagado y nada decía por qué. */
+const READY_S = 25 * 60;
+let state: StudyState = { mode: 'focus', goal: READY_S, open: false, running: false, finish: null };
 /** Lo estudiado en los tramos ya cerrados y, si corre, cuándo empezó este (reloj que solo avanza), en ms. */
 let done = 0;
 let since: number | null = null;
@@ -217,7 +219,7 @@ export const study = {
   setSelection: (mode: 'rendimiento' | 'tiempo'): void => { selection = mode; },
 
   /** Temporizador o cronómetro, y cuánto. Solo entre sesiones. */
-  choose(mode: TimerMode, seconds = 0): void {
+  choose(mode: TimerMode, seconds = READY_S): void {
     if (state.open) return;
     set({ mode, goal: mode === 'focus' ? Math.max(0, Math.round(seconds)) : 0 });
     show();
@@ -247,7 +249,7 @@ export const study = {
     halt();
     sessionEndsIn(null);
     clean();
-    set({ goal: 0 });
+    set({ goal: state.mode === 'focus' ? READY_S : 0 });
     show();
     if (uid) clearRecoverableSession(uid);
   },

@@ -113,16 +113,20 @@ export default function PackButton({ model, programa }: { model: BibModel; progr
                 <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${percent}%` }} />
               </div>
               <p className="text-xs tabular-nums text-muted-foreground">
-                {tr('{done} de {total} archivos · {size}', { done: pack.done, total: pack.total, size: formatBytes(pack.bytes) })}
+                {pack.total === 1 ? tr('{done} de 1 archivo · {size}', { done: pack.done, size: formatBytes(pack.bytes) }) : tr('{done} de {total} archivos · {size}', { done: pack.done, total: pack.total, size: formatBytes(pack.bytes) })}
               </p>
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">
               {pending.length === 0 && ready
-                ? tr('Ya tienes los {n} archivos en Descargas, en «{carpeta}».', { n: items.length, carpeta: CARPETA })
+                ? items.length === 1
+                  ? tr('Ya tienes el archivo en Descargas, en «{carpeta}».', { carpeta: CARPETA })
+                  : tr('Ya tienes los {n} archivos en Descargas, en «{carpeta}».', { n: items.length, carpeta: CARPETA })
                 : pending.length < items.length
-                  ? tr('{n} archivos · faltan {m} ({size})', { n: items.length, m: pending.length, size: formatBytes(bytes) })
-                  : tr('{n} archivos · {size}', { n: items.length, size: formatBytes(bytes) })}
+                  ? pending.length === 1
+                    ? tr('{n} archivos · falta 1 ({size})', { n: items.length, size: formatBytes(bytes) })
+                    : tr('{n} archivos · faltan {m} ({size})', { n: items.length, m: pending.length, size: formatBytes(bytes) })
+                  : `${items.length === 1 ? tr('1 archivo') : tr('{n} archivos', { n: items.length })} · ${formatBytes(bytes)}`}
             </p>
           )}
           {!running && ready && packDays(pending) > 1 && (
@@ -143,7 +147,7 @@ export default function PackButton({ model, programa }: { model: BibModel; progr
             ) : (
               <Button disabled={!ready || pending.length === 0} onClick={() => startPack(items)}>
                 <Download className="mr-2 h-4 w-4" />
-                {tr('Descargar {n} archivos', { n: pending.length })}
+                {pending.length === 1 ? tr('Descargar 1 archivo') : tr('Descargar {n} archivos', { n: pending.length })}
               </Button>
             )}
           </DialogFooter>

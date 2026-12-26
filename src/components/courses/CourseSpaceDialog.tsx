@@ -94,7 +94,7 @@ export default function CourseSpaceDialog() {
         <EchoHeader word={addDialogView === 'course' ? tr('Asignatura') : tr('Colección')}>
         <DialogHeader>
           <div className="flex items-center justify-center gap-4">
-            <Button size="icon" variant="ghost" className="h-9 w-9 text-primary" onClick={() => setAddDialogView('course')} disabled={addDialogView === 'course'}>
+            <Button aria-label={tr('Anterior')} size="icon" variant="ghost" className="h-9 w-9 text-primary" onClick={() => setAddDialogView('course')} disabled={addDialogView === 'course'}>
               <ChevronLeft className="h-6 w-6" />
             </Button>
             <DialogTitle className="text-xl text-primary font-bold text-center">

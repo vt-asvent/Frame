@@ -70,8 +70,11 @@ async function activatedUntil(env: Env, owner: string): Promise<number | null> {
   const now = Date.now();
   const vista = vistas.get(owner);
   if (vista && vista.hasta > now && vista.until > now) return vista.until;
-  const until = await env.DB.prepare('SELECT expires FROM lore_accesos WHERE owner = ?').bind(owner).first<number>('expires');
-  if (!until || until <= now) return null;
+  const fila = await env.DB.prepare('SELECT expires, retirada FROM lore_accesos WHERE owner = ?').bind(owner).first<{ expires: number; retirada: number | null }>();
+  if (!fila || fila.expires <= now) return null;
+  const until = fila.expires;
+  // La retiró en un equipo y la usa en otro (o cambió de idea): sigue.
+  if (fila.retirada) await env.DB.prepare('UPDATE lore_accesos SET retirada = NULL WHERE owner = ?').bind(owner).run();
   if (vistas.size > 500) vistas.clear();
   vistas.set(owner, { until, hasta: now + 600_000 });
   return until;
@@ -87,6 +90,14 @@ export async function loreAccess(env: Env, user: AppUser): Promise<Response> {
   const until = await activatedUntil(env, user.owner);
   return json(until ? { active: true, until } : { active: false });
 }
+
+/** Apagó o desinstaló la Biblioteca: retira su permiso. Se borra al mes (cuenta.ts, `limpiar`) si nada suyo la vuelve a pedir. */
+export async function loreRetire(env: Env, owner: string): Promise<Response> {
+  vistas.delete(owner);
+  await env.DB.prepare('UPDATE lore_accesos SET retirada = ? WHERE owner = ?').bind(Date.now(), owner).run();
+  return json({ ok: true });
+}
+export const RETIRADA_MS = 30 * 86_400_000;
 
 const emailMark = (env: Env, email: string) => sha256(`${env.FRAME_IA_KEY}:lore-correo:${email}`);
 const codeMark = (env: Env, owner: string, code: string) => sha256(`${env.FRAME_IA_KEY}:lore-codigo:${owner}:${code}`);
@@ -196,7 +207,7 @@ export async function loreActivate(req: Request, env: Env, user: AppUser): Promi
   const done = await env.DB.prepare(
     `INSERT INTO lore_accesos (owner, correo, since, expires)
      SELECT ?1, ?2, ?3, ?4 WHERE (SELECT COUNT(*) FROM lore_accesos WHERE correo = ?2 AND owner <> ?1 AND expires > ?3) < ${ACCOUNTS_PER_EMAIL}
-     ON CONFLICT (owner) DO UPDATE SET correo = excluded.correo, since = excluded.since, expires = excluded.expires RETURNING owner`,
+     ON CONFLICT (owner) DO UPDATE SET correo = excluded.correo, since = excluded.since, expires = excluded.expires, retirada = NULL RETURNING owner`,
   )
     .bind(user.owner, row.correo, now, until)
     .first<string>('owner');
@@ -205,9 +216,3 @@ export async function loreActivate(req: Request, env: Env, user: AppUser): Promi
   return json({ active: true, until });
 }
 
-/** Limpieza diaria: códigos y activaciones caducados, y los envíos de días pasados. */
-export const loreAccessCleanup = (env: Env, now: number) => [
-  env.DB.prepare('DELETE FROM lore_codigos WHERE expires<?').bind(now),
-  env.DB.prepare('DELETE FROM lore_accesos WHERE expires<?').bind(now),
-  env.DB.prepare('DELETE FROM lore_envios WHERE tramo<?').bind(hoy(now)),
-];

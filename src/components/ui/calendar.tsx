@@ -2,6 +2,7 @@ import * as React from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { dayShort } from '@/lib/day-names';
 import { intlLocale, tr } from '@/lib/i18n';
 
 interface CalendarProps {
@@ -25,12 +26,10 @@ function CustomCalendar({ selected, onSelect }: CalendarProps) {
   }, [selected]);
 
 
-  // Iniciales de lunes a domingo en el idioma de la interfaz (el 1-ene-2024 fue lunes).
-  const weekday = new Intl.DateTimeFormat(intlLocale(), { weekday: 'short' });
-  const daysOfWeek = Array.from({ length: 7 }, (_, i) => {
-    const name = weekday.format(new Date(2024, 0, 1 + i));
-    return name.charAt(0).toUpperCase() + name.charAt(1);
-  });
+  // Dos letras de cada día, de lunes a domingo; si dos días quedan iguales («Qu», «Qu» en portugués), tres.
+  const names = Array.from({ length: 7 }, (_, i) => dayShort(i));
+  const pairs = names.map((name) => name.slice(0, 2));
+  const daysOfWeek = new Set(pairs).size === 7 ? pairs : names;
 
   const changeMonth = (amount: number) => {
     setCurrentDate(prev => {

@@ -18,7 +18,7 @@ import { differenceInCalendarDays, format, parseISO, startOfDay } from 'date-fns
 import type { Course, Space, Task } from '@/types';
 import { hm } from '@/lib/performance-report';
 import type { DocBlock, DocCell, DocModel, DocTone } from '@/lib/report-doc';
-import { dateLocale, lowerFirst, tr } from '@/lib/i18n';
+import { dateLocale, listText, lowerFirst, tr } from '@/lib/i18n';
 import { difficultyLabel, priorityLabel, taskKindLabel } from '@/lib/enum-labels';
 
 const looseSpace = () => tr('Sin colección');
@@ -258,7 +258,7 @@ export function buildPendingReport(
       subtitle:
         rows.length === 0
           ? outside > 0 ? tr('Sin entregas pendientes en este periodo') : tr('Sin tareas pendientes')
-          : tr('{length} {p} en {subjectCount} {p2}', { length: rows.length, p: rows.length === 1 ? tr('tarea pendiente') : tr('tareas pendientes'), subjectCount, p2: subjectCount === 1 ? tr('asignatura') : tr('asignaturas') }),
+          : tr('{length} {p} en {subjectCount} {p2}', { length: rows.length, p: rows.length === 1 ? tr('tarea pendiente') : tr('tareas pendientes', { n: rows.length }), subjectCount, p2: subjectCount === 1 ? tr('asignatura') : tr('asignaturas', { n: subjectCount }) }),
       meta: [
         { label: tr('Estudiante'), value: input.studentName },
         ...(input.range ? [{ label: tr('Periodo'), value: input.range.label }] : []),
@@ -311,7 +311,7 @@ export function buildPendingReport(
     kind: 'section',
     index: num(),
     title: tr('Panorama de lo pendiente'),
-    note: `${rows.length} ${rows.length === 1 ? tr('tarea') : tr('tareas')}`,
+    note: `${rows.length} ${rows.length === 1 ? tr('tarea') : tr('tareas', { n: rows.length })}`,
   });
   blocks.push({
     kind: 'kpis',
@@ -319,13 +319,13 @@ export function buildPendingReport(
       {
         label: tr('Pendientes'),
         value: String(rows.length),
-        note: `${subjectCount} ${subjectCount === 1 ? tr('asignatura') : tr('asignaturas')}`,
+        note: `${subjectCount} ${subjectCount === 1 ? tr('asignatura') : tr('asignaturas', { n: subjectCount })}`,
       },
       { label: tr('Vencidas'), value: String(overdue.length), note: tr('fecha límite ya pasada') },
       {
         label: tr('Próximos 7 días'),
         value: String(nextWeek.length),
-        note: `${dueToday.length} ${dueToday.length === 1 ? tr('vence hoy') : tr('vencen hoy')}`,
+        note: `${dueToday.length} ${dueToday.length === 1 ? tr('vence hoy') : tr('vencen hoy', { n: dueToday.length })}`,
       },
       { label: tr('Sin fecha límite'), value: String(undated.length), note: tr('sin plazo asignado') },
       {
@@ -348,19 +348,19 @@ export function buildPendingReport(
   const urgentText = (() => {
     const pieces: string[] = [];
     pieces.push(
-      tr('Quedan {length} {p} repartidas en {subjectCount} {p2}', { length: rows.length, p: rows.length === 1 ? tr('tarea pendiente') : tr('tareas pendientes'), subjectCount, p2: subjectCount === 1 ? tr('asignatura') : tr('asignaturas') })
+      tr('Quedan {length} {p} repartidas en {subjectCount} {p2}', { length: rows.length, p: rows.length === 1 ? tr('tarea pendiente') : tr('tareas pendientes', { n: rows.length }), subjectCount, p2: subjectCount === 1 ? tr('asignatura') : tr('asignaturas', { n: subjectCount }) })
     );
     if (totalEstimated > 0) pieces.push(tr(', con {hm} de trabajo estimado', { hm: hm(totalEstimated) }));
     pieces.push('. ');
     if (overdue.length > 0) {
       pieces.push(
-        `${tr('{list} y {last}', {
-          list: `${overdue.length} ${overdue.length === 1 ? tr('está vencida') : tr('están vencidas')}`,
-          last: dueToday.length > 0 ? tr('{length} {p} hoy', { length: dueToday.length, p: dueToday.length === 1 ? tr('vence') : tr('vencen') }) : tr('ninguna vence hoy'),
-        })}. `
+        `${listText([
+          `${overdue.length} ${overdue.length === 1 ? tr('está vencida') : tr('están vencidas', { n: overdue.length })}`,
+          dueToday.length > 0 ? tr('{length} {p} hoy', { length: dueToday.length, p: dueToday.length === 1 ? tr('vence') : tr('vencen', { n: dueToday.length }) }) : tr('ninguna vence hoy'),
+        ])}. `
       );
     } else if (dueToday.length > 0) {
-      pieces.push(tr('Ninguna está vencida; {length} {p} hoy. ', { length: dueToday.length, p: dueToday.length === 1 ? tr('vence') : tr('vencen') }));
+      pieces.push(tr('Ninguna está vencida; {length} {p} hoy. ', { length: dueToday.length, p: dueToday.length === 1 ? tr('vence') : tr('vencen', { n: dueToday.length }) }));
     } else {
       pieces.push(tr('Ninguna está vencida. '));
     }
@@ -369,7 +369,7 @@ export function buildPendingReport(
     }
     if (undated.length > 0) {
       pieces.push(
-        tr('{length} {p} fecha límite: sin plazo no entran en ninguna planificación.', { length: undated.length, p: undated.length === 1 ? tr('tarea no tiene') : tr('tareas no tienen') })
+        tr('{length} {p} fecha límite: sin plazo no entran en ninguna planificación.', { length: undated.length, p: undated.length === 1 ? tr('tarea no tiene') : tr('tareas no tienen', { n: undated.length }) })
       );
     }
     return `${pieces.join('').trim()} ${outsideText}`.trim();
@@ -545,8 +545,8 @@ export function buildPendingReport(
       level: 1,
       text: spaceName,
       note: [
-        `${spaceRows.length} ${spaceRows.length === 1 ? tr('pendiente') : tr('pendientes')}`,
-        `${spaceCourses.length} ${spaceCourses.length === 1 ? tr('asignatura') : tr('asignaturas')}`,
+        `${spaceRows.length} ${spaceRows.length === 1 ? tr('pendiente') : tr('pendientes', { n: spaceRows.length })}`,
+        `${spaceCourses.length} ${spaceCourses.length === 1 ? tr('asignatura') : tr('asignaturas', { n: spaceCourses.length })}`,
         spaceOverdue > 0 ? tr('{spaceOverdue} vencidas', { spaceOverdue }) : null,
         spaceEstimated > 0 ? tr('{hm} estimados', { hm: hm(spaceEstimated) }) : null,
       ]
@@ -564,7 +564,7 @@ export function buildPendingReport(
         level: 2,
         text: courseName,
         note: [
-          `${courseRows.length} ${courseRows.length === 1 ? tr('tarea') : tr('tareas')}`,
+          `${courseRows.length} ${courseRows.length === 1 ? tr('tarea') : tr('tareas', { n: courseRows.length })}`,
           courseOverdue > 0 ? tr('{courseOverdue} vencidas', { courseOverdue }) : null,
           courseEstimated > 0 ? hm(courseEstimated) : null,
         ]
@@ -605,7 +605,7 @@ export function buildPendingReport(
       level: 1,
       text: monthLabel.charAt(0).toUpperCase() + monthLabel.slice(1),
       note: [
-        `${monthRows.length} ${monthRows.length === 1 ? tr('entrega') : tr('entregas')}`,
+        `${monthRows.length} ${monthRows.length === 1 ? tr('entrega') : tr('entregas', { n: monthRows.length })}`,
         monthOverdue > 0 ? tr('{monthOverdue} vencidas', { monthOverdue }) : null,
         monthEstimated > 0 ? tr('{hm} estimados', { hm: hm(monthEstimated) }) : null,
       ]
@@ -626,7 +626,7 @@ export function buildPendingReport(
       kind: 'subheading',
       level: 1,
       text: tr('Sin fecha límite'),
-      note: tr('{length} {p} · ponerles plazo es lo primero', { length: undated.length, p: undated.length === 1 ? tr('tarea') : tr('tareas') }),
+      note: tr('{length} {p} · ponerles plazo es lo primero', { length: undated.length, p: undated.length === 1 ? tr('tarea') : tr('tareas', { n: undated.length }) }),
     });
     blocks.push({
       kind: 'table',

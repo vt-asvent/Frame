@@ -134,7 +134,9 @@ function CourseCard({
 
       {/* Fina línea divisoria + nombre centrado en el azul primario */}
       <div className="border-t border-border/60 px-4 py-2.5">
-        <h3 className="truncate text-center text-base font-bold text-primary">{course.name}</h3>
+        <h3 className="flex justify-center text-base font-bold text-primary">
+          <button type="button" className="max-w-full truncate rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={(e) => { e.stopPropagation(); onOpen(); }}>{course.name}</button>
+        </h3>
         {course.teacherName && (
           <p className="truncate text-center text-[11px] text-muted-foreground">{course.teacherName}</p>
         )}
@@ -147,7 +149,7 @@ function CourseCard({
       <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 px-4 py-2.5 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <BookOpen className="h-3.5 w-3.5 text-primary" />
-          {pendingTasks.length} {pendingTasks.length === 1 ? tr('tarea') : tr('tareas')}
+          {pendingTasks.length} {pendingTasks.length === 1 ? tr('tarea') : tr('tareas', { n: pendingTasks.length })}
         </span>
         <span className="flex items-center gap-1.5">
           <StickyNote className="h-3.5 w-3.5 text-primary" />
@@ -235,7 +237,9 @@ function SpaceCard({
       </div>
 
       <div className="border-t border-border/60 px-4 py-2.5">
-        <h3 className="truncate text-center text-base font-bold text-primary">{space.name}</h3>
+        <h3 className="flex justify-center text-base font-bold text-primary">
+          <button type="button" className="max-w-full truncate rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={(e) => { e.stopPropagation(); onOpen(); }}>{space.name}</button>
+        </h3>
       </div>
 
       <div className="mx-8 h-px bg-border/60" />
@@ -243,11 +247,11 @@ function SpaceCard({
       <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 px-4 py-2.5 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <GraduationCap className="h-3.5 w-3.5 text-primary" />
-          {courseCount} {courseCount === 1 ? tr('asignatura') : tr('asignaturas')}
+          {courseCount} {courseCount === 1 ? tr('asignatura') : tr('asignaturas', { n: courseCount })}
         </span>
         <span className="flex items-center gap-1.5">
           <BookOpen className="h-3.5 w-3.5 text-primary" />
-          {pendingCount} {pendingCount === 1 ? tr('tarea pendiente') : tr('tareas pendientes')}
+          {pendingCount} {pendingCount === 1 ? tr('tarea pendiente') : tr('tareas pendientes', { n: pendingCount })}
         </span>
       </div>
     </Card>
@@ -349,7 +353,7 @@ export default function CoursesGrid() {
           {/* El nombre se edita en el sitio: pulsar el lápiz lo convierte en
               campo, Enter guarda y Escape descarta. */}
           {renaming ? (
-            <Input
+            <Input aria-label={tr('Nombre de la colección')}
               value={renameValue}
               onChange={(e) => setRenameValue(e.target.value)}
               onBlur={commitRename}
@@ -368,7 +372,7 @@ export default function CoursesGrid() {
           )}
 
           <span className="shrink-0 text-xs text-muted-foreground">
-            {openSpaceCourses.length}{' '}{tr('asignaturas')}
+            {openSpaceCourses.length} {openSpaceCourses.length === 1 ? tr('asignatura') : tr('asignaturas', { n: openSpaceCourses.length })}
           </span>
 
           <div className="ml-auto flex shrink-0 items-center gap-1">

@@ -15,7 +15,7 @@ import { useCourse } from '@/context/CourseContext';
 import { useToast } from '@/hooks/use-toast';
 import { useTodayKey } from '@/hooks/use-today';
 import { ensureNotificationPermission } from '@/lib/notify';
-import { cn, IS_PHONE } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import type { LocalCalendarEvent, Task } from '@/types';
 import { eventDisplay, kindLabelOf } from '@/lib/calendar-events';
 import { richNoteToLine } from '@/lib/rich-note';
@@ -53,7 +53,8 @@ import {
   type GridItem,
   type MonthCursor,
 } from './calendar-model';
-import { tr } from '@/lib/i18n';
+import { listText, tr } from '@/lib/i18n';
+import { IS_PHONE } from '@/lib/platform';
 
 // ============================================================
 // Calendario LOCAL de la interfaz Calendario: eventos propios, colores de
@@ -284,10 +285,9 @@ export default function FullCalendarView({ className }: { className?: string }) 
           ? tr('se recortará 1 evento que sigue en otros días')
           : tr('se recortarán {trimmed} eventos que siguen en otros días', { trimmed })
         : '',
-      colors ? tr('se quitará el color de {colors} {p}', { colors, p: colors === 1 ? tr('casilla') : tr('casillas') }) : '',
+      colors ? tr('se quitará el color de {colors} {p}', { colors, p: colors === 1 ? tr('casilla') : tr('casillas', { n: colors }) }) : '',
     ].filter(Boolean);
-    const text = parts.length > 1 ? tr('{list} y {last}', { list: parts.slice(0, -1).join(', '), last: parts[parts.length - 1] }) : parts[0] ?? '';
-    return capitalize(text);
+    return capitalize(listText(parts));
   })();
 
   return (

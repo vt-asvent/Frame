@@ -140,7 +140,7 @@ export function loadWeatherCache(place: WeatherPlace | null): WeatherData | null
  * concede, lo vuelve a pedir cada vez que la app recupera el foco, en bucle (204 solicitudes en 13 s en un Galaxy Tab), hasta
  * congelar y cerrar Frame. Para el clima basta la ubicación por conexión (IP) o la ciudad elegida a mano.
  */
-/** Coordenadas GPS de alta precisión del dispositivo (o null si no hay permiso/señal). */
+/** Por dónde está el equipo, a un kilómetro (o null si no hay permiso o señal): para el clima, afinar más solo gastaría batería. */
 function getGpsCoords(): Promise<{ latitude: number; longitude: number; accuracy?: number } | null> {
   return new Promise((resolve) => {
     if (IS_ANDROID || !('geolocation' in navigator)) return resolve(null);
@@ -152,7 +152,7 @@ function getGpsCoords(): Promise<{ latitude: number; longitude: number; accuracy
           accuracy: Number.isFinite(pos.coords.accuracy) ? Math.max(pos.coords.accuracy, 1000) : undefined,
         })),
       () => resolve(null),
-      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 5 * 60 * 1000 }
+      { enableHighAccuracy: false, timeout: 10_000, maximumAge: 5 * 60 * 1000 }
     );
   });
 }

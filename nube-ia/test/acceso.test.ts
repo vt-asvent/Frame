@@ -5,6 +5,23 @@ import { hastaCuando } from '../src/lore-acceso';
 
 usarArnes();
 
+describe('Dejar la Biblioteca', () => {
+  it('retirar el permiso la borra al mes; si otro equipo la sigue usando, no', async () => {
+    const [deja, sigue] = [cuenta(), cuenta()];
+    for (const yo of [deja, sigue]) await a.sql('INSERT INTO lore_accesos (owner, correo, since, expires) VALUES (?, ?, ?, ?)', yo, 'huella-' + yo, Date.now(), Date.now() + 200 * 86_400_000);
+    for (const yo of [deja, sigue]) expect((await a.pedir('/app/lore/retirar', { token: sesion(yo), json: {} })).estado).toBe(200);
+    expect((await a.pedir('/app/lore/acceso', { token: sesion(sigue) })).datos.active).toBe(true);
+    const quedan = async () => ((await a.sql('SELECT owner FROM lore_accesos WHERE owner IN (?, ?)', deja, sigue)) as { owner: string }[]).map((f) => f.owner);
+    const hace = (dias: number) => a.sql('UPDATE lore_accesos SET retirada = ? WHERE owner IN (?, ?) AND retirada IS NOT NULL', Date.now() - dias * 86_400_000, deja, sigue);
+    await hace(29);
+    await a.cron();
+    expect((await quedan()).length).toBe(2);
+    await hace(31);
+    await a.cron();
+    expect(await quedan()).toEqual([sigue]);
+  });
+});
+
 describe('Cuánto dura una activación', () => {
   const dia = (texto: string) => new Date(hastaCuando(Date.parse(`${texto}T12:00:00-05:00`))).toISOString().slice(0, 10);
   it('un año, y nunca acaba en plena convocatoria', () => {

@@ -227,7 +227,7 @@ export default function GradesCalendar({
                         )}
                         {daySessions.length > 0 && (
                           <p className="text-center text-[10px] text-muted-foreground">
-                            {daySessions.length} {daySessions.length === 1 ? tr('sesión') : tr('sesiones')}
+                            {daySessions.length} {daySessions.length === 1 ? tr('sesión') : tr('sesiones', { n: daySessions.length })}
                           </p>
                         )}
                       </div>

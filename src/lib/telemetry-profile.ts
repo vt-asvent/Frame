@@ -9,7 +9,7 @@ import { getThemePreference } from '@/lib/theme';
 // Perfil de uso de un estudiante para el Panel de uso (1.6.9).
 //
 // Lo que el responsable de Frame necesita para saber dónde, cuándo y cómo se
-// usa la app, sin ver el contenido de nada (Política de Privacidad, 3.2):
+// usa la app, sin ver el contenido de nada (Política de Privacidad, 3.4):
 //
 //   · lugar APROXIMADO: la ciudad, la región y el país del clima de Inicio
 //     (lo que el usuario ve y puede cambiar). Nunca coordenadas ni el barrio;

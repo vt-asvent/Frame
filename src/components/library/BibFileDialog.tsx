@@ -59,7 +59,7 @@ export default function BibFileDialog({ item, color, conf, favorite, downloading
     item.props.nivel && nivelLabel(item.props.nivel),
     item.props.guia && tr('Guía de {anio}', { anio: item.props.guia }),
     item.props.puntos,
-    item.props.paginas && tr('{n} páginas', { n: item.props.paginas }),
+    item.props.paginas && (Number(item.props.paginas) === 1 ? tr('1 página') : tr('{n} páginas', { n: item.props.paginas })),
     idiomaLabel(item.props.idioma),
     item.size > 0 && formatBytes(item.size),
   ].filter((x): x is string => typeof x === 'string' && x.length > 0);

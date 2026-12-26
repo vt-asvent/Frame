@@ -21,6 +21,9 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 /** Esta compilación es la de Android (se decide al compilar, no al abrir). */
 export const IS_ANDROID: boolean = __ANDROID__;
 
+/** Y corre en un celular (lado corto de menos de 600 dp; lo decide index.html antes del primer pintado). */
+export const IS_PHONE = __ANDROID__ && document.documentElement.dataset.device === 'phone';
+
 /** Corre dentro del envoltorio nativo (no en un navegador de pruebas). */
 export const IS_NATIVE = (() => {
   try {

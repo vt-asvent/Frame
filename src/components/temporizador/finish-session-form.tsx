@@ -217,7 +217,7 @@ export default function FinishSessionForm({
                 >
                   <NotebookPen className="h-3.5 w-3.5 text-primary" />
                   {tr('¿Qué hiciste?')}
-                  <span className="text-muted-foreground/70">{tr('(opcional)')}</span>
+                  <span className="text-muted-foreground">{tr('(opcional)')}</span>
                 </Label>
                 {/* Texto con formato y listas, como un Word en pequeño. */}
                 <NoteEditor

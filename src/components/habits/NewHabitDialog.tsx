@@ -14,7 +14,7 @@ import { Label } from '@/components/ui/label';
 import EchoWord from '@/components/shared/EchoWord';
 import { PHASE_ICON } from '@/components/habits/HabitPhases';
 import { HABIT_PHASES, currentPhase } from '@/lib/habit-phases';
-import { WEEK_ORDER, WEEKDAY_INITIAL, describeSchedule } from '@/lib/habit-schedule';
+import { WEEK_ORDER, weekdayInitial, describeSchedule } from '@/lib/habit-schedule';
 import { cn } from '@/lib/utils';
 import type { Habit, HabitPhase } from '@/types';
 import { tr } from '@/lib/i18n';
@@ -216,7 +216,7 @@ export default function NewHabitDialog({
                             : 'border-border/70 bg-card text-muted-foreground hover:border-primary/60 hover:text-foreground'
                         )}
                       >
-                        {WEEKDAY_INITIAL[day]}
+                        {weekdayInitial(day)}
                       </button>
                     );
                   })}

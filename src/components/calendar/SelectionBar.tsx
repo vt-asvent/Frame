@@ -39,13 +39,13 @@ export default function SelectionBar({
   return (
     <div
       role="toolbar"
-      aria-label={`${count} ${count === 1 ? tr('día seleccionado') : tr('días seleccionados')}`}
+      aria-label={`${count} ${count === 1 ? tr('día seleccionado') : tr('días seleccionados', { n: count })}`}
       className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-xl border border-border bg-card/95 p-1.5 shadow-[0_14px_36px_-14px_rgb(0_0_0/0.5)] backdrop-blur-md duration-200 animate-in fade-in-0 slide-in-from-bottom-2 motion-reduce:animate-none"
     >
       <div className="flex items-baseline gap-1.5 pl-2 pr-1">
         <span className="text-sm font-bold tabular-nums text-foreground">{count}</span>
         <span className="whitespace-nowrap text-xs text-muted-foreground">
-          {count === 1 ? tr('día') : tr('días')} · {rangeLabel(range)}
+          {count === 1 ? tr('día') : tr('días', { n: count })} · {rangeLabel(range)}
         </span>
       </div>
 

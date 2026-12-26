@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import GuestLinkDialog from '@/components/auth/GuestLinkDialog';
 import ScheduleLinkDialog from '@/components/schedule/ScheduleLinkDialog';
 import ScheduleTimeline from '@/components/schedule/ScheduleTimeline';
 import ScheduleWeek from '@/components/schedule/ScheduleWeek';
@@ -22,7 +23,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useStoredImage } from '@/data/images';
 import { useFileUrl, fileOf } from '@/data/files';
 import { scheduleImageKey } from '@/lib/profile-scope';
-import { readTimetable, useReading } from '@/lib/timetable-read';
+import { readErrorText, readTimetable, useReading } from '@/lib/timetable-read';
 import { readSubjectLinks, subjectsOf, unlinkedSubjects } from '@/lib/timetable-links';
 import {
   addTimetable,
@@ -263,6 +264,10 @@ function EmptyState({ onPick }: { onPick: () => void }) {
 
 /** La línea del día, o en qué va la lectura de la foto. */
 function Line({ uid, timetable, reading, onRead, onManual, onFix }: { uid: string; timetable: Timetable; reading: boolean; onRead: () => void; onManual: () => void; onFix: () => void }) {
+  // Lee la nube, con la sesión de una cuenta: a quien entró como invitado, reintentar no le sirve.
+  const { userProfile } = useCourse();
+  const guest = userProfile?.isGuest ? userProfile : null;
+  const [linking, setLinking] = useState(false);
   if (reading) {
     return (
       <div className="flex flex-col items-center justify-center gap-3 py-10 text-center" role="status">
@@ -276,9 +281,9 @@ function Line({ uid, timetable, reading, onRead, onManual, onFix }: { uid: strin
     return (
       <>
         <ScheduleTimeline uid={uid} classes={timetable.classes} onFix={onFix} />
-        {timetable.read === 'failed' && timetable.error && (
+        {timetable.read === 'failed' && (
           <p className="mt-3 text-center text-xs text-muted-foreground">
-            {timetable.error}{' '}
+            {readErrorText(timetable)}{' '}
             <button type="button" className="font-medium text-primary hover:underline" onClick={onRead}>
               {tr('Reintentar')}
             </button>
@@ -290,19 +295,27 @@ function Line({ uid, timetable, reading, onRead, onManual, onFix }: { uid: strin
   const failed = timetable.read === 'failed';
   return (
     <div className="flex flex-col items-center justify-center gap-3 py-8 text-center">
-      {failed ? <p className="max-w-lg text-sm text-muted-foreground">{timetable.error}</p> : <Sparkles className="h-7 w-7 text-primary" />}
+      {failed ? <p className="max-w-lg text-sm text-muted-foreground">{readErrorText(timetable)}</p> : <Sparkles className="h-7 w-7 text-primary" />}
       {!failed && (
         <p className="max-w-lg text-sm text-muted-foreground">{tr('Frame puede leer las clases de esta foto con IA abierta en Cloudflare, que no la guarda.')}</p>
       )}
       <div className="flex flex-wrap justify-center gap-2">
-        <Button size="sm" className="rounded-full" onClick={onRead}>
-          {failed ? <RotateCw /> : <Sparkles />}
-          {failed ? tr('Reintentar') : tr('Leer las clases')}
-        </Button>
+        {failed && guest ? (
+          <Button size="sm" className="rounded-full" onClick={() => setLinking(true)}>
+            <Link2 />
+            {tr('Vincular mi cuenta')}
+          </Button>
+        ) : (
+          <Button size="sm" className="rounded-full" onClick={onRead}>
+            {failed ? <RotateCw /> : <Sparkles />}
+            {failed ? tr('Reintentar') : tr('Leer las clases')}
+          </Button>
+        )}
         <Button size="sm" variant="gris" className="rounded-full" onClick={onManual}>
           {tr('Añadirlas a mano')}
         </Button>
       </div>
+      {guest && <GuestLinkDialog open={linking} onOpenChange={setLinking} guest={guest} />}
     </div>
   );
 }

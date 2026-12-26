@@ -18,7 +18,7 @@ import { useSyncExternalStore } from 'react';
 
 type Listener = () => void;
 
-let seconds = 0;
+let seconds = 25 * 60; // con lo que espera el temporizador (data/study-clock.ts)
 const listeners = new Set<Listener>();
 
 export const timerClock = {

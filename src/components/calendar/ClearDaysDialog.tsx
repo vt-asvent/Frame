@@ -140,7 +140,7 @@ export default function ClearDaysDialog({
                 >
                   <CheckBox checked={colors} />
                   <span className="font-semibold text-foreground">
-                    {tr('Color de')}{' '}{request.colorDays} {request.colorDays === 1 ? tr('casilla') : tr('casillas')}
+                    {tr('Color de')}{' '}{request.colorDays} {request.colorDays === 1 ? tr('casilla') : tr('casillas', { n: request.colorDays })}
                   </span>
                 </button>
               </li>

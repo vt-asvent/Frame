@@ -209,7 +209,7 @@ export default function TasksPage() {
                     <span className="flex min-w-0 items-center gap-1.5 truncate text-sm text-muted-foreground">
                       <span className="truncate">
                         <span className="font-semibold text-foreground">{shownCount}</span>{' '}
-                        {shownCount === 1 ? tr('tarea') : tr('tareas')}
+                        {shownCount === 1 ? tr('tarea') : tr('tareas', { n: shownCount })}
                         {activeFilters > 0 && tr(' de {length}', { length: tasks.length })}
                       </span>
                       <span aria-hidden className="text-border">·</span>
@@ -217,7 +217,7 @@ export default function TasksPage() {
                         className="flex shrink-0 items-center gap-1"
                         title={
                           withoutEstimate > 0
-                            ? tr('Tiempo estimado en total. {withoutEstimate} {p} tiempo estimado.', { withoutEstimate, p: withoutEstimate === 1 ? tr('tarea no tiene') : tr('tareas no tienen') })
+                            ? tr('Tiempo estimado en total. {withoutEstimate} {p} tiempo estimado.', { withoutEstimate, p: withoutEstimate === 1 ? tr('tarea no tiene') : tr('tareas no tienen', { n: withoutEstimate }) })
                             : tr('Tiempo estimado en total')
                         }
                       >
@@ -235,7 +235,6 @@ export default function TasksPage() {
               </h1>
             </div>
             <div className="flex items-center gap-2 justify-end">
-                {/* El informe de pendientes se genera en barra superior → Centro de informes. */}
                 <Button
                     variant={!showArchived ? 'default' : 'outline'}
                     size="icon"

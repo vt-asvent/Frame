@@ -23,7 +23,7 @@
 //
 // Seguridad: las tablas tienen RLS de solo escritura para la app; solo la
 // cuenta del responsable de Frame puede leerlas (política `is_frame_owner`),
-// y lo hace desde el panel de uso de la propia app (interfaz «Uso»).
+// y lo hace desde el panel de uso, que es un programa aparte (metricas/).
 // ============================================================
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabase, isSupabaseConfigured } from '@/lib/supabase/client';

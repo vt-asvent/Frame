@@ -1,11 +1,11 @@
 import { addDays, differenceInCalendarDays, format, isValid, parseISO, startOfDay, startOfWeek, subDays } from 'date-fns';
 import { goalOf } from '@/data/goals';
 import { unassignedSubject } from '@/lib/academic-metrics';
-import { sessionSeconds } from '@/lib/duration';
+import { formatHoursMinutes, sessionSeconds } from '@/lib/duration';
 import { isScheduled } from '@/lib/habit-schedule';
 import { currentStreak } from '@/lib/streak';
 import type { ArchivedTask, Course, DailyPerformance, Habit, StreakGoal, StudyGoals, StudySession, Task } from '@/types';
-import { dateLocale, tr } from '@/lib/i18n';
+import { dateLocale, tr, trc } from '@/lib/i18n';
 
 // ============================================================
 // Las frases de la barra superior.
@@ -56,15 +56,6 @@ const timeOf = (iso: string | null | undefined): number => {
 
 const dayKey = (date: Date): string => format(date, 'yyyy-MM-dd');
 
-/** «2 h 15 min», «3 h», «45 min». Por debajo del minuto no hay frase. */
-function spanLabel(minutes: number): string {
-  const total = Math.round(minutes);
-  const h = Math.floor(total / 60);
-  const m = total % 60;
-  if (h === 0) return `${m} min`;
-  return m === 0 ? `${h} h` : `${h} h ${m} min`;
-}
-
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 /** «hoy», «mañana», «el jueves» o «el 24 de octubre». */
@@ -73,7 +64,7 @@ function whenLabel(due: Date, today: Date): string {
   if (diff === 0) return tr('hoy');
   if (diff === 1) return tr('mañana');
   if (diff < 7) return tr('el {p}', { p: format(due, tr('EEEE'), { locale: dateLocale() }) });
-  return tr('el {p}', { p: format(due, tr('d \'de\' MMMM'), { locale: dateLocale() }) });
+  return trc('fecha', 'el {p}', { p: format(due, tr('d \'de\' MMMM'), { locale: dateLocale() }) });
 }
 
 /** Saludo según la hora: la frase neutra cuando aún no hay nada que contar. */
@@ -81,7 +72,7 @@ export function greetingPhrase(now: Date, name?: string): HeaderPhrase {
   const hour = now.getHours();
   const salute = hour >= 5 && hour < 12 ? tr('Buenos días') : hour >= 12 && hour < 20 ? tr('Buenas tardes') : tr('Buenas noches');
   const first = name?.trim().split(/\s+/)[0];
-  return { id: 'saludo', text: first ? `${salute}, ${first}` : tr('{salute}, te damos la bienvenida a Frame', { salute }) };
+  return { id: 'saludo', text: first ? tr('{salute}, {name}', { salute, name: first }) : tr('{salute}, te damos la bienvenida a Frame', { salute }) };
 }
 
 /**
@@ -184,18 +175,18 @@ export function buildHeaderPhrases(data: PhraseData): HeaderPhrase[] {
   push('entregas-semana', dueThisWeek >= 2 && tr('Esta semana te esperan {dueThisWeek} entregas', { dueThisWeek }));
 
   // 2. Hoy.
-  push('estudio-hoy', todayMin >= 1 && tr('Hoy llevas {spanLabel} de estudio', { spanLabel: spanLabel(todayMin) }));
+  push('estudio-hoy', todayMin >= 1 && tr('Hoy llevas {spanLabel} de estudio', { spanLabel: formatHoursMinutes(todayMin) }));
   const goal = goalOf(data.studyGoals, now);
   // Sin nada estudiado hoy, la meta no es un dato: acompaña a las demás frases
   // en este puesto, pero sola no tapa el saludo (las metas vienen puestas).
   const bareGoalAt = goal > 0 && todayMin < 1 ? phrases.length : -1;
   if (goal > 0) {
-    if (todayMin >= goal) push('meta-hoy', tr('Meta de hoy cumplida: {spanLabel}', { spanLabel: spanLabel(goal) }));
-    else if (todayMin >= 1) push('meta-hoy', tr('Te faltan {spanLabel} para tu meta de hoy', { spanLabel: spanLabel(Math.max(1, goal - todayMin)) }));
+    if (todayMin >= goal) push('meta-hoy', tr('Meta de hoy cumplida: {spanLabel}', { spanLabel: formatHoursMinutes(goal) }));
+    else if (todayMin >= 1) push('meta-hoy', tr('Te faltan {spanLabel} para tu meta de hoy', { spanLabel: formatHoursMinutes(Math.max(1, goal - todayMin)) }));
   }
   push(
     'tareas-hoy',
-    doneToday >= 1 && tr('{doneToday} {plural} hoy', { doneToday, plural: plural(doneToday, tr('tarea culminada'), tr('tareas culminadas')) })
+    doneToday >= 1 && tr('{doneToday} {plural} hoy', { doneToday, plural: plural(doneToday, tr('tarea culminada'), tr('tareas culminadas', { n: doneToday })) })
   );
   if (habitsToday.length > 0 && habitsDoneToday > 0) {
     push(
@@ -210,10 +201,10 @@ export function buildHeaderPhrases(data: PhraseData): HeaderPhrase[] {
   push('racha', streak >= 2 && tr('Llevas {streak} días de racha', { streak }));
 
   // 3. Esta semana (sin repetir lo que ya dijo «hoy», p. ej. un lunes).
-  push('estudio-semana', weekMin - todayMin >= 1 && tr('Esta semana llevas {spanLabel} de estudio', { spanLabel: spanLabel(weekMin) }));
+  push('estudio-semana', weekMin - todayMin >= 1 && tr('Esta semana llevas {spanLabel} de estudio', { spanLabel: formatHoursMinutes(weekMin) }));
   push(
     'tareas-semana',
-    doneWeek > doneToday && tr('{doneWeek} {plural} esta semana', { doneWeek, plural: plural(doneWeek, tr('tarea culminada'), tr('tareas culminadas')) })
+    doneWeek > doneToday && tr('{doneWeek} {plural} esta semana', { doneWeek, plural: plural(doneWeek, tr('tarea culminada'), tr('tareas culminadas', { n: doneWeek })) })
   );
   // Cuenta marcas (un hábito marcado cinco días son cinco), no hábitos.
   push(
@@ -234,20 +225,20 @@ export function buildHeaderPhrases(data: PhraseData): HeaderPhrase[] {
   );
 
   // 4. Ayer y la semana pasada.
-  push('estudio-ayer', yesterdayMin >= 1 && tr('Ayer estudiaste {spanLabel}', { spanLabel: spanLabel(yesterdayMin) }));
+  push('estudio-ayer', yesterdayMin >= 1 && tr('Ayer estudiaste {spanLabel}', { spanLabel: formatHoursMinutes(yesterdayMin) }));
   const yesterdayPerf = (data.dailyPerformances ?? []).find((p) => p.date === dayKey(new Date(yesterdayStart)));
   push(
     'nota-ayer',
     yesterdayPerf && (yesterdayPerf.grade === 'A' || yesterdayPerf.grade === 'AD') && tr('Ayer cerraste el día con {grade}', { grade: yesterdayPerf.grade })
   );
-  push('estudio-semana-pasada', lastWeekMin >= 1 && tr('La semana pasada estudiaste {spanLabel}', { spanLabel: spanLabel(lastWeekMin) }));
+  push('estudio-semana-pasada', lastWeekMin >= 1 && tr('La semana pasada estudiaste {spanLabel}', { spanLabel: formatHoursMinutes(lastWeekMin) }));
   push(
     'tareas-semana-pasada',
     doneLastWeek >= 1 &&
-      tr('La semana pasada culminaste {doneLastWeek} {plural}', { doneLastWeek, plural: plural(doneLastWeek, tr('tarea'), tr('tareas')) })
+      tr('La semana pasada culminaste {doneLastWeek} {plural}', { doneLastWeek, plural: plural(doneLastWeek, tr('tarea'), tr('tareas', { n: doneLastWeek })) })
   );
 
   if (phrases.length === 0) return [greetingPhrase(now, data.name)];
-  if (bareGoalAt >= 0) phrases.splice(bareGoalAt, 0, { id: 'meta-hoy', text: tr('Tu meta de hoy: {spanLabel} de estudio', { spanLabel: spanLabel(goal) }) });
+  if (bareGoalAt >= 0) phrases.splice(bareGoalAt, 0, { id: 'meta-hoy', text: tr('Tu meta de hoy: {spanLabel} de estudio', { spanLabel: formatHoursMinutes(goal) }) });
   return phrases;
 }

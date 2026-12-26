@@ -28,9 +28,10 @@ const semilla = (datos, claves) => {
   return `if (!localStorage.getItem('sembrado')) { const c = ${JSON.stringify({ ...todo, sembrado: '1' })}; for (const k in c) localStorage.setItem(k, c[k]); }`;
 };
 
-/** `bases`: código que se ejecuta en la dirección de Frame antes de abrirla (para sembrar las bases del motor web).
+/** `acceso`: nadie ha entrado todavía; lo primero que se ve es la pantalla de acceso.
+ *  `bases`: código que se ejecuta en la dirección de Frame antes de abrirla (para sembrar las bases del motor web).
  *  `archivos`: los de esta persona que ya están en el disco, `{ 'cancion/s1.wav': bytes }`. */
-export async function abrirApp(datos = {}, { claves = {}, args = [], ancho, alto, antes = '', bases = '', archivos = {} } = {}) {
+export async function abrirApp(datos = {}, { claves = {}, args = [], ancho, alto, antes = '', bases = '', archivos = {}, acceso = false } = {}) {
   const carpeta = mkdtempSync(path.join(os.tmpdir(), 'frame-prueba-'));
   for (const [nombre, bytes] of Object.entries(archivos)) {
     const donde = path.join(carpeta, YO, 'archivos', nombre);
@@ -45,7 +46,7 @@ export async function abrirApp(datos = {}, { claves = {}, args = [], ancho, alto
     puerto = await new Promise((ok, mal) => { programa.stdout.once('data', (d) => ok(+String(d))); programa.once('error', mal); });
   };
   await arrancar();
-  const guion = `${semilla(datos, claves)}\n${antes}`;
+  const guion = `${semilla(datos, acceso ? { ...claves, userProfile: undefined } : claves)}\n${antes}`;
   const p = await nav.pagina(`http://127.0.0.1:${puerto}/${bases && '__falla'}`, { antes: guion });
   if (bases) {
     await p.ev(bases);
@@ -58,7 +59,7 @@ export async function abrirApp(datos = {}, { claves = {}, args = [], ancho, alto
     /** Lo que dice el DISCO, no la página. */
     enElDisco: (texto) => readdirSync(carpeta, { recursive: true, withFileTypes: true })
       .filter((e) => e.isFile() && e.name !== 'candado').some((e) => readFileSync(path.join(e.parentPath, e.name), 'utf8').includes(texto)),
-    listo: async () => { await p.hasta(`!!document.querySelector('header button')`); await espera(900); },
+    listo: async () => { await p.hasta(`!!document.querySelector('header button, #terms')`); await espera(900); },
     /** El programa muere aquí y ahora (un corte, un cierre forzado) y se vuelve a abrir. */
     matarYabrir: async () => { programa.kill('SIGKILL'); await espera(250); await arrancar(); await p.ir(`http://127.0.0.1:${puerto}/`); await app.listo(); },
     /** A partir de ahora (o ya no) el disco no admite nada: `espacio` o `disco`. */

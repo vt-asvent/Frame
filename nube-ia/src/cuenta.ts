@@ -4,6 +4,7 @@
 // Pero puede no hacerlo —una versión vieja, el celular sin red, un equipo sin
 // la extensión—, así que cada noche esta nube le pregunta a Supabase qué cuentas
 // de las que tiene ya se fueron, y las limpia. Eliminar la cuenta basta.
+import { RETIRADA_MS } from './lore-acceso';
 import { type Env, hoy, nada, pedir, relayOf } from './util';
 
 /** Las tablas que llevan el id de la cuenta en `owner`. */
@@ -45,6 +46,7 @@ export async function limpiar(env: Env, now = Date.now()): Promise<void> {
   await DB.batch([
     ...['pairings', 'lore_codigos', 'lore_accesos'].map((t) => DB.prepare(`DELETE FROM ${t} WHERE expires < ?`).bind(now)),
     ...['lecturas', 'traducciones', 'neuronas', 'lore_descargas', 'lore_abiertos'].map((t) => DB.prepare(`DELETE FROM ${t} WHERE day < ?`).bind(dia)),
+    DB.prepare('DELETE FROM lore_accesos WHERE retirada < ?').bind(now - RETIRADA_MS),
     DB.prepare('DELETE FROM lore_envios WHERE tramo < ?').bind(dia),
     DB.prepare("DELETE FROM lore_estado WHERE k GLOB 'lote:*' AND k < ?").bind(`lote:${dia}`),
   ]);

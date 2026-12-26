@@ -11,7 +11,7 @@
 // - Cada acento tiene su versión clara y oscura (el oscuro, más luminoso y
 //   con texto oscuro encima, para que conserve el contraste).
 // - El de marca, azul marino, es el valor por defecto (4-nov-2026).
-// - La preferencia es del dispositivo, como el tema claro/oscuro.
+// - Viaja con la cuenta desde que se cambia en algún dispositivo (account-settings.ts); el tema claro u oscuro, no.
 // - index.html aplica la hoja guardada (`frameAccentCss`) antes del primer
 //   pintado: sin destello del color anterior.
 // ============================================================
@@ -67,7 +67,7 @@ export const ACCENTS: readonly AccentDef[] = [
     id: 'clasico',
     name: 'Azul clásico',
     light: { primary: '228 88% 62%', foreground: WHITE, second: '197 71% 52%' },
-    dark: { primary: '228 100% 73%', foreground: WHITE, second: '197 71% 73%' },
+    dark: { primary: '228 100% 73%', foreground: '228 60% 12%', second: '197 71% 73%' },
   },
   {
     id: 'violeta',
@@ -84,7 +84,7 @@ export const ACCENTS: readonly AccentDef[] = [
   {
     id: 'coral',
     name: 'Coral',
-    light: { primary: '8 66% 46%', foreground: WHITE, second: '35 85% 50%' },
+    light: { primary: '8 66% 44%', foreground: WHITE, second: '35 85% 50%' },
     dark: { primary: '8 85% 75%', foreground: '8 60% 14%', second: '35 90% 70%' },
   },
   {
@@ -123,16 +123,30 @@ export function hexToHsl(hex: string): [number, number, number] {
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
+/** Contraste del blanco sobre un color (4,5 es lo que pide un texto). Un amarillo de la misma «luz» que un azul brilla cinco veces más. */
+function whiteOn(h: number, sat: number, light: number): number {
+  const [s, l] = [sat / 100, light / 100];
+  const a = s * Math.min(l, 1 - l);
+  const channel = (n: number) => {
+    const k = (n + h / 30) % 12;
+    const v = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return 1.05 / (0.2126 * channel(0) + 0.7152 * channel(8) + 0.0722 * channel(4) + 0.05);
+}
+
 /** Los dos tonos de un color propio: en claro, oscuro lo justo para texto
  *  blanco encima; en oscuro, claro lo justo para texto oscuro encima. */
 export function customAccent(hex: string): AccentDef {
   const [h, sat, l] = hexToHsl(hex);
   const s2 = clamp(sat, 0, 90);
   const second = (h + 40) % 360;
+  let inLight = clamp(l, 18, 42);
+  while (inLight > 18 && whiteOn(h, s2, inLight) < 4.6) inLight--;
   return {
     id: 'personal',
     name: 'Color propio',
-    light: { primary: `${h} ${s2}% ${clamp(l, 18, 42)}%`, foreground: WHITE, second: `${second} ${clamp(s2, 30, 80)}% 50%` },
+    light: { primary: `${h} ${s2}% ${inLight}%`, foreground: WHITE, second: `${second} ${clamp(s2, 30, 80)}% 50%` },
     dark: { primary: `${h} ${clamp(s2, 0, 85)}% ${clamp(l, 68, 82)}%`, foreground: `${h} 50% 12%`, second: `${second} ${clamp(s2, 30, 80)}% 72%` },
   };
 }

@@ -291,7 +291,7 @@ export default function SubjectPicker({
                         ...(group.id === LOOSE ? [] : [`spaceImage_${group.id}`]),
                         ...group.courses.map((course) => `courseImage_${course.id}`),
                       ]}
-                      subtitle={`${group.courses.length} ${group.courses.length === 1 ? tr('asignatura') : tr('asignaturas')}`}
+                      subtitle={`${group.courses.length} ${group.courses.length === 1 ? tr('asignatura') : tr('asignaturas', { n: group.courses.length })}`}
                       onSelect={() => setOpenSpace(group.id)}
                     />
                     <span className="pointer-events-none absolute left-2 top-2 flex h-5 w-5 items-center justify-center rounded-full bg-background/70 backdrop-blur">
@@ -388,7 +388,7 @@ export function SubjectMultiPicker({
           {current && needle === '' ? current.name : title}
           {values.length > 0 && (
             <span className="text-xs font-normal text-primary">
-              · {values.length} {values.length === 1 ? tr('marcada') : tr('marcadas')}
+              · {values.length} {values.length === 1 ? tr('marcada') : tr('marcadas', { n: values.length })}
             </span>
           )}
         </p>
@@ -444,7 +444,7 @@ export function SubjectMultiPicker({
                   subtitle={
                     marked > 0
                       ? tr('{marked} de {length} marcadas', { marked, length: group.courses.length })
-                      : `${group.courses.length} ${group.courses.length === 1 ? tr('asignatura') : tr('asignaturas')}`
+                      : `${group.courses.length} ${group.courses.length === 1 ? tr('asignatura') : tr('asignaturas', { n: group.courses.length })}`
                   }
                   onSelect={() => setOpenSpace(group.id)}
                 />

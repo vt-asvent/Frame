@@ -197,7 +197,7 @@ export default function EditSessionDialog({
             >
               <NotebookPen className="h-3.5 w-3.5 text-primary" />
               {tr('¿Qué hiciste?')}
-              <span className="text-muted-foreground/70">{tr('(opcional)')}</span>
+              <span className="text-muted-foreground">{tr('(opcional)')}</span>
             </Label>
             {/* El mismo editor con formato del cierre de sesión. */}
             <NoteEditor

@@ -288,7 +288,7 @@ export function TopPlaylistCard({ className }: { className?: string }) {
       </div>
 
       <div className="relative z-[1] flex min-w-0 flex-1 flex-col gap-1 p-4 pr-2">
-        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <p className="text-[11px] font-semibold text-muted-foreground">
           {resolved?.listened ? tr('Tu playlist más escuchada') : tr('Tu playlist')}
         </p>
         <MarqueeText text={playlist.name} align="left" className="max-w-[min(100%,22rem)] font-headline text-xl font-bold text-primary" />
@@ -316,7 +316,7 @@ export function TopPlaylistCard({ className }: { className?: string }) {
 export function StreakCard({ streak, className }: { streak: number; className?: string }) {
   const left = 7 - (streak % 7);
   const ring = 2 * Math.PI * 15.5;
-  const label = streak === 0 ? tr('empieza hoy') : streak === 1 ? tr('día seguido') : tr('días seguidos');
+  const label = streak === 0 ? tr('empieza hoy') : streak === 1 ? tr('día seguido') : tr('días seguidos', { n: streak });
   const hint = streak > 0 ? (left === 7 ? tr('¡semana completa!') : tr('{p} para la semana', { p: left })) : undefined;
   return (
     <Card className={cn('flex min-h-0 flex-col items-center justify-center gap-1 overflow-hidden bg-gradient-to-t from-orange-500/[0.09] to-card p-3 text-center [background-color:hsl(var(--card))]', className)} title={hint}>

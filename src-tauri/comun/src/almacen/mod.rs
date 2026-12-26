@@ -15,7 +15,7 @@
 //!
 //! Cuando el diario crece se hace otra foto; si no cabe, el diario sigue. En ningún momento hay una sola copia buena: la
 //! anterior y su diario se quedan hasta la siguiente vuelta, así que cualquier archivo que aparezca roto se rehace con los
-//! demás. Y una copia por día, siete días, por si lo que estaba mal era lo guardado.
+//! demás. Y una copia por día, siete días, y una por semana, un mes, por si lo que estaba mal era lo guardado.
 //!
 //! Dos cajas no son de nadie: `equipo` (el tema, quién entró por última vez) y `llaves` (la sesión), que no guarda ni
 //! historia ni copias: una sesión cerrada no puede seguir en un archivo de hace tres días.

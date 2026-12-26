@@ -51,7 +51,7 @@ export default function SessionNotesList({
             <p className="font-mono text-[10px] font-bold tabular-nums text-primary">
               {formatHMS(note.elapsedSec)}
             </p>
-            <p className="font-mono text-[9px] tabular-nums text-muted-foreground/70">
+            <p className="font-mono text-[9px] tabular-nums text-muted-foreground">
               {safeTime(note.at)}
             </p>
           </div>
@@ -96,7 +96,7 @@ export function SessionNotesHeading({ count }: { count: number }) {
     <p className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
       <NotebookPen className="h-3.5 w-3.5 text-primary" />
       {tr('Avances anotados')}
-      <span className="font-normal text-muted-foreground/70">({count})</span>
+      <span className="font-normal text-muted-foreground">({count})</span>
     </p>
   );
 }

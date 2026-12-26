@@ -123,6 +123,9 @@ export async function requestLoreCode(email: string): Promise<number> {
   return typeof out.minutes === 'number' ? out.minutes : 10;
 }
 
+/** Apagó la Biblioteca: la nube olvida su activación si ningún otro equipo suyo la sigue usando. */
+export const retireLore = (): Promise<unknown> => accessCall('/app/lore/retirar', {});
+
 /** Activa la Biblioteca con el código recibido. */
 export const activateLore = async (code: string): Promise<LoreAccess> => accessOf(await accessCall('/app/lore/activar', { code }));
 

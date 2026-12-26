@@ -93,7 +93,7 @@ export default function StreakStatusCard() {
               {data.current}
             </p>
             <p className="text-[10px] text-muted-foreground">
-              {data.current === 1 ? tr('día seguido') : tr('días seguidos')}
+              {data.current === 1 ? tr('día seguido') : tr('días seguidos', { n: data.current })}
             </p>
           </div>
           <div className="rounded-lg bg-secondary/40 py-2">
@@ -123,7 +123,7 @@ export default function StreakStatusCard() {
                     day.minutes > 0 ? ` · ${formatMinutes(Math.round(day.minutes))}` : tr(' · sin estudio')
                   }${day.met ? tr(' · meta cumplida') : ''}`}
                 />
-                <span className="text-[8px] uppercase text-muted-foreground/70">{day.label}</span>
+                <span className="text-[8px] uppercase text-muted-foreground">{day.label}</span>
               </div>
             ))}
           </div>
@@ -132,7 +132,7 @@ export default function StreakStatusCard() {
         <p className="mt-auto text-center text-[10px] leading-relaxed text-muted-foreground/80">
           {data.current === 0
             ? tr('La racha arranca en cuanto cumplas la meta de un día.')
-            : tr('Llevas {current} {p} cumpliendo. El día de hoy aún cuenta hasta medianoche.', { current: data.current, p: data.current === 1 ? tr('día') : tr('días') })}
+            : tr('Llevas {current} {p} cumpliendo. El día de hoy aún cuenta hasta medianoche.', { current: data.current, p: data.current === 1 ? tr('día') : tr('días', { n: data.current }) })}
         </p>
       </CardContent>
     </Card>

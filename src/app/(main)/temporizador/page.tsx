@@ -41,6 +41,7 @@ export default function TimerPage() {
     studyGoals,
     selectionMode,
     advancedMode,
+    streakGoal,
     sessionNotes,
     deleteSessionNote,
   } = useCourse();
@@ -118,6 +119,8 @@ export default function TimerPage() {
   // ayer y la nota en vivo se publicaba con la fecha anterior.
   const today = useTodayKey();
   const totalGoalMinutes = goalOf(studyGoals, new Date());
+  // Las metas por día se ven y se cambian en el modo Avanzado. Sin él, la meta que cada uno conoce es la de su racha.
+  const shownGoalMinutes = advancedMode ? totalGoalMinutes : streakGoal.minutes;
 
 
   /** Las de hoy, la última primero. Se enseñan todas, se estudiaran en el modo que se estudiaran; puntúan las que llevan enfoque. */
@@ -145,7 +148,7 @@ export default function TimerPage() {
     return addStudySession(sessionData);
   };
 
-  const totalGoalSeconds = totalGoalMinutes * 60;
+  const totalGoalSeconds = shownGoalMinutes * 60;
   const minutesProgress = totalGoalSeconds > 0 ? Math.min(100, (dailyStudySeconds / totalGoalSeconds) * 100) : 0;
 
 

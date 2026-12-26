@@ -81,7 +81,7 @@ const SortablePlaylistSongCard = (props: Omit<React.ComponentProps<typeof SongCa
             <SongCard
                 {...props}
                 handle={
-                    <div {...attributes} {...listeners} className="cursor-grab touch-none p-4 active:cursor-grabbing">
+                    <div {...attributes} {...listeners} aria-label={songTitle(props.song)} className="cursor-grab touch-none p-4 active:cursor-grabbing">
                         <Menu className="h-5 w-5 text-muted-foreground/60" />
                     </div>
                 }
@@ -320,7 +320,7 @@ export default function PlaylistDetailsClient({ id }: { id: string }) {
         <div className="relative z-[1] w-full space-y-4 px-6 py-7 md:w-1/2 md:px-8 android:md:w-2/3 android:lg:w-1/2">
           {isEditing ? (
             <div className="flex items-center gap-2">
-              <Input
+              <Input aria-label={tr('Nombre de la playlist')}
                 value={editedPlaylistName}
                 onChange={(e) => setEditedPlaylistName(e.target.value)}
                 onKeyDown={(e) => {
@@ -359,7 +359,7 @@ export default function PlaylistDetailsClient({ id }: { id: string }) {
             />
             <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 whitespace-nowrap text-xs text-muted-foreground">
               / <span className="font-bold text-foreground/80">{songsToShow.length}</span>{' '}
-              {songsToShow.length === 1 ? tr('canción') : tr('canciones')}
+              {songsToShow.length === 1 ? tr('canción') : tr('canciones', { n: songsToShow.length })}
               {totalLabel && (
                 <>
                   {' · '}
@@ -507,7 +507,7 @@ export default function PlaylistDetailsClient({ id }: { id: string }) {
           <DialogFooter className="items-center sm:justify-between">
             <p className="text-xs text-muted-foreground">
               {playlist.songIds.length}{" "}
-              {playlist.songIds.length === 1 ? tr('canción en la playlist') : tr('canciones en la playlist')}
+              {playlist.songIds.length === 1 ? tr('canción en la playlist') : tr('canciones en la playlist', { n: playlist.songIds.length })}
             </p>
             <Button onClick={() => setAddSongsOpen(false)}>{tr('Listo')}</Button>
           </DialogFooter>

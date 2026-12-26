@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { CalendarDays } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { WEEK_ORDER, WEEKDAY_INITIAL, describeSchedule, hasSchedule } from '@/lib/habit-schedule';
+import { WEEK_ORDER, weekdayInitial, describeSchedule, hasSchedule } from '@/lib/habit-schedule';
 import { cn } from '@/lib/utils';
 import { tr } from '@/lib/i18n';
 
@@ -43,7 +43,7 @@ export default function ScheduleMenu({
           className="flex h-7 shrink-0 items-center gap-1 rounded-md border border-border/70 px-1.5 text-[10px] font-semibold text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary"
         >
           <CalendarDays className="h-3.5 w-3.5 text-primary" />
-          {hasSchedule({ days: value }) ? `${value!.length} ${value!.length === 1 ? tr('día') : tr('días')}` : tr('Cada día')}
+          {hasSchedule({ days: value }) ? `${value!.length} ${value!.length === 1 ? tr('día') : tr('días', { n: value!.length })}` : tr('Cada día')}
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-64 space-y-3 p-3">
@@ -64,7 +64,7 @@ export default function ScheduleMenu({
                     : 'border-border/70 text-muted-foreground hover:border-primary/60 hover:text-foreground'
                 )}
               >
-                {WEEKDAY_INITIAL[day]}
+                {weekdayInitial(day)}
               </button>
             );
           })}

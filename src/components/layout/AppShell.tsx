@@ -30,6 +30,7 @@ import { useCovers } from '@/lib/covers';
 import { isRecorderBusy, subscribeRecorder } from '@/lib/recordings';
 import { nativeStore, onSaveFailure } from '@/lib/safe-storage';
 import { CLOUD_APPLIED_EVENT } from '@/lib/supabase/sync';
+import { noticeNewTerms } from '@/lib/terms-acceptance';
 import { currentTimetableImageKey } from '@/lib/timetable';
 import { getUpdateState, recordUpdateLanding, setUpdateBusyGuard, subscribeUpdate } from '@/lib/updater';
 import { cn } from '@/lib/utils';
@@ -98,6 +99,12 @@ function useWatchers(userProfile: UserProfile | null) {
     return () => onSaveFailure(null);
   }, [toast]);
 
+  // Unos Términos nuevos se dicen en la campana.
+  useEffect(() => {
+    if (userProfile) noticeNewTerms();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userProfile?.id]);
+
   // El programa se cayó la última vez: se cuenta como cualquier otro error.
   useEffect(() => {
     if (!isTauri()) return;
@@ -158,13 +165,12 @@ function NavPanel({ userProfile }: { userProfile: UserProfile | null }) {
   const [near, setNear] = useState(false);
   useCovers(open || near);
   useEscape(open, () => setOpen(false));
-  // En Android la abre el botón de la cabecera (no hay ratón que rozar un borde),
-  // y se cierra al girar a horizontal: ahí la barra vuelve a estar fija y el
-  // panel taparía la app sin motivo.
+  // La abre también el botón de la cabecera, y se cierra al girar a horizontal o
+  // al ensanchar la ventana: ahí la barra vuelve a estar fija y el panel taparía
+  // la app sin motivo.
   useEffect(() => {
-    if (!IS_ANDROID) return;
     const show = () => setOpen(true);
-    const wide = window.matchMedia('(min-width: 1024px)');
+    const wide = window.matchMedia(IS_ANDROID ? '(min-width: 1024px)' : '(min-width: 768px)');
     const close = () => { if (wide.matches) setOpen(false); };
     window.addEventListener(MOBILE_NAV_EVENT, show);
     wide.addEventListener('change', close);
@@ -179,7 +185,7 @@ function NavPanel({ userProfile }: { userProfile: UserProfile | null }) {
       {/* En la computadora aparece al acercar el ratón al borde. */}
       {!IS_ANDROID && (
         <div className="group fixed left-0 top-1/2 -translate-y-1/2 z-30 h-48 w-12" onPointerEnter={() => setNear(true)} onPointerLeave={() => setNear(false)}>
-          <Button
+          <Button aria-label={tr('Abrir el menú')}
             variant="secondary"
             className={cn(
               'absolute left-0 top-1/2 -translate-y-1/2 z-10 h-24 w-8 rounded-l-none p-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100',
@@ -242,7 +248,7 @@ function ShowPlayerButton() {
   }
   return (
     <div className={cn('group fixed bottom-0 z-30 h-12', 'left-0 right-0', isSidebarCollapsed ? 'md:left-[68px]' : 'md:left-[250px]')}>
-      <Button
+      <Button aria-label={tr('Mostrar el reproductor')}
         variant="secondary"
         className="absolute bottom-0 left-1/2 -translate-x-1/2 z-10 h-8 w-24 rounded-b-none p-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
         onClick={() => setPlayerVisible(true)}

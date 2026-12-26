@@ -323,7 +323,7 @@ function ResourcesMenu({
           >
             <span className="flex min-w-0 items-center gap-2 truncate">
               <Paperclip className="h-4 w-4 shrink-0" />
-              {count > 0 ? `${count} ${count === 1 ? tr('recurso') : tr('recursos')}` : tr('Recursos')}
+              {count > 0 ? `${count} ${count === 1 ? tr('recurso') : tr('recursos', { n: count })}` : tr('Recursos')}
             </span>
             <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
           </Button>

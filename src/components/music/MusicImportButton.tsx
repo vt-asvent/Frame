@@ -336,7 +336,7 @@ export default function MusicImportButton({ variant = 'button' }: { variant?: 'b
             <div className="space-y-2 py-2 text-sm">
               <p>
                 <span className="font-bold text-foreground">{plan.entries.length}</span>{' '}
-                {plan.entries.length === 1 ? tr('canción nueva') : tr('canciones nuevas')}
+                {plan.entries.length === 1 ? tr('canción nueva') : tr('canciones nuevas', { n: plan.entries.length })}
                 {plan.bytes > 0 && ` · ${formatBytes(plan.bytes)}`}
               </p>
               {plan.existing.size > 0 && (
@@ -393,7 +393,7 @@ export default function MusicImportButton({ variant = 'button' }: { variant?: 'b
             <div className="space-y-1.5 py-2 text-sm">
               <p>
                 <span className="font-bold text-foreground">{outcome.imported}</span>{' '}
-                {outcome.imported === 1 ? tr('canción importada') : tr('canciones importadas')}
+                {outcome.imported === 1 ? tr('canción importada') : tr('canciones importadas', { n: outcome.imported })}
                 {outcome.cancelled && tr(' (cancelaste el resto)')}
               </p>
               {outcome.imported > 0 && (

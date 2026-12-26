@@ -440,7 +440,7 @@ export default function MusicAdd({ id, manifest, source }: { id: string; manifes
                   {csv.from && csv.file !== SERVICE_NAME[csv.from] && <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">{SERVICE_NAME[csv.from]}</span>}
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <Stat value={String(csv.songs.length)} label={csv.songs.length === 1 ? tr('canción') : tr('canciones')} />
+                  <Stat value={String(csv.songs.length)} label={csv.songs.length === 1 ? tr('canción') : tr('canciones', { n: csv.songs.length })} />
                   <Stat value={csvSummary.known > 0 ? durationText(csvSummary.seconds) : '—'} label={tr('de música')} />
                   <Stat value={`≈ ${preciseBytes(csvSummary.bytes)}`} label={tr('en MP3 de 320 kbps')} />
                   <Stat value={String(csvSummary.inLibrary)} label={tr('ya en tu biblioteca')} />

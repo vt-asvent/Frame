@@ -348,7 +348,6 @@ function ExtensionCard({ row, onOpen, onToggle }: { row: Row; onOpen: () => void
           checked={on}
           onCheckedChange={onToggle}
           aria-label={on ? tr('Desactivar {name}', { name: row.manifest.name }) : tr('Activar {name}', { name: row.manifest.name })}
-          className="data-[state=unchecked]:bg-muted-foreground/30"
         />
       </div>
       <button
@@ -433,8 +432,7 @@ function ExtensionPage({ row, onBack, onToggle, onRemove }: { row: Row; onBack: 
                   checked={on}
                   onCheckedChange={onToggle}
                   aria-label={on ? tr('Desactivar {name}', { name: manifest.name }) : tr('Activar {name}', { name: manifest.name })}
-                  className="data-[state=unchecked]:bg-muted-foreground/30"
-                />
+                        />
                 <span className={cn('text-xs font-semibold', on ? 'text-primary' : 'text-muted-foreground')}>{state}</span>
               </label>
             </div>

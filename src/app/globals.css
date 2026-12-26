@@ -21,10 +21,11 @@
     --secondary: 40 22% 84%;
     --secondary-foreground: 30 10% 16%;
     --muted: 40 22% 84%;
-    --muted-foreground: 30 8% 38%;
+    --muted-foreground: 30 8% 37%;
     --accent: 40 20% 79%;
     --accent-foreground: 30 10% 12%;
     --destructive: 0 72% 46%;
+    --destructive-text: 0 72% 40%;
     --destructive-foreground: 0 0% 100%;
     --border: 38 18% 76%;
     --input: 38 18% 80%;
@@ -53,6 +54,7 @@
     --accent: 240 4% 20%;
     --accent-foreground: 0 0% 100%;
     --destructive: 0 62.8% 30.6%;
+    --destructive-text: 0 85% 70%;
     --destructive-foreground: 0 0% 98%;
     --border: 240 3.7% 20%;
     --input: 240 3.7% 15.9%;
@@ -123,10 +125,42 @@
 [data-away] .frame-decor {
   animation-play-state: paused !important;
 }
+/* «Reducir movimiento»: nada se mueve por adorno ni por llamar la atención, y los recuadros aparecen sin deslizarse. Sigue girando
+   lo que dice que algo está en marcha. */
 @media (prefers-reduced-motion: reduce) {
-  .frame-decor {
+  .frame-decor,
+  [class*='animate-marquee'],
+  [class*='animate-pulse'],
+  [class*='animate-session-glow'] {
     animation: none !important;
   }
+  [class*='animate-in'],
+  [class*='animate-out'],
+  [class*='animate-accordion'] {
+    animation-duration: 1ms !important;
+  }
+}
+
+/* Lo que aparece al pasar el ratón, también al llegar con el teclado; y sin ratón (una pantalla táctil), siempre. No los velos que
+   cubren una tarjeta entera (`inset-0`): fijos apagarían las portadas. */
+[class*='opacity-0'][class*='group-hover']:is(:focus-visible, :has(:focus-visible)) {
+  opacity: 1;
+}
+@media (hover: none) {
+  [class*='opacity-0'][class*='group-hover']:not([class*='inset-0']) {
+    opacity: 1;
+  }
+}
+
+/* Los colores de aviso son tonos claros, hechos para el fondo oscuro: sobre el arena del tema claro no llegaban a leerse. */
+html:not(.dark) :is(.text-green-400, .text-green-500, .text-emerald-500, .text-emerald-600) {
+  color: hsl(150 65% 27%);
+}
+html:not(.dark) :is(.text-yellow-400, .text-yellow-500, .text-amber-500, .text-amber-600, .text-orange-400) {
+  color: hsl(32 90% 30%);
+}
+html:not(.dark) :is(.text-red-300, .text-red-400, .text-red-500, .text-rose-500, .text-red-500\/80, .text-red-500\/90) {
+  color: hsl(0 72% 42%);
 }
 
 /* Mosaico de figuras (extensión Animaciones, 1.8.0): la capa sobra una

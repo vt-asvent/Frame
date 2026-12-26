@@ -8,7 +8,7 @@ import { anotarFallo, limpiar, olvidar, reconciliar } from './cuenta';
 import { readTimetable } from './horario';
 import { translateLyrics } from './letras';
 import { loreFile, loreIndex, loreView } from './lore';
-import { hasLoreAccess, loreAccess, loreActivate, loreSendCode } from './lore-acceso';
+import { hasLoreAccess, loreAccess, loreActivate, loreRetire, loreSendCode } from './lore-acceso';
 import { accessFrom, authorize, metadata, newPairing, ownerStatus, register, token } from './oauth';
 import { salud } from './salud';
 import { callerFromApp } from './supabase';
@@ -85,6 +85,8 @@ async function app(req: Request, env: Env, path: string, url: URL, luego: (p: Pr
         return loreSendCode(req, env, user);
       case 'POST /app/lore/activar':
         return loreActivate(req, env, user);
+      case 'POST /app/lore/retirar':
+        return loreRetire(env, owner);
     }
     if (!biblioteca || req.method !== 'GET') return json({ error: 'not_found' }, 404);
     if (!(await hasLoreAccess(env, user))) return json({ error: 'school' }, 403);

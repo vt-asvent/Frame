@@ -19,11 +19,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { IS_ANDROID } from '@/lib/platform';
+import { IS_ANDROID, IS_PHONE } from '@/lib/platform';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Plus, Trash2, Pencil, Archive, RefreshCcw, ArchiveRestore } from 'lucide-react';
-import { cn, IS_PHONE } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import { Tooltip, TooltipProvider, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   addWeeks,
@@ -165,11 +165,11 @@ function HabitRowCells({ habit, isEditing, index, weekDates, weekOffset, isStrea
       {/* Index Cell */}
       <div className="h-[52px] border-r border-b flex items-center justify-center text-sm text-muted-foreground">
         {showArchived ? (
-          <Button variant="ghost" size="icon" className="h-8 w-8 text-primary" onClick={handleUnarchive}>
+          <Button variant="ghost" size="icon" className="h-8 w-8 text-primary" onClick={handleUnarchive} aria-label={tr('Recuperar «{name}»', { name: habit.name })}>
             <ArchiveRestore className="h-4 w-4" />
           </Button>
         ) : isArchiveMode ? (
-          <Button variant="ghost" size="icon" className="h-8 w-8 text-primary" onClick={handleArchive}>
+          <Button variant="ghost" size="icon" className="h-8 w-8 text-primary" onClick={handleArchive} aria-label={tr('Archivar «{name}»', { name: habit.name })}>
             <Archive className="h-4 w-4" />
           </Button>
         ) : isEditing ? (
@@ -345,12 +345,12 @@ export default function HabitsView({ weekOffset }: { weekOffset: number }) {
             <div className="group col-span-2 border-r border-b bg-card/50 flex items-center justify-center p-2 relative min-h-[48px]">
               <div className="absolute left-2 top-1/2 -translate-y-1/2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                   <TooltipProvider><Tooltip><TooltipTrigger asChild>
-                    <Button variant={showArchived ? "secondary" : "ghost"} size="icon" className="text-muted-foreground h-7 w-7" onClick={() => setShowArchived(prev => !prev)}>
+                    <Button aria-label={tr('Ver archivados')} variant={showArchived ? "secondary" : "ghost"} size="icon" className="text-muted-foreground h-7 w-7" onClick={() => setShowArchived(prev => !prev)}>
                       <RefreshCcw className="h-4 w-4" />
                     </Button>
                   </TooltipTrigger><TooltipContent><p>{tr('Ver archivados')}</p></TooltipContent></Tooltip></TooltipProvider>
                   <TooltipProvider><Tooltip><TooltipTrigger asChild>
-                    <Button variant={isArchiveMode ? "secondary" : "ghost"} size="icon" className="text-muted-foreground h-7 w-7" onClick={() => setIsArchiveMode(prev => !prev)} disabled={showArchived}>
+                    <Button aria-label={tr('Archivar hábitos')} variant={isArchiveMode ? "secondary" : "ghost"} size="icon" className="text-muted-foreground h-7 w-7" onClick={() => setIsArchiveMode(prev => !prev)} disabled={showArchived}>
                       <Archive className="h-4 w-4" />
                     </Button>
                   </TooltipTrigger><TooltipContent><p>{tr('Archivar hábitos')}</p></TooltipContent></Tooltip></TooltipProvider>
@@ -365,6 +365,7 @@ export default function HabitsView({ weekOffset }: { weekOffset: number }) {
                      <Button 
                         variant="ghost" 
                         size="icon" 
+                        aria-label={tr('Editar nombres')}
                         onClick={() => setIsEditing(!isEditing)}
                         className={cn(
                             'h-7 w-7', 

@@ -52,9 +52,9 @@ export default function GuestLinkOverlay() {
 
   const brought = result
     ? [
-        result.records > 0 ? tr('{records} registros', { records: result.records }) : '',
-        result.images > 0 ? tr('{images} imágenes', { images: result.images }) : '',
-        result.recordings > 0 ? tr('{recordings} grabaciones', { recordings: result.recordings }) : '',
+        result.records > 0 ? (result.records === 1 ? tr('1 registro') : tr('{length} registros', { length: result.records })) : '',
+        result.images > 0 ? (result.images === 1 ? tr('1 imagen') : tr('{count} imágenes', { count: result.images })) : '',
+        result.recordings > 0 ? (result.recordings === 1 ? tr('1 grabación') : tr('{recordings} grabaciones', { recordings: result.recordings })) : '',
       ].filter(Boolean)
     : [];
 

@@ -44,6 +44,17 @@ zona('Archivos sueltos');
   Date.now = real;
 }
 
+zona('El tamaño de todo (Ctrl y «+», «−» o 0)');
+{
+  equipoNuevo();
+  const { nextZoom } = await (await abrir()).de('lib/zoom');
+  const pasos = [1];
+  for (let i = 0; i < 6; i++) pasos.push(nextZoom(pasos.at(-1), '+'));
+  mirar('crece paso a paso y se detiene', pasos.join(' ') === '1 1.1 1.25 1.5 1.75 1.75 1.75', pasos);
+  mirar('se achica, y el 0 lo deja como siempre', nextZoom(1, '-') === 0.9 && nextZoom(0.8, '-') === 0.8 && nextZoom(1.5, '0') === 1 && nextZoom(1, '=') === 1.1);
+  mirar('las demás teclas no son para esto', nextZoom(1, 'z') === null && nextZoom(1, 'Control') === null);
+}
+
 zona('Colecciones y recursos');
 {
   equipoNuevo();

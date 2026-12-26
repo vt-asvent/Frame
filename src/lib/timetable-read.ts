@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { imageData } from '@/data/images';
 import { NubeAuthError, nubeCall, sessionProblemText, nubeVuelve } from '@/lib/nube';
 import { getSupabase } from '@/lib/supabase/client';
-import { localImageKey, readTimetables, tidyClasses, updateTimetable } from '@/lib/timetable';
+import { localImageKey, readTimetables, tidyClasses, updateTimetable, type Timetable } from '@/lib/timetable';
 import { linkAfterReading } from '@/lib/timetable-links';
 import { tr } from '@/lib/i18n';
 
@@ -35,12 +35,19 @@ export function useReading(id: string | null | undefined): boolean {
   return !!id && reading.has(id);
 }
 
+/** Algo que explica por qué no se leyó: su código en `ERRORS`. */
+class ReadError extends Error {
+  constructor(readonly why: string) {
+    super(why);
+  }
+}
+
 /** La foto reducida a 1600 px en JPEG (sin fondo transparente), en base64. */
 async function shrink(dataUrl: string): Promise<{ image: string; mime: string }> {
   const element = await new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error(tr('No se pudo abrir la imagen del horario.')));
+    img.onerror = () => reject(new ReadError('open'));
     img.src = dataUrl;
   });
   const scale = Math.min(1, 1600 / Math.max(element.naturalWidth, element.naturalHeight));
@@ -48,7 +55,7 @@ async function shrink(dataUrl: string): Promise<{ image: string; mime: string }>
   canvas.width = Math.max(1, Math.round(element.naturalWidth * scale));
   canvas.height = Math.max(1, Math.round(element.naturalHeight * scale));
   const context = canvas.getContext('2d');
-  if (!context) throw new Error(tr('No se pudo abrir la imagen del horario.'));
+  if (!context) throw new ReadError('open');
   context.fillStyle = '#ffffff';
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.drawImage(element, 0, 0, canvas.width, canvas.height);
@@ -63,7 +70,19 @@ const ERRORS: Record<string, () => string> = {
   not_configured: () => tr('El lector de horarios aún no está disponible. Inténtalo más tarde.'),
   busy: () => tr('El lector de horarios está muy ocupado ahora. Inténtalo en unos minutos.'),
   daily: () => tr('El lector de horarios ya no tiene lecturas libres hoy. Vuelve a partir de las {time}.', { time: nubeVuelve() }),
+  open: () => tr('No se pudo abrir la imagen del horario.'),
+  offline: () => tr('Sin conexión: vuelve a intentarlo cuando tengas internet.'),
+  photo: () => tr('La foto de este horario aún no llega a este dispositivo.'),
+  empty: () => tr('No se encontraron clases en la imagen. Prueba con una foto más nítida o añádelas a mano en «Semanal».'),
+  unknown: () => tr('No se pudo leer el horario.'),
 };
+
+/** Por qué no se leyó, en el idioma de quien lo mira. */
+export function readErrorText({ why, error }: Pick<Timetable, 'why' | 'error'>): string {
+  const problem = why?.startsWith('session:') ? why.slice(8) : null;
+  if (problem) return sessionProblemText(problem === 'ended' ? 'ended' : 'unverified');
+  return why && Object.hasOwn(ERRORS, why) ? ERRORS[why]() : (error ?? ERRORS.unknown());
+}
 
 /**
  * Lee (o vuelve a leer) las clases de un horario y las guarda en su ficha, con
@@ -76,26 +95,26 @@ export async function readTimetable(uid: string, id: string, courses: readonly {
   reading.add(id);
   window.dispatchEvent(new Event(READING_CHANGED));
   try {
-    if (!getSupabase() || !navigator.onLine) throw new Error(tr('Sin conexión: vuelve a intentarlo cuando tengas internet.'));
+    if (!getSupabase() || !navigator.onLine) throw new ReadError('offline');
     const photo = await imageData(localImageKey(uid, timetable), uid);
-    if (!photo) throw new Error(tr('La foto de este horario aún no llega a este dispositivo.'));
+    if (!photo) throw new ReadError('photo');
     // La sesión la resuelve nube.ts: sin cuenta aquí, cerrada en la nube, o sin poder comprobarla ahora.
     const response = await nubeCall('/app/horario', {
       body: JSON.stringify({ ...(await shrink(photo)), subjects: courses.map((course) => course.name.trim().slice(0, 80)).filter(Boolean).slice(0, 60) }),
     }).catch((error: unknown) => {
-      if (error instanceof NubeAuthError) throw new Error(error.problem === 'signed-out' ? ERRORS.account() : sessionProblemText(error.problem));
+      if (error instanceof NubeAuthError) throw new ReadError(error.problem === 'signed-out' ? 'account' : `session:${error.problem}`);
       return null;
     });
-    if (!response) throw new Error(tr('Sin conexión: vuelve a intentarlo cuando tengas internet.'));
+    if (!response) throw new ReadError('offline');
     const data = await response.json().catch(() => null);
     if (!response.ok) {
       // 404: el lector aún no está publicado.
       const code = response.status === 404 ? 'not_configured' : typeof data?.error === 'string' ? data.error : '';
-      throw new Error((ERRORS[code] ?? ERRORS.busy)());
+      throw new ReadError(Object.hasOwn(ERRORS, code) ? code : 'busy');
     }
     const classes = tidyClasses(Array.isArray(data?.classes) ? data.classes : []);
     if (classes.length === 0) {
-      throw new Error(tr('No se encontraron clases en la imagen. Prueba con una foto más nítida o añádelas a mano en «Semanal».'));
+      throw new ReadError('empty');
     }
     updateTimetable(uid, id, { classes, read: 'done' });
     const proposed: Record<string, string> = {};
@@ -105,8 +124,8 @@ export async function readTimetable(uid: string, id: string, courses: readonly {
     linkAfterReading(uid, classes, courses, proposed);
     return true;
   } catch (error) {
-    const message = error instanceof Error && error.message ? error.message : tr('No se pudo leer el horario.');
-    updateTimetable(uid, id, { read: 'failed', error: message });
+    const why = error instanceof ReadError ? error.why : 'unknown';
+    updateTimetable(uid, id, { read: 'failed', why, error: readErrorText({ why }) });
     return false;
   } finally {
     reading.delete(id);

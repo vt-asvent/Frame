@@ -406,7 +406,7 @@ export default function CompletedTasksView() {
                   {tr('al')}{' '}{format(week.end, tr('d \'de\' MMMM'), { locale: dateLocale() })}
                 </h3>
                 <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-bold text-primary">
-                  {week.tasks.length} {week.tasks.length === 1 ? tr('tarea') : tr('tareas')}
+                  {week.tasks.length} {week.tasks.length === 1 ? tr('tarea') : tr('tareas', { n: week.tasks.length })}
                 </span>
                 {weekMinutes > 0 && (
                   <span className="text-[10px] text-muted-foreground">
