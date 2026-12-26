@@ -109,6 +109,9 @@ const VERSIONS = 'versions';
 /** Cuánto se recuerda. Con algo más viejo decide la hora. */
 const VERSIONS_MS = 14 * 24 * 60 * 60 * 1000;
 const codeOf = (path: string): string => fingerprint(path).slice(-8);
+/** Sin las que ya no hace falta recordar. */
+const fresh = (codes: Record<string, Mark>, now: Iso): Record<string, Mark> =>
+  Object.fromEntries(Object.entries(codes).filter(([, { u }]) => parseInt(u ?? '', 36) > Date.parse(now) - VERSIONS_MS));
 const versionIn = (meta: SyncMeta, path: string, stamp: Iso | undefined): Version => versionOf(stamp, meta.collections[VERSIONS]?.[codeOf(path)]?.u);
 
 /**
@@ -226,6 +229,17 @@ function canonical(value: unknown): string {
     return `{${entries.join(',')}}`;
   }
   return JSON.stringify(value ?? null);
+}
+
+/** ¿Dicen lo mismo? Sin mirar el orden de los campos: la nube los devuelve en el suyo. */
+function equal(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return (a ?? null) === (b ?? null);
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, i) => equal(item, b[i]));
+  const [x, y] = [a as Record<string, unknown>, b as Record<string, unknown>];
+  for (const key in x) if (!equal(x[key], y[key])) return false;
+  for (const key in y) if (y[key] !== undefined && x[key] === undefined) return false;
+  return true;
 }
 
 const { imul } = Math; // aparte: en las pruebas (node:vm), buscar un global a cada letra tarda cien veces más
@@ -564,11 +578,11 @@ export function buildLocalState(uid: string, data: LocalSnapshot, now: Iso): Loc
       }
 
       // Lo que estaba y ya no está: lápida. También lo creado y borrado entre dos sincronizaciones: pudo viajar entre medias.
-      for (const id of new Set([...Object.keys(previous), ...Object.keys(edited)])) {
-        if (!seen.has(id)) marks[id] = { d: stamp(key, id, edited[id], null, stampOf(marks[id])) };
+      for (const ids of [previous, edited]) for (const id in ids) {
+        if (!seen.has(id) && (ids === previous || previous[id] === undefined)) marks[id] = { d: stamp(key, id, edited[id], null, stampOf(marks[id])) };
       }
       const spent = new Date(Date.parse(now) - ALONE_TTL_MS).toISOString();
-      for (const [id, mark] of Object.entries(marks)) if (mark.d && mark.d < spent) delete marks[id];
+      for (const id in marks) if (marks[id].d && marks[id].d! < spent) delete marks[id];
     } else {
       const [print, edit] = [printOf(data[key]), edits?.s[key]];
       if (first || base?.scalars[key] !== print || !meta.scalars[key] || edit) meta.scalars[key] = stamp(key, undefined, edit, print, meta.scalars[key]);
@@ -587,7 +601,7 @@ export function buildLocalState(uid: string, data: LocalSnapshot, now: Iso): Loc
   }
   if (hasOthers(uid)) {
     data = { ...data, [VERSIONS]: [] };
-    meta.collections[VERSIONS] = Object.fromEntries(Object.entries(codes).filter(([, { u }]) => parseInt(u!, 36) > ms(now) - VERSIONS_MS));
+    meta.collections[VERSIONS] = fresh(codes, now);
   }
   return { data, meta, v: 2, changed, mine, first };
 }
@@ -816,10 +830,12 @@ const indexOf = (records: unknown): Map<string, Record<string, unknown>> => {
 export function mergeStates(local: LocalState, remote: SyncState, now: Iso, edits: LocalEdits | null = null): SyncState {
   const merged: LocalSnapshot = {};
   const meta = emptyMeta();
-  const codes: Record<string, Mark> = {};
+  /** Las de la nube valen para lo que nadie tocó; de lo demás, la que salga. */
+  const codes: Record<string, Mark> = { ...remote.meta.collections[VERSIONS] };
   const cutoff = new Date(Date.parse(now) - TOMBSTONE_TTL_MS).toISOString();
   const keep = (path: string, version: Version) => {
-    if (version.sure && version.at > ms(now) - VERSIONS_MS) codes[codeOf(path)] = { u: encodeVersion(version) };
+    if (version.sure) codes[codeOf(path)] = { u: encodeVersion(version) };
+    else delete codes[codeOf(path)];
   };
 
   /** Lo de aquí contra lo de la nube. */
@@ -851,9 +867,12 @@ export function mergeStates(local: LocalState, remote: SyncState, now: Iso, edit
     } else if (local.first || !vo.sure || !vt.sure) [ahead, behind] = [vo.at >= vt.at, vt.at >= vo.at];
     else [ahead, behind] = [descends(vo, vt), descends(vt, vo)];
 
-    let out = theirs;
+    // Si dicen lo mismo, el texto de aquí: no hay nada que cambiar en el disco.
+    const twins = here.list === there.list && equal(here.record, there.record);
+    let out = twins ? { ...theirs, record: here.record } : theirs;
+    if (twins && ahead === behind && (ahead || !mine)) return out;
     if (ahead && behind) {
-      // La misma. Si no dicen lo mismo (a una le falta la mitad de un cambio), en todos los equipos la misma de las dos.
+      // La misma, y no dicen lo mismo (a una le falta la mitad de un cambio): en todos los equipos la misma de las dos.
       const text = ({ list, record }: Thing) => canonical([list, record]);
       if (newer(here.at, there.at) || (here.at === there.at && text(here) > text(there))) out = keepOurs();
     } else if (ahead) out = keepOurs();
@@ -902,18 +921,36 @@ export function mergeStates(local: LocalState, remote: SyncState, now: Iso, edit
       const [here, there] = [local, remote].map(({ data, meta }) => {
         const records = new Map(lists.map((list) => [list, indexOf(data[list])]));
         const thing = (id: string): Thing => {
-          const marks = Object.fromEntries(lists.flatMap((list) => (meta.collections[list]?.[id] ? [[list, meta.collections[list][id]]] : [])));
+          const marks: Record<string, Mark> = {};
+          const shown: string[] = [];
+          let at: Iso | undefined;
           // En dos a la vez (a medio pasar): donde se puso lo último; a la vez, cerrada.
-          const shown = lists.filter((one) => records.get(one)!.has(id));
-          const list = shown.reduce<string | null>((a, b) => (a !== null && newer(marks[a]?.u, marks[b]?.u) ? a : b), null);
-          return { list, record: list === null ? undefined : records.get(list)!.get(id), at: newestOf(Object.values(marks).map(stampOf)), marks, shown };
+          let list: string | null = null;
+          for (const one of lists) {
+            const mark = meta.collections[one]?.[id];
+            if (mark) {
+              marks[one] = mark;
+              if (newer(stampOf(mark), at)) at = stampOf(mark);
+            }
+            if (!records.get(one)!.has(id)) continue;
+            shown.push(one);
+            if (list === null || !newer(marks[list]?.u, mark?.u)) list = one;
+          }
+          return { list, record: list === null ? undefined : records.get(list)!.get(id), at, marks, shown };
         };
         return { records, thing, ids: lists.flatMap((list) => [...records.get(list)!.keys(), ...Object.keys(meta.collections[list] ?? {})]) };
       });
-      const done = new Map<string, Decided>();
+      const done = new Map<string, Pick<Decided, 'list' | 'record' | 'marks'>>();
       for (const id of new Set([...here.ids, ...there.ids])) {
         const path = pathOf(key, id);
         const [ours, theirs] = [here.thing(id), there.thing(id)];
+        // Lo de casi todas: nadie la tocó.
+        const still = !local.mine.has(path) && ours.shown!.length === 1 && theirs.shown!.length === 1 && ours.list === theirs.list
+          && lists.every((list) => ours.marks[list]?.u === theirs.marks[list]?.u && ours.marks[list]?.d === theirs.marks[list]?.d) && equal(ours.record, theirs.record);
+        if (still) {
+          done.set(id, ours);
+          continue;
+        }
         const out = clear(decide(key, path, lists, ours, theirs), lists, ours, theirs, now);
         done.set(id, out);
         keep(path, out.version);
@@ -972,7 +1009,7 @@ export function mergeStates(local: LocalState, remote: SyncState, now: Iso, edit
 
   if (keys.has(VERSIONS)) {
     merged[VERSIONS] = [];
-    meta.collections[VERSIONS] = codes;
+    meta.collections[VERSIONS] = fresh(codes, now);
   }
   return { data: merged, meta, v: 2 };
 }
