@@ -109,9 +109,18 @@ pub fn con_datos<'a, R: Runtime, M: Manager<R>>(
             return;
         }
         if let Some(orden) = pedido.uri().path().strip_prefix(RUTA) {
-            let cuerpo = std::str::from_utf8(pedido.body()).unwrap_or_default();
-            let hecho = pedir(cabecera("x-frame-llave").unwrap_or_default(), orden, cuerpo);
+            let llave = cabecera("x-frame-llave").unwrap_or_default();
             let otras: Vec<&str> = todas.iter().filter(|v| **v != quien).copied().collect();
+            if let (Some(puente), "trozo") = (PUENTE.get(), orden) {
+                let (hecho, cabeza) = puente.trozo(llave, pedido.body());
+                if hecho == "1" {
+                    decir(&app, &otras, "archivo", cabeza);
+                }
+                *respuesta.body_mut() = hecho.into_bytes().into();
+                return;
+            }
+            let cuerpo = std::str::from_utf8(pedido.body()).unwrap_or_default();
+            let hecho = pedir(llave, orden, cuerpo);
             if matches!(orden, "guardar" | "aligerar") && hecho.parse::<u64>().is_ok() {
                 en_ventanas(&app, &otras, &format!("window.__almacen&&window.__almacen.llega({hecho},{cuerpo})"));
             } else if hecho == "1" || matches!(orden, "pasar-archivos" | "adoptar-canciones") {

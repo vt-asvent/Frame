@@ -114,16 +114,22 @@ impl Puente {
             "libre" => return crate::disco::libre(self.almacen.raiz()).map(|n| n.to_string()).unwrap_or_default(),
             _ => Err(Falla::Lote),
         };
-        match hecho {
-            Ok(n) => n.to_string(),
-            Err(Falla::SinEspacio) => "espacio".into(),
-            Err(Falla::Disco) => "disco".into(),
-            Err(Falla::Lote) => "lote".into(),
-            Err(Falla::Viejo) => "viejo".into(),
-            Err(Falla::EnUso) => "en-uso".into(),
-            Err(Falla::Relevada) => "relevada".into(),
-        }
+        contestar(hecho)
     }
+}
+
+/// Un número si se hizo, o por qué no.
+fn contestar(hecho: Result<u64, Falla>) -> String {
+    match hecho {
+        Ok(n) => return n.to_string(),
+        Err(Falla::SinEspacio) => "espacio",
+        Err(Falla::Disco) => "disco",
+        Err(Falla::Lote) => "lote",
+        Err(Falla::Viejo) => "viejo",
+        Err(Falla::EnUso) => "en-uso",
+        Err(Falla::Relevada) => "relevada",
+    }
+    .into()
 }
 
 // ------------------------------------------------------------
@@ -145,16 +151,32 @@ impl Puente {
     fn archivo(&self, cuerpo: &str) -> Result<u64, Falla> {
         let mut lineas = cuerpo.splitn(3, '\n');
         let (camino, medidas, base64) = (lineas.next().ok_or(Falla::Lote)?, lineas.next().ok_or(Falla::Lote)?, lineas.next().unwrap_or_default());
+        let bytes = base64::engine::general_purpose::STANDARD.decode(base64).map_err(|_| Falla::Lote)?;
+        self.escribir(camino, medidas, &bytes)
+    }
+
+    /// Lo mismo que la orden «archivo», con los bytes tal cual detrás de sus dos líneas: la página lo manda sin quedarse
+    /// esperando. Contesta igual que [`Puente::pedir`], con esas dos líneas para decírselas a las demás ventanas.
+    pub fn trozo<'a>(&self, llave: &str, cuerpo: &'a [u8]) -> (String, &'a str) {
+        let salto = |desde: usize| cuerpo[desde..].iter().position(|b| *b == b'\n').map(|i| desde + i);
+        let Some((uno, dos)) = salto(0).and_then(|uno| Some((uno, salto(uno + 1)?))) else { return ("lote".into(), "") };
+        let Ok(cabeza) = std::str::from_utf8(&cuerpo[..dos]) else { return ("lote".into(), "") };
+        if !iguales(llave, &self.llave) {
+            return ("llave".into(), "");
+        }
+        (contestar(self.escribir(&cabeza[..uno], &cabeza[uno + 1..], &cuerpo[dos + 1..])), cabeza)
+    }
+
+    fn escribir(&self, camino: &str, medidas: &str, bytes: &[u8]) -> Result<u64, Falla> {
         let mut n = medidas.split(' ');
         let (desde, total, cuando) = (n.next().and_then(|t| t.parse::<u64>().ok()).ok_or(Falla::Lote)?, n.next().ok_or(Falla::Lote)?, n.next().and_then(|t| t.parse().ok()).unwrap_or(0));
-        let bytes = base64::engine::general_purpose::STANDARD.decode(base64).map_err(|_| Falla::Lote)?;
         let hasta = desde + bytes.len() as u64;
         let entero = match total.parse::<u64>() {
             Ok(total) if hasta > total => return Err(Falla::Lote),
             Ok(total) => hasta == total,
             Err(_) => false,
         };
-        self.sitio_nuevo(camino)?.escribir(desde, &bytes, entero.then_some(cuando))?;
+        self.sitio_nuevo(camino)?.escribir(desde, bytes, entero.then_some(cuando))?;
         Ok(entero.into())
     }
 

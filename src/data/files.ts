@@ -313,8 +313,9 @@ export class FileNotSaved extends Error {
     super(`archivo sin guardar: ${why}`);
   }
 }
-function order(what: string, head: string, base64 = ''): void {
-  const why = store()!.archivo(what, head, base64);
+const order = (what: string, head: string, base64 = ''): void => settle(store()!.archivo(what, head, base64));
+/** `why`: por qué no se hizo algo, o ''. */
+function settle(why: string): void {
   if (!why) return;
   if (why === 'espacio') announceNoSpace();
   throw new FileNotSaved(why);
@@ -358,10 +359,14 @@ const nameFor = (kind: FileKind, id: string, type: string, options: SaveOptions)
 
 async function write(kind: FileKind, id: string, person: string, data: Blob, options: SaveOptions): Promise<void> {
   const name = `${person}/${kind}/${nameFor(kind, id, data.type, options)}`;
+  // Lo que pesa (una canción) va sin que la pantalla espere cada trozo: setenta milisegundos, seis veces por segundo, se notan.
+  const inBackground = data.size > WRITE_CHUNK ? store()!.trozo : undefined;
   let from = 0;
   do {
     const piece = data.slice(from, from + WRITE_CHUNK);
-    order('archivo', `${name}\n${from} ${data.size} ${Math.round(options.at ?? Date.now())}`, await blobToBase64(piece));
+    const head = `${name}\n${from} ${data.size} ${Math.round(options.at ?? Date.now())}`;
+    if (inBackground) settle(await inBackground(head, await piece.arrayBuffer()));
+    else order('archivo', head, await blobToBase64(piece));
     from += piece.size;
   } while (from < data.size);
 }
@@ -386,11 +391,19 @@ export function saveFile(kind: FileKind, id: string, data: Blob, options: SaveOp
   });
 }
 
+/** De cuatro en cuatro bytes: de uno en uno, comparar una canción paraba la pantalla una décima de segundo. */
+function same(a: ArrayBuffer, b: ArrayBuffer): boolean {
+  const words = a.byteLength >> 2;
+  const [x, y] = [new Uint32Array(a, 0, words), new Uint32Array(b, 0, words)];
+  for (let i = 0; i < words; i++) if (x[i] !== y[i]) return false;
+  const [p, q] = [new Uint8Array(a, words * 4), new Uint8Array(b, words * 4)];
+  return p.every((byte, i) => byte === q[i]);
+}
 const sameBytes = async (a: Blob, b: Blob): Promise<boolean> => {
   if (a.size !== b.size) return false;
   for (let from = 0; from < a.size; from += READ_CHUNK) {
-    const [x, y] = await Promise.all([a, b].map(async (blob) => new Uint8Array(await blob.slice(from, from + READ_CHUNK).arrayBuffer())));
-    if (!x.every((byte, i) => byte === y[i])) return false;
+    const [x, y] = await Promise.all([a, b].map((blob) => blob.slice(from, from + READ_CHUNK).arrayBuffer()));
+    if (!same(x, y)) return false;
   }
   return true;
 };

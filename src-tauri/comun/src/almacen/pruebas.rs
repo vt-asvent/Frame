@@ -775,6 +775,24 @@ fn un_archivo_llega_a_trozos_y_nunca_hay_medio() {
 }
 
 #[test]
+fn un_trozo_que_llega_sin_esperar_entra_como_los_demas() {
+    let c = Carpeta::nueva();
+    let p = Puente::con_llave(Almacen::abrir(c.0.clone()), "k".into());
+    // Los bytes van tal cual: con saltos de línea, ceros y lo que no es texto.
+    let (uno, dos): (&[u8], &[u8]) = (&[0, b'\n', 255, 7], b"\n\n fin");
+    let pieza = |desde: usize, total: usize, bytes: &[u8]| [format!("{ANA}/cancion/c1.mp3\n{desde} {total} 1700000000123\n").as_bytes(), bytes].concat();
+    assert_eq!(p.trozo("otra", &pieza(0, 10, uno)).0, "llave");
+    assert_eq!(p.trozo("k", b"sin medidas").0, "lote");
+    assert_eq!(p.trozo("k", b"../fuera/cancion/x.mp3\n0 1 1\nx").0, "lote");
+    assert_eq!(p.trozo("k", &pieza(0, 10, uno)), ("0".into(), format!("{ANA}/cancion/c1.mp3\n0 10 1700000000123").as_str()));
+    assert_eq!(p.trozo("k", &pieza(9, 10, b"x")).0, "viejo");
+    assert_eq!(p.trozo("k", &pieza(4, 10, b"mas de la cuenta")).0, "lote");
+    assert_eq!(p.trozo("k", &pieza(4, 10, dos)), ("1".into(), format!("{ANA}/cancion/c1.mp3\n4 10 1700000000123").as_str()));
+    assert_eq!(dentro(&c, ANA, "cancion/c1.mp3"), [uno, dos].concat());
+    assert_eq!(lista(&c.caja(ANA))["cancion"]["c1.mp3"], (10, 1_700_000_000_123));
+}
+
+#[test]
 fn un_documento_conserva_su_nombre_y_lo_que_se_corrige_en_el() {
     let c = Carpeta::nueva();
     let nota = sitio(&c, &format!("{ANA}/documento/n1/Ensayo%20%C3%B1.docx"));

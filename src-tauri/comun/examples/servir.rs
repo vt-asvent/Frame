@@ -57,6 +57,17 @@ fn atender(mut quien: TcpStream, dist: PathBuf, puente: &Puente, lotes: &Lotes) 
             let vista = puente.ver(camino, trozo.as_deref());
             mas = vista.cabeceras().iter().filter(|(k, _)| *k != "content-type").map(|(k, v)| format!("{k}: {v}\r\n")).collect();
             (vista.estado, vista.tipo, vista.cuerpo)
+        } else if camino.strip_prefix(RUTA) == Some("trozo") {
+            let falla = FALLA.lock().unwrap().clone();
+            let (r, cabeza) = puente.trozo(cabeceras.get("x-frame-llave").map_or("", String::as_str), if matches!(falla.as_str(), "" | "mudo") { &cuerpo } else { &[] });
+            if falla == "mudo" {
+                return None;
+            }
+            if r == "1" {
+                lotes.0.lock().unwrap().push(("\"archivo\"".into(), format!("{cabeza:?}")));
+                lotes.1.notify_all();
+            }
+            (200, "text/plain", if falla.is_empty() { r } else { falla }.into_bytes())
         } else if let Some(orden) = camino.strip_prefix(RUTA) {
             let cuerpo = String::from_utf8(cuerpo).ok()?;
             let falla = FALLA.lock().unwrap().clone();

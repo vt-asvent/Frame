@@ -379,4 +379,19 @@
     },
     oye: oye,
   });
+  /** Un trozo de un archivo grande sin parar la página mientras se escribe: lo que hace `archivo`, en una promesa. En Android
+   *  no está: su motor no enseña al programa el cuerpo de las peticiones. */
+  if (!window.FrameAlmacen) api.trozo = function (cabeza, bytes) {
+    var c = new TextEncoder().encode(cabeza + '\n');
+    var cuerpo = new Uint8Array(c.length + bytes.byteLength);
+    cuerpo.set(c);
+    cuerpo.set(new Uint8Array(bytes), c.length);
+    return fetch('/__almacen/trozo', { method: 'POST', headers: { 'x-frame-llave': D.llave }, body: cuerpo })
+      .then(function (x) { return x.ok ? x.text() : ''; })
+      .catch(function () { return ''; })
+      .then(function (r) {
+        if (r === '1') oye('archivo', cabeza);
+        return r === '0' || r === '1' ? '' : r || 'disco';
+      });
+  };
 })();

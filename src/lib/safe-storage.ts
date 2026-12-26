@@ -43,6 +43,8 @@ interface NativeStore {
   ver(camino: string): string;
   /** Un cambio en los archivos: '' si quedó hecho, o por qué no. */
   archivo(orden: string, cabeza: string, base64: string): string;
+  /** Un trozo de un archivo grande, sin parar la página mientras se escribe. En Android no está. */
+  trozo?(cabeza: string, bytes: ArrayBuffer): Promise<string>;
   /** Algo que hizo otra ventana, o el programa por su cuenta. */
   oye(orden: string, cabeza: string): void;
 }
