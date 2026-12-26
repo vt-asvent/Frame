@@ -65,12 +65,10 @@ import { tr } from '@/lib/i18n';
 const BUCKET = 'user-images';
 const MANIFEST_KEY = 'syncedImages';
 /**
- * Por encima de esto, la imagen se reduce antes de subirla (2000 px, JPEG).
- * Era 3,5 MB: una foto del horario de 3 MB subía entera y con el Storage
- * gratuito (1 GB) cabían unos cientos de cuentas; además cada dispositivo la
- * bajaba entera (1.7.0). El original del equipo no se toca.
+ * Por encima de esto, lo que se sube es una copia en WebP de 2000 px como mucho: se ve igual y pesa la mitad. El almacén gratuito
+ * es de 1 GB para todas las cuentas, y una foto de horario al mes lo llenaba. El original del equipo no se toca.
  */
-const MAX_UPLOAD_BYTES = 500 * 1024;
+const MAX_UPLOAD_BYTES = 150 * 1024;
 /** Reintento tras un fallo: 2 min, 4, 8… hasta 1 h (con el Storage lleno no se insiste cada 2 min). */
 const RETRY_MS = 2 * 60 * 1000;
 const RETRY_MAX_MS = 60 * 60 * 1000;
@@ -172,7 +170,6 @@ function writeJson(key: string, value: unknown): void {
 // hasta la 1.5.7 / 1.0.10 ninguna imagen llegó a subirse.
 const objectPath = (uid: string, key: string, hash: string) => `${uid}/${encodeURIComponent(key)}.${hash}`;
 
-/** Una foto de móvil puede pesar 6 MB: se reduce a 2000 px en JPEG antes de subirla. */
 async function shrinkForUpload(blob: Blob): Promise<Blob> {
   if (blob.size <= MAX_UPLOAD_BYTES) return blob;
   const url = URL.createObjectURL(blob);
@@ -189,12 +186,9 @@ async function shrinkForUpload(blob: Blob): Promise<Blob> {
     canvas.height = Math.round(img.naturalHeight * scale);
     const context = canvas.getContext('2d');
     if (!context) return blob;
-    // JPEG no tiene transparencia: sin fondo, un PNG transparente salía negro.
-    context.fillStyle = '#ffffff';
-    context.fillRect(0, 0, canvas.width, canvas.height);
     context.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const out = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82));
-    return out && out.size < blob.size ? out : blob;
+    const out = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.85));
+    return out && out.type === 'image/webp' && out.size < blob.size * 0.9 ? out : blob;
   } finally {
     URL.revokeObjectURL(url);
   }

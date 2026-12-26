@@ -6,7 +6,7 @@ import { readCursor, sameInstant } from '@/lib/supabase/sync';
 import { wireWorking } from '@/lib/extensions/wire/relay';
 import { currentSyncIssues, subscribeSyncIssues, type SyncIssue } from '@/lib/sync-check';
 import { SYNC_DEEP_EVENT, SYNC_NOW_EVENT, getSyncStatus, subscribeSyncStatus } from '@/lib/sync-status';
-import { onPeerMessage, sendPeerMessage } from '@/lib/sync-peers';
+import { noteOther, onPeerMessage, sendPeerMessage } from '@/lib/sync-peers';
 import { deviceId } from '@/lib/sync-delta';
 import { APP_VERSION } from '@/lib/version';
 
@@ -435,6 +435,8 @@ export function startDevices(uid: string): () => void {
       if (cursor !== mine.cloudAt) seenCursor = cursor;
       cloudAt = cursor !== mine.cloudAt ? cursor : reply.cloudAt;
       show(reply.devices, { failed: false, skew: reply.skew });
+      const seen = reply.devices.filter((row) => row.device_id !== me && row.linked).map((row) => agoMs(row.last_seen, reply.skew));
+      if (seen.length > 0) noteOther(uid, Date.now() - Math.min(...seen));
       const own = reply.devices.find((row) => row.device_id === me);
       handleResync(own?.resync_at ?? null);
       if (own && !own.linked && own.unlinked_at) {

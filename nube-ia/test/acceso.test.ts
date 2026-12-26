@@ -1,8 +1,17 @@
 // La Biblioteca de las apps 1.9.2 a 1.9.6, y cómo se activa con el correo del colegio.
 import { describe, expect, it } from 'vitest';
 import { a, ALUMNA, COLEGIO, conCorreo, cuenta, ENVIADOS, hoy, LUIS, pdfDe, sesion, SIN_COMPROBAR, usarArnes } from './ayuda';
+import { hastaCuando } from '../src/lore-acceso';
 
 usarArnes();
+
+describe('Cuánto dura una activación', () => {
+  const dia = (texto: string) => new Date(hastaCuando(Date.parse(`${texto}T12:00:00-05:00`))).toISOString().slice(0, 10);
+  it('un año, y nunca acaba en plena convocatoria', () => {
+    expect([dia('2026-03-02'), dia('2026-10-13'), dia('2026-12-05')]).toEqual(['2027-03-02', '2027-10-13', '2027-12-05']);
+    expect([dia('2026-10-16'), dia('2026-11-10'), dia('2026-11-30')]).toEqual(['2027-12-01', '2027-12-01', '2027-12-01']);
+  });
+});
 
 describe('AK Lore: la Biblioteca', () => {
   const fila = (id: string, drive: string, extra: Partial<Record<string, unknown>> = {}) =>

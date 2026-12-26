@@ -2,8 +2,10 @@
 // Traduce la pila compacta de un error reportado (columna `stack` de
 // error_log) a archivos y líneas reales del código fuente.
 //
-//   node scripts/resolver-pila.mjs <versión> "<pila>"
-//   node scripts/resolver-pila.mjs 1.5.7 "at Xy (index-AbC123.js:12:3456)"
+//   node scripts/resolver-pila.mjs <versión> <archivo con la pila>
+//
+// La pila la escribe el equipo de cada persona, y cualquiera puede mandar una:
+// se lee de un archivo, nunca de la línea de órdenes, donde `$(…)` se ejecuta.
 //
 // Necesita los mapas que guardó scripts/mapas.ts al compilar esa
 // versión (carpeta sourcemaps/<versión>/).
@@ -15,12 +17,12 @@ import { SourceMapConsumer } from 'source-map-js';
 
 // La app que se compiló: la carpeta desde la que se llama.
 const root = existsSync('sourcemaps') ? '.' : join(dirname(fileURLToPath(import.meta.url)), '..');
-const [version, ...rest] = process.argv.slice(2);
-const stack = rest.join(' ');
-if (!version || !stack) {
-  console.error('Uso: node scripts/resolver-pila.mjs <versión> "<pila>"');
+const [version, file] = process.argv.slice(2);
+if (!/^\d+\.\d+\.\d+$/.test(version ?? '') || !file || !existsSync(file)) {
+  console.error('Uso: node scripts/resolver-pila.mjs <versión> <archivo con la pila>');
   process.exit(1);
 }
+const stack = readFileSync(file, 'utf8');
 
 const consumers = new Map();
 function consumerFor(file) {

@@ -17,7 +17,7 @@ import {
 import { cloudIso } from '@/lib/cloud-clock';
 import { onKeyChanged } from '@/lib/safe-storage';
 import { noteLocalEdits } from '@/lib/sync-merge';
-import { deliverPeerMessage, setPeerSender } from '@/lib/sync-peers';
+import { OTHERS_EVENT, deliverPeerMessage, hasOthers, noteOther, setPeerSender } from '@/lib/sync-peers';
 import { SYNC_DEEP_EVENT, markLiveChange } from '@/lib/sync-status';
 import { SYNC_NOW_EVENT } from '@/lib/sync-check';
 
@@ -38,7 +38,8 @@ import { SYNC_NOW_EVENT } from '@/lib/sync-check';
 //   3. RED DE SEGURIDAD. Al volver Frame al frente, al recuperar la conexión y
 //      con una sonda de pocos bytes: cada 30 s mientras el canal no está
 //      abierto; con él abierto, cada minuto (5 min oculta), porque los cambios
-//      ya llegan por él. Con fallos seguidos, cada vez más espaciada (1.7.0:
+//      ya llegan por él, y también en la cuenta de un solo equipo, que no abre
+//      canal (sync-peers.ts). Con fallos seguidos, cada vez más espaciada (1.7.0:
 //      con miles de equipos abiertos, la sonda de 30 s sola eran decenas de
 //      millones de peticiones al mes).
 //
@@ -143,7 +144,10 @@ export function startLiveSync(uid: string): () => void {
         ensureSyncKey(uid);
       }
       // Llegó algo de otro dispositivo: la interfaz viva relee el disco.
-      if (result.applied) window.dispatchEvent(new Event(CLOUD_APPLIED_EVENT));
+      if (result.applied) {
+        noteOther(uid);
+        window.dispatchEvent(new Event(CLOUD_APPLIED_EVENT));
+      }
       // Subimos algo nuevo: que los otros dispositivos lo traigan ya (o que
       // comprueben con la huella que ya lo tienen). Siempre por HTTP: un canal
       // que se cree abierto puede estar muerto (el celular tras la pantalla
@@ -311,7 +315,7 @@ export function startLiveSync(uid: string): () => void {
   let subscribedOnce = false;
   let lastConnectAt = 0;
   const connect = () => {
-    if (!supabase || stopped) return;
+    if (!supabase || stopped || !hasOthers(uid)) return; // sin otro equipo no hay a quién avisar
     try {
       channelReady = false;
       const next = supabase.channel(`frame-sync:${uid}`, { config: { broadcast: { self: false } } });
@@ -349,6 +353,10 @@ export function startLiveSync(uid: string): () => void {
     }
   };
   connect();
+  const onOthers = () => {
+    if (!channel) connect();
+  };
+  window.addEventListener(OTHERS_EVENT, onOthers);
 
   /** Canal nuevo (el viejo se suelta). Si el anterior se creó hace menos de
    *  5 s, se reintenta al cumplirse ese respiro si para entonces sigue sin
@@ -428,8 +436,8 @@ export function startLiveSync(uid: string): () => void {
   window.addEventListener(SYNC_NOW_EVENT, onNow);
   const probeEvery = () => {
     const visible = document.visibilityState === 'visible';
-    // Sin canal: visible cada 30 s, oculta cada 2 min (Android congela lo de fondo).
-    const base = channelReady ? (visible ? PROBE_READY_MS : PROBE_READY_HIDDEN_MS) : visible ? PROBE_MS : 4 * PROBE_MS;
+    // Sin canal, pero con otro equipo: visible cada 30 s, oculta cada 2 min (Android congela lo de fondo).
+    const base = channelReady || !hasOthers(uid) ? (visible ? PROBE_READY_MS : PROBE_READY_HIDDEN_MS) : visible ? PROBE_MS : 4 * PROBE_MS;
     // Con fallos seguidos (sesión caducada, base en solo lectura…), cada vez más
     // espaciada; un éxito, la conexión o volver a la ventana lo devuelven al ritmo normal.
     return failures > 0 ? Math.max(base, Math.min(PROBE_MAX_MS, PROBE_MS * 2 ** failures)) : base;
@@ -466,6 +474,7 @@ export function startLiveSync(uid: string): () => void {
     document.removeEventListener('visibilitychange', onVisible);
     window.removeEventListener('focus', onFocus);
     window.removeEventListener('online', onOnline);
+    window.removeEventListener(OTHERS_EVENT, onOthers);
     window.removeEventListener(SYNC_DEEP_EVENT, onDeep);
     window.removeEventListener(SYNC_NOW_EVENT, onNow);
     stopAuth?.();

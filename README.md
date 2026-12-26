@@ -60,7 +60,7 @@ node pruebas/todas.mjs        # todas las pruebas; GitHub las repite en cada pus
 node scripts/publicar.mjs     # compilar, publicar y comprobar desde fuera (sin argumentos, la ayuda)
 ```
 
-Cada fallo que una app informa se agrupa por huella en la nube; cada noche se convierte en una incidencia para quien mantiene Frame. `node scripts/resolver-pila.mjs <versión> "<pila>"` lo traduce a archivo y línea con los mapas de esa versión.
+Cada fallo que una app informa se agrupa por huella en la nube; cada noche se convierte en una incidencia para quien mantiene Frame. `node scripts/resolver-pila.mjs <versión> <archivo con la pila>` lo traduce a archivo y línea con los mapas de esa versión.
 
 ## Historia
 

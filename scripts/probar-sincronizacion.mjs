@@ -527,7 +527,8 @@ function skewedDate(offset) {
 const world = { shift: 0 };
 globalThis.Date = skewedDate(() => world.shift);
 
-function device(name, version = 'actual', { clockOffset = 0, disk = null } = {}) {
+/** `alone`: aún no sabe de ningún otro equipo de su cuenta (sync-peers.ts). */
+function device(name, version = 'actual', { clockOffset = 0, disk = null, alone = false } = {}) {
   // Cada equipo entra con su propia sesión (Dispositivos, 1.9.2); `jwt: false`, su llave ya no vale.
   const dev = { name, version, offline: false, asleep: false, session: crypto.randomUUID(), jwt: true, sessionDown: false, authListeners: new Set() };
   /** Un aviso de supabase-js sobre la sesión (TOKEN_REFRESHED, SIGNED_IN…). */
@@ -567,6 +568,7 @@ function device(name, version = 'actual', { clockOffset = 0, disk = null } = {})
   dev.frame = sandbox.frame;
   dev.read = (key) => sandbox.localStorage.getItem(key);
   dev.write = (key, text) => sandbox.localStorage.setItem(key, text);
+  if (version === 'actual' && !alone) dev.write(`syncOthers_${UID}`, String(Date.now() + clockOffset));
   alive.add(dev);
   return dev;
 }
@@ -2326,10 +2328,41 @@ async function onceBroken() {
   shutdown();
 }
 
+/** El plan gratis admite 200 canales a la vez: la cuenta de un solo equipo no ocupa ninguno. */
+async function onlyOne() {
+  console.log('\n▶ Un solo equipo en la cuenta, y luego otro');
+  resetWorld();
+  const laptop = device('laptop', 'actual', { alone: true });
+  load(laptop, { ...fixture(), imageRefs: [] });
+  laptop.frame.start();
+  laptop.frame.devices.start();
+  check(await settle(), 'se calma');
+  await sleep(6_500);
+  check(bus.of(laptop).length === 0 && cloud.devices.size === 1, `no abre canal (${bus.of(laptop).length})`);
+  const probes = cloud.probes;
+  await sleep(33_000);
+  check(cloud.probes === probes, `ni pregunta a la nube cada medio minuto (${cloud.probes - probes})`);
+  add(laptop, 'tasks', { id: 's1', title: 'Con un solo equipo', courseId: 'c1' });
+  check(await until(() => JSON.stringify(cloud.row?.data ?? {}).includes('Con un solo equipo'), 5_000), 'lo que cambia sube igual de rápido');
+
+  const phone = device('celular', 'actual', { alone: true });
+  phone.frame.start();
+  phone.frame.devices.start();
+  check(await until(() => !!find(phone, 'tasks', 's1'), 5_000), 'el equipo nuevo trae lo que hay');
+  check((await until(() => bus.of(phone).length === 1, 2_000)) !== null, 'y abre canal en el acto: la nube la escribió otro');
+  add(phone, 'tasks', { id: 's2', title: 'Desde el nuevo', courseId: 'c1' });
+  timing('el de siempre se entera del nuevo', await until(() => !!find(laptop, 'tasks', 's2'), 70_000));
+  check((await until(() => bus.of(laptop).length === 1, 2_000)) !== null, 'y desde entonces también tiene canal');
+  add(phone, 'tasks', { id: 's3', title: 'Ya en vivo', courseId: 'c1' });
+  const live = await until(() => !!find(laptop, 'tasks', 's3'), 5_000);
+  timing('lo siguiente, en vivo', live);
+  shutdown();
+}
+
 const started = Date.now();
-// --solo=dos|tres|playlists|relojes|cruces|fallos|convivencia|anterior|futuro|imagenes|corazon|recuperacion|dispositivos|referencia corre solo ese grupo.
+// --solo=uno|dos|tres|playlists|relojes|cruces|fallos|convivencia|anterior|futuro|imagenes|corazon|recuperacion|dispositivos|referencia corre solo ese grupo.
 const only = process.argv.find((arg) => arg.startsWith('--solo='))?.slice('--solo='.length);
-const groups = { dos: twoDevices, tres: threeDevices, playlists: playlistsAcross, relojes: clockSkew, cruces: crossed, fallos: onceBroken, convivencia: withOldVersion, anterior: withPrevious, futuro: futureKeys, imagenes: images, corazon: favorites, recuperacion: recovery, dispositivos: devicesAcross, grabaciones: recordingsAcross, referencia: oldPair };
+const groups = { uno: onlyOne, dos: twoDevices, tres: threeDevices, playlists: playlistsAcross, relojes: clockSkew, cruces: crossed, fallos: onceBroken, convivencia: withOldVersion, anterior: withPrevious, futuro: futureKeys, imagenes: images, corazon: favorites, recuperacion: recovery, dispositivos: devicesAcross, grabaciones: recordingsAcross, referencia: oldPair };
 for (const [name, run] of Object.entries(groups)) {
   if (only ? only === name : name !== 'referencia' || !process.argv.includes('--sin-referencia')) await run();
 }

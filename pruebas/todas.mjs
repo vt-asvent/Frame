@@ -23,7 +23,7 @@ for (const n of deCarpeta('pruebas')) if (!APARTE.has(n)) tareas.push([n, `prueb
 for (const n of deCarpeta('pruebas/modulos')) if (n !== 'entorno') tareas.push([`modulos/${n}`, `pruebas/modulos/${n}.mjs`]);
 for (const n of ['listas', 'relevo', 'wire', 'sesion', 'panel']) tareas.push([n, `scripts/probar-${n}.mjs`]);
 tareas.push(['relevo, controles', 'scripts/probar-relevo.mjs', '--controles']);
-for (const g of ['dos', 'tres', 'playlists', 'relojes', 'cruces', 'fallos', 'convivencia', 'anterior', 'futuro', 'imagenes', 'corazon', 'recuperacion', 'dispositivos', 'grabaciones'])
+for (const g of ['uno', 'dos', 'tres', 'playlists', 'relojes', 'cruces', 'fallos', 'convivencia', 'anterior', 'futuro', 'imagenes', 'corazon', 'recuperacion', 'dispositivos', 'grabaciones'])
   tareas.push([`sincronización, ${g}`, 'scripts/probar-sincronizacion.mjs', `--solo=${g}`]);
 if (conMovil) {
   tareas.push(['tipos de Android', TSC, '--noEmit', '-p', path.join(movil, 'tsconfig.json')], ['avisos-android', 'pruebas/avisos-android.mjs', movil]);

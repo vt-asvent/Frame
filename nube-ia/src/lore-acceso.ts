@@ -13,7 +13,7 @@
 // no lo nombra). Del correo institucional solo se guarda una huella con clave
 // (no se puede leer ni adivinar probando correos sin la clave de esta nube),
 // para contar cuántas cuentas activó: como mucho ACCOUNTS_PER_EMAIL. La
-// activación dura un año. Hace falta una cuenta de Frame con correo: un
+// activación dura un año (`hastaCuando`). Hace falta una cuenta de Frame con correo: un
 // invitado no puede activarla.
 //
 // El código lo envía un Apps Script de la cuenta de Asvent (LORE_MAIL_URL, con
@@ -37,6 +37,13 @@ export const SENDS_PER_HOUR = 3;
 export const SENDS_PER_DAY = 90;
 export const ACCOUNTS_PER_EMAIL = 2;
 export const ACCESS_DAYS = 365;
+
+/** Un año. Si acabara en plena convocatoria de exámenes (de mediados de octubre a noviembre), hasta que termine. */
+export function hastaCuando(now: number): number {
+  const fin = new Date(now + ACCESS_DAYS * 86_400_000);
+  const [mes, dia] = [fin.getUTCMonth(), fin.getUTCDate()];
+  return mes === 10 || (mes === 9 && dia >= 15) ? Date.UTC(fin.getUTCFullYear(), 11, 1, 5) : fin.getTime();
+}
 
 async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
@@ -184,7 +191,7 @@ export async function loreActivate(req: Request, env: Env, user: AppUser): Promi
   // El código vale una vez: quien lo borra es quien activa.
   const used = await env.DB.prepare('DELETE FROM lore_codigos WHERE owner = ? AND codigo = ? RETURNING owner').bind(user.owner, row.codigo).first<string>('owner');
   if (!used) return json({ error: 'expired' }, 410);
-  const until = now + ACCESS_DAYS * 86_400_000;
+  const until = hastaCuando(now);
   // El tope de cuentas por correo va dentro de la misma orden: dos activaciones a la vez no se cuelan las dos.
   const done = await env.DB.prepare(
     `INSERT INTO lore_accesos (owner, correo, since, expires)
