@@ -54,6 +54,8 @@ const codigoDe = (app) => (app === 'windows' ? { frame: git(RAIZ, 'rev-parse', '
 function compilar(app) {
   const donde = raizDe(app);
   for (const repo of app === 'windows' ? [RAIZ] : [RAIZ, MOVIL]) exigir(!sinGuardar(repo), `Hay cambios sin guardar en ${path.basename(repo)}: el acta diría un código que no es.`);
+  // La capa de Android vive en el repositorio privado, donde GitHub no la prueba: aquí, antes de compilar.
+  if (app === 'android') execFileSync(process.execPath, ['pruebas/todas.mjs', 'Android', 'avisos-android', 'comprobar'], { cwd: RAIZ, stdio: 'inherit' });
   const env = { ...process.env, CARGO_TERM_COLOR: 'never', NODE_OPTIONS: '--max-old-space-size=3072' };
   // Los mensajes de los paquetes de Rust llevan la ruta donde se compilaron: el nombre de usuario de esta laptop, 400 veces.
   const apodos = { [path.join(os.homedir(), '.cargo')]: 'cargo', [path.join(os.homedir(), '.rustup')]: 'rustup', [donde]: 'frame', [RAIZ]: 'frame' };
@@ -67,6 +69,9 @@ function compilar(app) {
   const extra = process.env.EXTRA?.split(' ') ?? [];
   const orden = app === 'windows' ? ['build', ...extra] : ['android', 'build', '--apk', '--target', 'aarch64', ...extra];
   execFileSync(process.execPath, [path.join(donde, 'node_modules/@tauri-apps/cli/tauri.js'), ...orden], { cwd: donde, env, stdio: 'inherit' });
+  // Sin acta no se publica: lo que sale de aquí, al menos, abre, guarda y encuentra lo guardado.
+  rmSync(actaDe(app), { force: true });
+  if (app === 'windows') execFileSync(process.execPath, [path.join(RAIZ, 'pruebas/programa.mjs'), path.join(RAIZ, 'src-tauri/target/release/frame.exe')], { cwd: RAIZ, stdio: 'inherit' });
   const bytes = readFileSync(artefactoDe(app));
   writeFileSync(actaDe(app), JSON.stringify({ version: versionDe(app), ...codigoDe(app), sha256: huella(bytes), peso: bytes.length, prueba: extra.length > 0 }, null, 1));
   di(`${path.basename(artefactoDe(app))} · ${bytes.length} bytes · ${huella(bytes)}`);
@@ -93,6 +98,21 @@ function certificadoDe(apk) {
   return /certificate SHA-256 digest: ([0-9a-f]{64})/.exec(dice)?.[1];
 }
 
+/** Las pruebas de GitHub sobre este mismo código, hasta que terminen: si alguna falla, no se publica. */
+async function probado(repo) {
+  const [, casa] = /github\.com[:/](.+?)(?:\.git)?$/.exec(git(repo, 'remote', 'get-url', 'origin'));
+  const commit = git(repo, 'rev-parse', 'HEAD');
+  for (let vez = 0; ; vez++) {
+    const { workflow_runs: pasos } = await github('GET', `/repos/${casa}/actions/runs?head_sha=${commit}&event=push&per_page=50`);
+    const mal = pasos.find((r) => r.status === 'completed' && !['success', 'skipped', 'neutral'].includes(r.conclusion));
+    exigir(!mal, `Las pruebas de ${casa} no pasaron con este código: ${mal?.html_url}`);
+    if (pasos.length ? pasos.every((r) => r.status === 'completed') : vez > 2 && !existsSync(path.join(repo, '.github/workflows/pruebas.yml'))) return;
+    exigir(vez < 120, `Las pruebas de ${casa} no terminan`);
+    if (vez === 0) di(`Espero a las pruebas de ${casa}`);
+    await new Promise((sigue) => setTimeout(sigue, 20_000));
+  }
+}
+
 /** Todo lo que tiene que cuadrar antes de que nadie vea nada. */
 async function listo(app) {
   const donde = raizDe(app), version = versionDe(app);
@@ -109,6 +129,7 @@ async function listo(app) {
     exigir(!sinGuardar(repo), `Hay cambios sin guardar en ${path.basename(repo)}`);
     git(repo, 'fetch', '--quiet', 'origin', 'main');
     exigir(git(repo, 'rev-parse', 'HEAD') === git(repo, 'rev-parse', 'origin/main'), `El código de ${path.basename(repo)} no está en main de GitHub`);
+    await probado(repo);
   }
   const artefacto = artefactoDe(app);
   exigir(existsSync(artefacto) && existsSync(actaDe(app)), `Falta compilar la ${version}: node scripts/publicar.mjs compilar ${app}`);

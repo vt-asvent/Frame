@@ -20,6 +20,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci --no-audit --no-fund
+      - run: npm run metricas
+        env: { VITE_SUPABASE_URL: 'https://ejemplo.supabase.co', VITE_SUPABASE_ANON_KEY: prueba }
       - run: node pruebas/todas.mjs
   pantalla:
     # Frame entera en un navegador, sobre el almacén de verdad: perder el trabajo, grabar, la música, cinco años de datos.
