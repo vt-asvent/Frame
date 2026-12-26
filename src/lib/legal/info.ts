@@ -208,6 +208,8 @@ ${A ? `Cada versión se instala como un archivo APK. Frame lo descarga por ti de
 
 **${appVersion} — ${releaseDate}**
 
+*2.0.7:* **pesa la cuarta parte menos**: la misma Frame, con todas sus funciones e imágenes, en una descarga de ${A ? '8,7 MB en lugar de 12,0' : '7,4 MB en lugar de 9,5'}${A ? '' : ' · **guardar música ya no para la pantalla**: al bajar canciones, al importarlas o la primera vez que se abre tras actualizar'}.
+
 *2.0.6:* **las tildes, siempre en su sitio**: en algunos equipos Frame podía abrirse leyendo mal las letras con tilde y la ñ («MatemÃ¡tica») y dejarlas así en tus otros dispositivos.
 
 *2.0.5:* **tus cifras, una sola cuenta**: los hábitos, la racha, las metas y los informes salen de las mismas reglas en todas las pantallas; cambiar los días de un hábito o archivarlo ya no reescribe lo que hiciste, un día de descanso no rompe la racha y el lápiz corrige los últimos siete días · **tus dispositivos se ponen de acuerdo**: si dos cambian lo mismo se junta campo por campo, y nada se pierde, se repite ni vuelve · **las fechas de entrega** no cambian de día si viajas o si un equipo tiene mal la hora · **el clima y el horario** enseñan lo de ahora: ni datos de hace días ni el mes que no toca · **más ligera** con mucha música y muchas tareas · **se lee mejor** y se maneja entera con el teclado: errores y avisos con más contraste, y Escape cierra una cosa cada vez${A ? ' · **Ajustes y Extensiones** se abren otra vez · **Atrás** cierra primero lo que esté abierto, y tocar un aviso abre su pantalla · **las grabaciones** quedan también en Documentos → Frame → Grabaciones' : ' · con la ventana estrecha, el menú tiene su botón'} · un recurso archivado se puede eliminar del todo · decenas de textos corregidos en los ocho idiomas.

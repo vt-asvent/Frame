@@ -1,6 +1,6 @@
 [package]
 name = "frame"
-version = "2.0.6"
+version = "2.0.7"
 description = "Sistema Operativo de Productividad"
 authors = ["Asvent <vt.asvent@gmail.com>"]
 edition = "2021"

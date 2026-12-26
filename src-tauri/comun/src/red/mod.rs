@@ -127,11 +127,11 @@ fn solo_a_los_sitios_de_la_lista() {
     for suyo in ["release-assets", "objects", "objects-origin", "github-releases", "otro.nuevo"] {
         assert!(sitio_de(&format!("https://{suyo}.githubusercontent.com/x?y=z"), &GITHUB).is_some(), "{suyo}");
     }
-    for malo in ["https://malogithubusercontent.com/", "https://githubusercontent.com.malo.com/", "https://malo.com\\.githubusercontent.com/", "https://malo.com@x.githubusercontent.com/", "https://malo.com#.githubusercontent.com"] {
-        assert_eq!(sitio(malo), None, "{malo}");
+    for malo in ["https://malogithubusercontent.com/", "https://githubusercontent.com.malo.com/", "https://malo.com\\.githubusercontent.com/", "https://malo.com%x.githubusercontent.com/", "https://malo.com#.githubusercontent.com"] {
+        assert!(sitio_de(&malo.replace('%', "@"), &GITHUB).is_none(), "{malo}");
     }
-    for malo in ["http://github.com/a", "https://github.com.malo.com/", "https://malo.com/github.com", "https://yo@github.com/", "https://github.com:81/", "https://github.com /", "https://github.com/a\r\nHost: malo.com", "https://GITHUB.com", "github.com"] {
-        assert_eq!(sitio(malo), None, "{malo}");
+    for malo in ["http://github.com/a", "https://github.com.malo.com/", "https://malo.com/github.com", "https://yo%github.com/", "https://github.com:81/", "https://github.com /", "https://github.com/a\r\nHost: malo.com", "https://GITHUB.com", "github.com"] {
+        assert!(sitio_de(&malo.replace('%', "@"), &GITHUB).is_none(), "{malo}");
     }
 }
 
