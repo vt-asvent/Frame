@@ -16,7 +16,7 @@ import {
   useWireStatus,
   wireConnection,
 } from '@/lib/extensions/wire/relay';
-import { noteSongRemoved, removedSongs } from '@/lib/extensions/wire/removed';
+import { handWireOver, noteLyrics, noteSongRemoved, removedSongs } from '@/lib/extensions/wire/removed';
 import { libraryKeys } from '@/lib/song-keys';
 
 (globalThis as unknown as Record<string, unknown>).wire = {
@@ -31,6 +31,8 @@ import { libraryKeys } from '@/lib/song-keys';
   togglePin,
   status: useWireStatus,
   wireConnection,
+  handWireOver,
+  noteLyrics,
   noteSongRemoved,
   removedSongs,
   libraryKeys,

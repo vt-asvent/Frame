@@ -375,7 +375,7 @@ export async function storeImportedSongs(
   library: Song[],
   owner: string,
   onProgress: (done: number, total: number, title: string) => void,
-  onBatch: (songs: Song[]) => Promise<void>,
+  onBatch: (songs: Song[]) => Promise<unknown>,
   shouldStop: () => boolean
 ): Promise<ImportOutcome> {
   const outcome: ImportOutcome = { imported: 0, lyrics: 0, covers: 0, cancelled: false, skipped: [], ids: new Map(plan.existing) };

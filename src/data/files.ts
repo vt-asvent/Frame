@@ -261,6 +261,15 @@ export async function readStored(kind: FileKind, id: string, who?: string | null
   }
   return { blob: new Blob(parts, { type }), name, at };
 }
+/** Cuánto mide y cuándo cambió, preguntándoselo al disco sin leerlo; null si ya no está. */
+export async function storedNow(kind: FileKind, id: string, who?: string | null): Promise<{ size: number; at: number } | null> {
+  const person = personOf(id, who);
+  const file = fileOf(kind, id, person);
+  const native = store();
+  if (!person || !file || !native) return null;
+  const answer = await fetch(`${native.ver(`${person}/${file.path}`)}?de=0&hasta=0`);
+  return answer.ok || answer.status === 416 ? { size: Number(answer.headers.get('x-total')), at: Number(answer.headers.get('x-cambio')) || file.at } : null;
+}
 export const readFile = async (kind: FileKind, id: string, who?: string | null, label?: string): Promise<Blob | null> =>
   (await readStored(kind, id, who, label))?.blob ?? null;
 

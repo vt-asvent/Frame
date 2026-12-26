@@ -379,12 +379,9 @@ async fn google_token_request(form: HashMap<String, String>) -> Result<serde_jso
     let status = resp.status();
     let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if !status.is_success() {
-        return Err(json
-            .get("error_description")
-            .or_else(|| json.get("error"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("Error de token de Google")
-            .to_string());
+        // El código y lo que lo explica: con «invalid_grant» se sabe que retiró el permiso, diga lo que diga el texto.
+        let said = |key: &str| json.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_string();
+        return Err(format!("{}: {}", said("error"), said("error_description")));
     }
     Ok(json)
 }

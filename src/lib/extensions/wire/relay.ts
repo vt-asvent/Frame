@@ -2,22 +2,22 @@ import { useSyncExternalStore } from 'react';
 import { authorizeDrive, refreshGoogleAccess, revokeGoogleToken } from '@/lib/google/auth';
 import { extKey, extRead, extWrite, onExtensionTeardown } from '@/lib/extensions/store';
 import { libraryKeys } from '@/lib/song-keys';
-import { fileIds, hasFile, readFile, saveFile } from '@/data/files';
+import { fileIds, FileNotSaved, hasFile, readFile, roomFor, saveFile } from '@/data/files';
 import { imageRecord, saveImage } from '@/data/images';
 import { blobToDataUrl } from '@/lib/data-url';
 import { entityOfImage, isEntityImageKey, readImageRefs, reconcileImageRefs, type ImageRef } from '@/lib/image-refs';
 import { activeProfileId, fingerprint, profilesOnDevice } from '@/lib/profile-scope';
 import { importLyrics, storedLyrics, type SongLyrics } from '@/lib/lyrics';
-import { hasAttachment, readAttachment, storeAttachmentCopy } from '@/data/attachments';
+import { attachmentState, readAttachment, storeAttachmentCopy } from '@/data/attachments';
 import { sendPeerMessage } from '@/lib/sync-peers';
 import { SYNC_RECHECK_EVENT } from '@/lib/sync-status';
 import { tr } from '@/lib/i18n';
 import { UNKNOWN_ARTIST } from '@/lib/enum-labels';
-import type { ArchivedNote, ArchivedTask, Note, Song, Task } from '@/types';
-import { Drive, DriveError, FOLDER_MIME, type DriveFile } from './drive';
-import { audioPresent, deleteSecret, getSecret, readSongFile, setSecret, storeSongFile, thisDeviceName } from './platform';
-import { planCycle, WEEK_MS, type DeviceRecord, type ItemKind, type LocalView, type RelayItem } from './plan';
-import { forgetAllRemoved, forgetRemovedSongs, removedSongs } from './removed';
+import type { ArchivedNote, ArchivedTask, LocalCalendarEvent, Note, Song, Task } from '@/types';
+import { Drive, DriveError, FOLDER_MIME, noDriveScope, type DriveFile } from './drive';
+import { audioPresent, deleteSecret, dropSongFile, getSecret, onMeteredNetwork, readSongFile, setSecret, storeSongFile, thisDeviceName } from './platform';
+import { parseUpdate, planCycle, updateKey, WEEK_MS, type DeviceRecord, type ItemKind, type LocalView, type RelayItem } from './plan';
+import { forgetAllRemoved, forgetRemovedSongs, lyricsMarks, noteLyrics, removedSongs } from './removed';
 
 // ============================================================
 // Wire: el relevo por Google Drive (1.7.3). Ver plan.ts para las reglas.
@@ -62,6 +62,19 @@ import { forgetAllRemoved, forgetRemovedSongs, removedSongs } from './removed';
 //  · El Drive del usuario no se llena: lo que espera en la carpeta tiene tope
 //    y siempre se deja espacio libre.
 //
+// 2.0.5: un objeto que falla no detiene a los demás.
+//
+//  · «No hay red» no es «este archivo no pasa»: el que falla descansa, cada vez
+//    más, y la vuelta sigue. Solo dos seguidos son la red.
+//  · Lo que no cabe en este equipo no se baja, y se dice. Con datos móviles, las
+//    canciones y las grabaciones esperan al wifi (salvo «Sincronizar ahora»).
+//  · Los documentos, antes que la música; y la música que espera a un equipo
+//    apagado no les cierra el paso.
+//  · Un adjunto en el que se sigue escribiendo vuelve a viajar cuando cambia, y
+//    la letra que se añade después también (`update`, ver plan.ts).
+//  · Cada canción que llega queda en la biblioteca en el acto.
+//  · Desconectar un equipo no desconecta a los demás.
+//
 // Lo prueba scripts/probar-relevo.mjs: este mismo archivo, con un Drive falso,
 // tres equipos y fallos provocados (cortes, 401, 429, 5xx, Drive lleno,
 // descargas truncadas, carpeta borrada o repetida, almacén perdido, relojes
@@ -88,6 +101,12 @@ const BACKLOG_MAX = 2 * 1024 * 1024 * 1024;
 const DRIVE_RESERVE = 300 * 1024 * 1024;
 /** Un objeto que llega mal tres veces seguidas descansa este rato. */
 const STUBBORN_REST_MS = 6 * 60 * 60 * 1000;
+/** Un documento en el que se está escribiendo no viaja a cada «Guardar»: espera a llevar este rato quieto. */
+const SETTLED_MS = 5 * 60_000;
+/** Con datos móviles, lo que pese más que esto espera al wifi, sea lo que sea. */
+const LIGHT = 10 * 1024 * 1024;
+/** Dos grabaciones con el mismo título y artista cuya duración difiere en más de esto (s) son distintas: la de estudio y la del directo. */
+const OTHER_TAKE_S = 10;
 /** Una ficha de datos sin canción (o repetida) se quita pasado este rato; antes puede ser una subida en curso. */
 const ORPHAN_META_MS = 60 * 60 * 1000;
 /** Una canción en Drive sin ficha de datos: pasado este rato, quien la tenga se la repone. */
@@ -97,19 +116,23 @@ const NETWORK_FAILS_SHOWN = 5;
 const HELLO_EVERY_MS = 10 * 60_000;
 /**
  * Versión del relevo que escribe cada equipo en su ficha. 1: hasta Frame 1.9.5. 2: desde la
- * 1.9.6 (Android 1.3.5). 3: desde la 2.0.0. El de la 1 tenía un fallo al recibir canciones con
- * cola pendiente (las bajaba otra vez, duplicadas): a un equipo así no se le envían canciones
- * hasta que se actualice. Los de la 1 y la 2 no conocen las grabaciones: no se les esperan.
+ * 1.9.6 (Android 1.3.5). 3: desde la 2.0.0. 4: desde la 2.0.5. El de la 1 tenía un fallo al
+ * recibir canciones con cola pendiente (las bajaba otra vez, duplicadas): a un equipo así no se
+ * le envían canciones hasta que se actualice. Los de la 1 y la 2 no conocen las grabaciones, ni
+ * los anteriores a la 4 las versiones nuevas de un adjunto: no se les esperan.
  */
-const RELAY_VERSION = 3;
+const RELAY_VERSION = 4;
 const SONGS_SAFE_FROM = 2;
 const RECORDINGS_FROM = 3;
+const UPDATES_FROM = 4;
 
 export interface WireConnection {
   email: string;
   connectedAt: string;
   /** Perfil de Frame que conectó este Drive (2.0.3): en este equipo solo releva para esa persona. */
   owner?: string;
+  /** El invitado que era al conectarlo: la carpeta de Drive aún lleva su marca. */
+  was?: string;
 }
 
 export interface WireItemView {
@@ -249,7 +272,7 @@ export async function openWireFor(): Promise<void> {
 /** Al eliminar una cuenta: si el Drive de aquí era suyo (o no se sabe de quién), se retira el permiso y se borra su llave. */
 export async function forgetWireOf(uids: Set<string>): Promise<void> {
   const saved = savedConnection();
-  if (saved && (!saved.owner || uids.has(saved.owner))) await disconnectWire();
+  if (saved && (!saved.owner || uids.has(saved.owner))) await disconnectWire(!!saved.owner);
   for (const uid of uids) extWrite(WIRE, stateName(await userTagOf(uid)), null);
 }
 
@@ -260,6 +283,16 @@ export const setWireRuntime = (on: boolean) => {
 };
 /** Este equipo manda y recibe por Wire: encendido, con su Drive conectado y sin que Google haya retirado el permiso. */
 export const wireWorking = (): boolean => runtimeOn && !!wireConnection() && !needsReauth;
+
+/** Un objeto falló: descansa cada vez más (la primera vez, nada; después 2, 4, 8… minutos, hasta 6 horas) y los demás siguen. */
+function rest(id: string): void {
+  const fails = (stubborn.get(id)?.fails ?? 0) + 1;
+  stubborn.set(id, { fails, until: fails > 1 ? Date.now() + Math.min(STUBBORN_REST_MS, PAUSE_STEP_MS * 2 ** (fails - 2)) : 0 });
+}
+const resting = (id: string): boolean => {
+  const until = stubborn.get(id)?.until ?? 0;
+  return until > Date.now() && until - Date.now() <= STUBBORN_REST_MS; // un reloj que retrocede no lo alarga
+};
 
 let access: { token: string; expiresAt: number } | null = null;
 /** Google ya no acepta la llave guardada: no se insiste hasta que el usuario vuelva a conectar. */
@@ -274,9 +307,12 @@ let vanished = 0;
 let refused = 0;
 
 const reauthText = () => tr('Google retiró el permiso: vuelve a conectar tu Drive.');
+/** Drive contestó que falta su permiso: tampoco se arregla insistiendo. */
+let noScope = false;
 
 function calm() {
   needsReauth = false;
+  noScope = false;
   pausedUntil = 0;
   pauseSteps = 0;
   networkFails = 0;
@@ -337,21 +373,37 @@ export async function confirmDriveAccount(grant: Awaited<ReturnType<typeof autho
   lastHello = 0;
 }
 
-/** Sale del relevo: quita la ficha de este equipo, retira el permiso y borra la llave. */
-export async function disconnectWire(): Promise<void> {
+/**
+ * Sale del relevo: quita la ficha de este equipo y borra la llave. El permiso de Google es el mismo para todos los equipos
+ * de la persona: solo se retira si no queda otro usándolo. `all`: se elimina la cuenta, y con ella la carpeta (a la papelera
+ * de su Drive) y el permiso.
+ */
+export async function disconnectWire(all = false): Promise<void> {
   stopped = true;
+  let last = all;
   try {
     const own = extRead<string | null>(WIRE, 'deviceFile', null);
-    if (own && !needsReauth) await new Drive(accessToken).remove(own);
+    const root = extRead<SavedRoot | null>(WIRE, 'root', null);
+    const drive = new Drive(accessToken);
+    if (root && !needsReauth) {
+      if (all) await drive.trash(root.id);
+      else {
+        const left = await drive.list(`'${root.id}' in parents and appProperties has { key='frameWire' and value='device' }`);
+        last = left.every((f) => f.id === own || f.appProperties.device === selfId);
+        if (own) await drive.remove(own);
+      }
+    }
   } catch {
     /* sin red: los demás dejarán de esperarlo en una semana */
   }
-  const refresh = await getSecret(WIRE, SECRET).catch(() => null);
+  const refresh = last ? await getSecret(WIRE, SECRET).catch(() => null) : null;
   if (refresh) await revokeGoogleToken(refresh).catch(() => undefined);
   await deleteSecret(WIRE, SECRET).catch(() => undefined);
   access = null;
   calm();
   mismatched.clear();
+  // Volver a conectar empieza de cero: también vuelve lo que se borró aquí. Lo fijado sigue fijado.
+  if (currentUserTag) extWrite(WIRE, stateName(currentUserTag), { known: [], declined: [], pins: readState(currentUserTag).pins, ids: {} } satisfies SavedState);
   for (const name of ['connection', 'deviceFile', 'root', 'lastRecord']) extWrite(WIRE, name, null);
   deviceCache.clear();
   recentUploads.clear();
@@ -359,7 +411,7 @@ export async function disconnectWire(): Promise<void> {
   stopped = false;
 }
 
-onExtensionTeardown(WIRE, disconnectWire);
+onExtensionTeardown(WIRE, () => disconnectWire());
 
 // ------------------------------------------------------------
 // Este equipo
@@ -413,12 +465,14 @@ function watchClock() {
 export interface WireContext {
   uid: string;
   songs: Song[];
-  addSongs: (songs: Song[]) => Promise<void>;
+  /** Devuelve cuántas entraron: una que ya estaba no entra. */
+  addSongs: (songs: Song[]) => Promise<number>;
   tasks: Task[];
   archivedTasks: ArchivedTask[];
   incompleteTasks: ArchivedTask[];
   notes: Note[];
   archivedNotes: ArchivedNote[];
+  localEvents: LocalCalendarEvent[];
 }
 
 const hashes = new Map<string, string>();
@@ -438,7 +492,6 @@ async function sha256Of(blob: Blob): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** Archivos de recursos que ya se vio que están aquí (leerlos para saberlo cuesta). */
 /** Imágenes propias (clave con su huella) que ya se vio que están aquí. */
 const imagesHere = new Set<string>();
 
@@ -473,11 +526,15 @@ interface Inventory {
   silent: Map<string, Song>;
   /** La clave con la que viaja cada canción de aquí. */
   ids: Record<string, string>;
-  attachments: Map<string, { taskName: string }>;
+  attachments: Set<string>;
   noteFiles: Map<string, Note>;
   images: Map<string, ImageRef>;
   /** Grabaciones con ficha aquí, por su clave «r:<id>». */
   recordings: Map<string, RecordingCard>;
+  /** De qué versión es lo que hay aquí de cada cosa que puede cambiar (adjuntos y letras): cuándo cambió. */
+  versions: Map<string, number>;
+  /** Claves de los adjuntos que son el archivo de la persona: lo que llegue no los pisa. */
+  live: Set<string>;
   /** Borrados del usuario ya recogidos en `view.declined`. */
   consumed: Set<string>;
   uid: string;
@@ -538,16 +595,30 @@ async function inventory(ctx: WireContext, deviceId: string, state: RelayState):
     songsByKey.set(key, song);
   }
 
-  const attachments = new Map<string, { taskName: string }>();
-  for (const task of [...ctx.tasks, ...ctx.archivedTasks, ...ctx.incompleteTasks]) {
-    for (const a of task.attachments ?? []) {
-      if (a.kind !== 'file') continue;
+  /** Lo que hay aquí de una versión dicha, para que los demás sepan si la suya es más vieja. `mine`: la puso la persona aquí. */
+  const versions = new Map<string, number>();
+  const versioned = (base: string, at: number, mine: boolean) => {
+    versions.set(base, at);
+    have.add(updateKey(base, at));
+    if (mine && Math.abs(Date.now() - at) > SETTLED_MS) uploadable.set(updateKey(base, at), 'update');
+  };
+  const marks = lyricsMarks(ctx.uid);
+  for (const [key, song] of songsByKey) if (marks[song.id]) versioned(key, marks[song.id], true);
+
+  const attachments = new Set<string>();
+  const live = new Set<string>();
+  for (const owner of [...ctx.tasks, ...ctx.archivedTasks, ...ctx.incompleteTasks, ...ctx.localEvents]) {
+    for (const a of owner.attachments ?? []) {
       const key = `a:${a.id}`;
-      attachments.set(key, { taskName: task.name });
-      if (await hasAttachment(a.id, ctx.uid).catch(() => false)) {
-        have.add(key);
-        uploadable.set(key, 'attachment');
-      }
+      if (a.kind !== 'file' || attachments.has(key)) continue;
+      attachments.add(key);
+      const here = await attachmentState(a.id, ctx.uid).catch(() => null);
+      if (!here) continue;
+      have.add(key);
+      if (here.live) live.add(key);
+      if (here.at === null) continue; // es el de la persona, y ahora no se deja leer: ni se pide otro ni se promete
+      uploadable.set(key, 'attachment');
+      versioned(key, here.at, here.live);
     }
   }
   const noteFiles = new Map<string, Note>();
@@ -627,6 +698,8 @@ async function inventory(ctx: WireContext, deviceId: string, state: RelayState):
     noteFiles,
     images,
     recordings,
+    versions,
+    live,
     consumed,
     uid: ctx.uid,
   };
@@ -672,8 +745,10 @@ function readState(userTag: string): RelayState {
   };
 }
 
-/** Guarda el estado. false si el almacenamiento no lo aceptó (lleno): nada debe darse por anotado. */
-function writeState(userTag: string, next: SavedState): boolean {
+/** Guarda el estado. false si el almacenamiento no lo aceptó (lleno): nada debe darse por anotado. Lo fijado lo decide la
+ *  persona, quizá a media vuelta: siempre es lo que haya ahora. */
+function writeState(userTag: string, state: Omit<SavedState, 'pins'>): boolean {
+  const next: SavedState = { known: state.known, declined: state.declined, pins: readState(userTag).pins, ids: state.ids };
   const text = JSON.stringify(next);
   extWrite(WIRE, stateName(userTag), next);
   return JSON.stringify(extRead<unknown>(WIRE, stateName(userTag), null)) === text;
@@ -761,12 +836,28 @@ async function resolveRoot(drive: Drive, userTag: string, deviceId: string): Pro
   return root.id;
 }
 
+/** Quien conectó este Drive era un invitado y ya es una cuenta: su carpeta y lo que sabía el relevo pasan a la cuenta. */
+async function adoptGuestRelay(drive: Drive, userTag: string): Promise<void> {
+  const connection = wireConnection();
+  if (!connection?.was) return;
+  const oldTag = await userTagOf(connection.was);
+  const roots = await drive.list(`mimeType = '${FOLDER_MIME}' and appProperties has { key='frameWire' and value='root' } and appProperties has { key='user' and value='${oldTag}' }`);
+  for (const root of roots) await drive.setProperties(root.id, { user: userTag });
+  const known = extRead<unknown>(WIRE, stateName(oldTag), null);
+  if (known && !extRead<unknown>(WIRE, stateName(userTag), null)) extWrite(WIRE, stateName(userTag), known);
+  extWrite(WIRE, stateName(oldTag), null);
+  if (roots[0]) extWrite(WIRE, 'root', { id: roots[0].id, user: userTag } satisfies SavedRoot);
+  const { was: _was, ...rest } = connection;
+  extWrite(WIRE, 'connection', rest);
+}
+
 async function leaveStrayRoot(drive: Drive, strayId: string, deviceId: string): Promise<void> {
   const children = await drive.list(`'${strayId}' in parents`);
   const latest = children.reduce((max, f) => Math.max(max, f.created, f.modified), 0);
-  // Nadie la toca desde hace más de una semana: lo que quede ya no lo espera nadie.
+  // Nadie la toca desde hace más de una semana: lo que quede ya no lo espera nadie. A la papelera: Frame solo ve lo que ella
+  // misma puso, y la persona pudo guardar algo suyo dentro.
   if (children.length === 0 || (clockOffset !== null && driveNow() - latest > WEEK_MS)) {
-    await drive.remove(strayId);
+    await drive.trash(strayId);
     return;
   }
   const ownItems = children.filter((f) => f.appProperties.frameWire === 'item' && f.appProperties.from === deviceId);
@@ -783,35 +874,42 @@ async function leaveStrayRoot(drive: Drive, strayId: string, deviceId: string): 
       (f.appProperties.frameWire === 'meta' && !usedByOthers.has(f.appProperties.key) && (ownKeys.has(f.appProperties.key) || stale(f)))
   );
   for (const file of doomed) await drive.remove(file.id);
-  if (doomed.length === children.length) await drive.remove(strayId);
+  if (doomed.length === children.length) await drive.trash(strayId);
 }
 
-const deviceCache = new Map<string, { modified: number; record: DeviceRecord; version: number }>();
+/** Lo que dice la ficha de otro equipo además de lo que decide el plan: su versión del relevo y cuánto dura cada canción suya. */
+interface PeerCard {
+  record: DeviceRecord;
+  version: number;
+  seconds: Map<string, number>;
+}
+const deviceCache = new Map<string, PeerCard & { modified: number }>();
 
-async function readDevices(drive: Drive, files: DriveFile[]): Promise<{ records: DeviceRecord[]; fileOf: Map<string, string>; versions: Map<string, number> }> {
+async function readDevices(drive: Drive, files: DriveFile[]): Promise<{ records: DeviceRecord[]; fileOf: Map<string, string>; peers: Map<string, PeerCard> }> {
   const records: DeviceRecord[] = [];
   const fileOf = new Map<string, string>();
-  const versions = new Map<string, number>();
+  const peers = new Map<string, PeerCard>();
   const strings = (value: unknown) => (Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : []);
   for (const file of files) {
     const cached = deviceCache.get(file.id);
-    let record = cached && cached.modified === file.modified ? cached.record : null;
-    let version = cached?.version ?? 1;
-    if (!record) {
+    let card: PeerCard | null = cached && cached.modified === file.modified ? cached : null;
+    if (!card) {
       try {
         const parsed = JSON.parse(await (await drive.download(file.id)).text());
         if (parsed && typeof parsed.id === 'string' && Array.isArray(parsed.have)) {
-          record = {
+          const have = strings(parsed.have);
+          const seconds: unknown[] = Array.isArray(parsed.seconds) ? parsed.seconds : [];
+          const record: DeviceRecord = {
             id: parsed.id,
             name: String(parsed.name ?? ''),
             // Cuándo lo dice Drive (su hora), no el reloj de aquel equipo.
             lastSeen: file.modified || Number(parsed.lastSeen) || 0,
-            have: strings(parsed.have),
+            have,
             declined: strings(parsed.declined),
             keep: strings(parsed.keep),
           };
-          version = Number(parsed.version) || 1;
-          deviceCache.set(file.id, { modified: file.modified, record, version });
+          card = { record, version: Number(parsed.version) || 1, seconds: new Map(have.flatMap((key, i) => (Number(seconds[i]) > 0 ? [[key, Number(seconds[i])] as const] : []))) };
+          deviceCache.set(file.id, { modified: file.modified, ...card });
         }
       } catch (error) {
         // Sin conexión no se decide nada con la mitad de las fichas: la vuelta se corta.
@@ -819,24 +917,26 @@ async function readDevices(drive: Drive, files: DriveFile[]): Promise<{ records:
         /* ficha ilegible o a medio escribir: se lee en la próxima vuelta */
       }
     }
-    if (!record) continue;
+    if (!card) continue;
+    const { record } = card;
     // Dos fichas del mismo equipo (una subida que se repitió): vale la más reciente.
     const twin = records.findIndex((other) => other.id === record.id);
     if (twin >= 0) {
       if (records[twin].lastSeen >= record.lastSeen) continue;
       records.splice(twin, 1);
     }
-    records.push(record);
+    // Una copia: lo que la vuelta le suma (lo que ese equipo no conoce) no puede quedarse en la que se guarda.
+    records.push({ ...record });
     fileOf.set(record.id, file.id);
-    versions.set(record.id, version);
+    peers.set(record.id, card);
   }
-  return { records, fileOf, versions };
+  return { records, fileOf, peers };
 }
 
 const toItem = (file: DriveFile): RelayItem | null => {
   const p = file.appProperties;
   if (p.frameWire !== 'item' || !p.key || !p.from) return null;
-  const kind = p.kind === 'song' || p.kind === 'attachment' || p.kind === 'note' || p.kind === 'image' || p.kind === 'recording' ? p.kind : null;
+  const kind = p.kind === 'song' || p.kind === 'attachment' || p.kind === 'note' || p.kind === 'image' || p.kind === 'recording' || p.kind === 'update' ? p.kind : null;
   if (!kind) return null;
   return {
     id: file.id,
@@ -848,6 +948,7 @@ const toItem = (file: DriveFile): RelayItem | null => {
     name: file.name,
     size: file.size,
     ...(file.sha256 ? { sha256: file.sha256 } : {}),
+    ...(p.at ? { at: parseInt(p.at, 36) } : {}),
   };
 };
 
@@ -865,6 +966,8 @@ interface SongMeta {
   duration?: number;
   isFavorite?: boolean;
   lyrics?: SongLyrics | null;
+  /** Cuándo la puso o la ajustó la persona. */
+  lyricsAt?: number;
 }
 
 /** Cómo se llama en Drive el audio de una canción. */
@@ -883,6 +986,7 @@ async function uploadSongMeta(drive: Drive, root: string, userTag: string, key: 
     ...(song.duration ? { duration: song.duration } : {}),
     ...(song.isFavorite ? { isFavorite: true } : {}),
     lyrics: await storedLyrics(song.id, song.owner).catch(() => null),
+    lyricsAt: lyricsMarks(song.owner ?? '')[song.id],
   };
   return drive.upload(
     { name: `${songDriveName(song)}.frame.json`, parents: [root], mimeType: 'application/json', appProperties: { frameWire: 'meta', key, user: userTag } },
@@ -961,6 +1065,7 @@ const steady = () => (typeof performance !== 'undefined' ? performance.now() : D
 export function forgetWireChecks(): void {
   imagesHere.clear();
   stubborn.clear();
+  tooHeavy.clear();
   pausedUntil = 0;
   pauseSteps = 0;
 }
@@ -993,7 +1098,7 @@ export async function runWireCycle(ctx: WireContext, forced = false): Promise<vo
   }
   // Google ya dijo que no a la llave: insistir no la cambia. Solo el usuario lo arregla.
   if (needsReauth) {
-    patch({ phase: 'error', reauth: true, error: reauthText(), transfer: null });
+    patch({ phase: 'error', reauth: true, error: noScope ? noDriveScope() : reauthText(), transfer: null });
     return;
   }
   // Sin red no se intenta (ni se cuenta como fallo): la siguiente vuelta llega sola.
@@ -1010,7 +1115,7 @@ export async function runWireCycle(ctx: WireContext, forced = false): Promise<vo
   try {
     watchClock();
     recordChanged = false;
-    const { moved, pending, warning } = await cycle(ctx);
+    const { moved, pending, warning } = await cycle(ctx, forced);
     pausedUntil = 0;
     pauseSteps = 0;
     networkFails = 0;
@@ -1027,9 +1132,10 @@ export async function runWireCycle(ctx: WireContext, forced = false): Promise<vo
     const message = error instanceof Error ? error.message : String(error);
     const kind = error instanceof DriveError ? error.kind : 'other';
     if (kind === 'auth') access = null; // la de acceso ya no vale: la siguiente vuelta pide otra
+    if (kind === 'auth' && message === noDriveScope()) needsReauth = noScope = true;
     if (needsReauth) {
-      patch({ phase: 'error', error: reauthText(), transfer: null, reauth: true });
-      note('error', reauthText());
+      patch({ phase: 'error', error: message, transfer: null, reauth: true });
+      note('error', message);
     } else if (kind === 'network') {
       // Un corte a media vuelta no es un problema que contar: se reintenta sola. Si no pasa, sí.
       networkFails += 1;
@@ -1046,7 +1152,8 @@ export async function runWireCycle(ctx: WireContext, forced = false): Promise<vo
       patch({ phase: 'idle', transfer: null });
       again = true;
     } else {
-      if (kind === 'rate' || kind === 'server') {
+      // También lo que Frame no conoce: repetirlo cada minuto y medio no lo arregla.
+      if (kind !== 'quota') {
         pauseSteps += 1;
         pausedUntil = Date.now() + Math.min(PAUSE_MAX_MS, PAUSE_STEP_MS * 2 ** (pauseSteps - 1));
       }
@@ -1086,10 +1193,16 @@ interface UploadBudget {
 }
 
 /** Una vuelta. Devuelve cuánto viajó, cuánto queda en cola y, si lo hay, un aviso que no la impidió. */
-async function cycle(ctx: WireContext): Promise<{ moved: number; pending: number; warning: string | null }> {
+async function cycle(ctx: WireContext, forced: boolean): Promise<{ moved: number; pending: number; warning: string | null }> {
   const drive = new Drive(accessToken);
+  /** Ordenar la carpeta es un extra: si algo no se deja quitar, se intenta en otra vuelta y esta sigue. */
+  const tidy = (work: Promise<void>) => work.catch((error) => {
+    if (breaksCycle(error)) throw error;
+    console.warn('Wire: algo no se dejó ordenar en Drive', error);
+  });
   const me = await device();
   const userTag = await userTagOf(ctx.uid);
+  await adoptGuestRelay(drive, userTag);
   currentUserTag = userTag;
   selfId = me.id;
   driveTag = (await hash(`frame-drive:${ctx.uid}:${(wireConnection()?.email ?? '').toLowerCase()}`)).slice(0, 12);
@@ -1107,7 +1220,7 @@ async function cycle(ctx: WireContext): Promise<{ moved: number; pending: number
 
   // Fichas de este equipo: una. Si hay más (una subida que se dio por perdida y llegó), queda la más reciente.
   const ownFiles = deviceFiles.filter((f) => f.appProperties.device === me.id).sort((a, b) => b.modified - a.modified);
-  for (const extra of ownFiles.slice(1)) await drive.remove(extra.id);
+  for (const extra of ownFiles.slice(1)) await tidy(drive.remove(extra.id));
   let ownFile: DriveFile | undefined = ownFiles[0];
   if (!ownFile) {
     // La lista no la trae: antes de poner otra, se pregunta por la que este equipo escribió.
@@ -1119,7 +1232,7 @@ async function cycle(ctx: WireContext): Promise<{ moved: number; pending: number
   const inv = await inventory(ctx, me.id, state);
   // Lo anotado (claves y borrados) se guarda ya: si la vuelta se corta más abajo, no se pierde.
   // Los borrados del usuario solo salen de su lista cuando consta que quedaron guardados.
-  const early: SavedState = { known: state.known, declined: [...inv.view.declined], pins: state.pins, ids: inv.ids };
+  const early = { known: state.known, declined: [...inv.view.declined], ids: inv.ids };
   if (writeState(userTag, early)) forgetRemovedSongs(ctx.uid, inv.consumed);
 
   const ownRecord = (): DeviceRecord => ({
@@ -1131,7 +1244,7 @@ async function cycle(ctx: WireContext): Promise<{ moved: number; pending: number
     keep: [...inv.view.keep].sort(),
   });
   // Antes de decidir nada con fechas hay que saber la hora de Drive: se la da al recibir la ficha.
-  if (clockOffset === null) ownFile = await writeOwnRecord(drive, root, userTag, ownRecord(), ownFile, true);
+  if (clockOffset === null) ownFile = await writeOwnRecord(drive, root, userTag, ownRecord(), ownFile, true, inv);
   inv.view.now = driveNow();
 
   // Fichas de datos de canciones: una por clave (la más nueva). Las que se
@@ -1142,7 +1255,7 @@ async function cycle(ctx: WireContext): Promise<{ moved: number; pending: number
     const key = meta.appProperties.key;
     const orphan = metas.has(key) || !items.some((i) => i.key === key);
     if (!orphan) metas.set(key, meta);
-    else if (driveNow() - meta.created > ORPHAN_META_MS) await drive.remove(meta.id);
+    else if (driveNow() - meta.created > ORPHAN_META_MS) await tidy(drive.remove(meta.id));
   }
   // Y al revés: una canción en Drive sin su ficha de datos no la puede recibir nadie como es
   // debido. Si este equipo la tiene, se la repone (pasado un rato: recién subida, puede que la
@@ -1152,7 +1265,8 @@ async function cycle(ctx: WireContext): Promise<{ moved: number; pending: number
     const song = inv.songsByKey.get(item.key);
     if (song) metas.set(item.key, await uploadSongMeta(drive, root, userTag, item.key, song));
   }
-  const { records, fileOf, versions } = await readDevices(drive, deviceFiles.filter((f) => f.appProperties.device !== me.id));
+  const { records, fileOf, peers } = await readDevices(drive, deviceFiles.filter((f) => f.appProperties.device !== me.id));
+  await splitTakes(inv, records, peers);
 
   for (const item of items) {
     if (inv.view.have.has(item.key)) continue;
@@ -1170,15 +1284,17 @@ async function cycle(ctx: WireContext): Promise<{ moved: number; pending: number
   // Un equipo con un relevo anterior no conoce las grabaciones: ni las baja ni las cuenta. Se le da por servido,
   // para que no se queden en Drive esperándole.
   const recordingKeys = [...items.filter((i) => i.kind === 'recording').map((i) => i.key), ...[...inv.view.uploadable].filter(([, kind]) => kind === 'recording').map(([key]) => key)];
+  const versionOf = (record: DeviceRecord) => peers.get(record.id)?.version ?? 1;
   if (recordingKeys.length > 0) {
-    for (const record of records) if ((versions.get(record.id) ?? 1) < RECORDINGS_FROM) record.declined = [...new Set([...record.declined, ...recordingKeys])];
+    for (const record of records) if (versionOf(record) < RECORDINGS_FROM) record.declined = [...new Set([...record.declined, ...recordingKeys])];
   }
+  settleUpdates(inv, records, versionOf, items);
   const plan = planCycle(inv.view, records, items);
   const names = new Map(records.map((r) => [r.id, r.name]));
   names.set(me.id, me.name);
   // Equipos activos con un relevo anterior (ver RELAY_VERSION): una canción que alguno de ellos
   // aún no tiene no se sube; la bajaría duplicada. Lo demás (adjuntos, imágenes) sí: eso lo recibía bien.
-  const old = plan.activeOthers.filter((r) => (versions.get(r.id) ?? 1) < SONGS_SAFE_FROM);
+  const old = plan.activeOthers.filter((r) => versionOf(r) < SONGS_SAFE_FROM);
   if (old.length > 0) {
     const wouldReach = (key: string) => old.some((r) => !r.have.includes(key) && !r.declined.includes(key));
     plan.upload = plan.upload.filter((job) => job.kind !== 'song' || !wouldReach(job.key));
@@ -1189,19 +1305,14 @@ async function cycle(ctx: WireContext): Promise<{ moved: number; pending: number
   // 1. Equipos que llevan más de una semana sin aparecer: dejan de esperarse.
   for (const gone of plan.dropDevices) {
     const id = fileOf.get(gone.id);
-    if (id) await drive.remove(id);
+    if (id) await tidy(drive.remove(id));
     note('info', tr('«{name}» lleva más de una semana sin conectarse: ya no se le espera.', { name: gone.name }));
   }
 
   // 2. Para siempre (corazón o fijado), o ya no.
   for (const { item, permanent } of plan.setPermanent) {
-    try {
-      await drive.setProperties(item.id, { permanent: permanent ? '1' : '0' });
-      item.permanent = permanent;
-    } catch (error) {
-      // Otro equipo lo quitó entre medias: nada que marcar.
-      if (!(error instanceof DriveError && error.kind === 'notFound')) throw error;
-    }
+    // Si otro equipo lo quitó entre medias, no hay nada que marcar.
+    await tidy(drive.setProperties(item.id, { permanent: permanent ? '1' : '0' }).then(() => void (item.permanent = permanent)));
   }
 
   // 3. Lo que ya tienen todos sale de Drive: del todo si sus bytes siguen en
@@ -1210,49 +1321,72 @@ async function cycle(ctx: WireContext): Promise<{ moved: number; pending: number
   const removed = new Set<string>();
   const forGood = new Set(plan.purge.map((item) => item.id));
   for (const item of plan.remove) {
+    if (resting(item.id)) continue;
     const drop = (id: string) => (forGood.has(item.id) ? drive.remove(id) : drive.trash(id));
-    await drop(item.id);
-    const meta = metas.get(item.key);
-    if (meta && !items.some((other) => other.key === item.key && other.id !== item.id && !plan.remove.includes(other))) await drop(meta.id);
+    try {
+      await drop(item.id);
+      const meta = metas.get(item.key);
+      if (meta && !items.some((other) => other.key === item.key && other.id !== item.id && !plan.remove.includes(other))) await drop(meta.id);
+    } catch (error) {
+      if (breaksCycle(error)) throw error;
+      rest(item.id);
+      note('error', tr('Drive no dejó quitar «{name}»: se intentará más tarde.', { name: item.name }));
+      continue;
+    }
     removed.add(item.id);
     recentUploads.delete(item.id);
     note('remove', tr('«{name}» ya está en todos tus equipos: salió de Drive.', { name: item.name }));
   }
 
-  // 4. Bajar lo que falta aquí.
+  // 4. Bajar lo que falta aquí. Uno que falla no detiene a los demás; dos seguidos son la red.
+  const metered = !forced && (await onMeteredNetwork());
+  const forWifi = (kind: ItemKind, size: number) => metered && (kind === 'song' || kind === 'recording' || size > LIGHT);
+  let waiting = 0;
+  let noRoom = false;
+  let cuts = 0;
+  const cut = (id: string, error: unknown) => {
+    if (!(error instanceof DriveError) || (error.kind !== 'network' && error.kind !== 'server')) throw error;
+    rest(id);
+    cuts += 1;
+    if (cuts > 1) throw error;
+  };
   let transfers = 0;
   let bytes = 0;
   let moved = 0;
   const arrived: Song[] = [];
-  try {
-    for (const item of plan.download) {
-      if (transfers >= MAX_TRANSFERS || bytes + item.size > MAX_BYTES) break;
-      if (item.size > MAX_FILE) continue;
-      const rest = stubborn.get(item.id);
-      if (rest && rest.until > Date.now() && rest.until - Date.now() <= STUBBORN_REST_MS) continue;
-      patch({ transfer: { name: item.name, direction: 'down' } });
-      const ok = await receive(drive, item, metas, inv, ctx, arrived);
-      if (ok) {
-        stubborn.delete(item.id);
-        inv.view.have.add(item.key);
-        inv.view.declined.delete(item.key);
-        transfers++;
-        bytes += item.size;
-        note('down', tr('«{name}» llegó de {device}.', { name: item.name, device: names.get(item.from) ?? tr('otro equipo') }));
-      }
+  const settle = async (song: Song): Promise<boolean> => {
+    if ((await ctx.addSongs([song])) === 0) return false;
+    arrived.push(song);
+    writeState(userTag, early);
+    rememberArrived([song]);
+    return true;
+  };
+  for (const item of plan.download) {
+    if (transfers >= MAX_TRANSFERS || bytes >= MAX_BYTES || noRoom) break;
+    if (item.size > MAX_FILE || resting(item.id)) continue;
+    if (forWifi(item.kind, item.size)) {
+      waiting++;
+      continue;
     }
-  } finally {
-    // Pase lo que pase con la vuelta, lo que ya entró entero queda en la biblioteca con su clave.
-    if (arrived.length > 0) {
-      const added = await ctx.addSongs(arrived).then(
-        () => true,
-        () => false
-      );
-      if (added) {
-        writeState(userTag, { ...early, ids: inv.ids });
-        rememberArrived(arrived);
-      }
+    if (!roomFor(item.size)) {
+      noRoom = true;
+      break;
     }
+    patch({ transfer: { name: item.name, direction: 'down' } });
+    bytes += item.size;
+    try {
+      if (!(await receive(drive, item, metas, inv, ctx, arrived, settle))) continue;
+    } catch (error) {
+      if (error instanceof FileNotSaved) noRoom = true; // los demás motivos no salen de `receive`
+      else cut(item.id, error);
+      continue;
+    }
+    cuts = 0;
+    stubborn.delete(item.id);
+    inv.view.have.add(item.key);
+    inv.view.declined.delete(item.key);
+    transfers++;
+    note('down', tr('«{name}» llegó de {device}.', { name: item.name, device: names.get(item.from) ?? tr('otro equipo') }));
   }
   moved += transfers;
   // Que el verificador y los avisos dejen de decir que la imagen es de otro equipo.
@@ -1263,12 +1397,14 @@ async function cycle(ctx: WireContext): Promise<{ moved: number; pending: number
   // 5. Subir lo que otro equipo no tiene (o lo que va para siempre), sin llenar el Drive.
   transfers = 0;
   bytes = 0;
-  let warning: string | null = null;
+  cuts = 0;
+  let warning: string | null = noRoom ? tr('No hay sitio en este equipo: Wire espera a que lo haya para seguir bajando.') : null;
+  if (warning) note('error', warning);
   const uploaded: RelayItem[] = [];
   if (plan.upload.length > 0) {
     const budget: UploadBudget = {
       room: Number.POSITIVE_INFINITY,
-      backlog: items.filter((i) => !removed.has(i.id) && !i.permanent).reduce((sum, i) => sum + i.size, 0),
+      backlog: items.filter((i) => i.kind === 'song' && !removed.has(i.id) && !i.permanent).reduce((sum, i) => sum + i.size, 0),
       full: false,
     };
     const about = await drive.about().catch((error) => {
@@ -1278,9 +1414,17 @@ async function cycle(ctx: WireContext): Promise<{ moved: number; pending: number
     if (about?.limit) budget.room = about.limit - about.usage - DRIVE_RESERVE;
     try {
       for (const job of plan.upload) {
-        if (transfers >= MAX_TRANSFERS || bytes >= MAX_BYTES || budget.full) break;
-        const sent = await send(drive, root, userTag, me.id, job, inv, budget);
-        if (sent) {
+        if (transfers >= MAX_TRANSFERS || bytes >= MAX_BYTES) break;
+        if (resting(job.key)) continue;
+        let sent: RelayItem | 'wifi' | null = null;
+        try {
+          sent = await send(drive, root, userTag, me.id, job, inv, budget, forWifi);
+          cuts = 0;
+        } catch (error) {
+          cut(job.key, error);
+        }
+        if (sent === 'wifi') waiting++;
+        else if (sent) {
           uploaded.push(sent);
           recentUploads.set(sent.id, { item: sent, at: steady() });
           transfers++;
@@ -1294,16 +1438,17 @@ async function cycle(ctx: WireContext): Promise<{ moved: number; pending: number
       budget.full = true;
     }
     if (budget.full) {
-      warning = tr('Tu Google Drive está casi lleno: Wire espera a que haya espacio para seguir subiendo.');
+      warning ??= tr('Tu Google Drive está casi lleno: Wire espera a que haya espacio para seguir subiendo.');
       note('error', warning);
     }
   }
   moved += uploaded.length;
+  if (waiting > 0) note('info', tr('Con datos móviles, las canciones y las grabaciones esperan al wifi. «Sincronizar ahora» no espera.'));
 
   // 6. La ficha de este equipo.
   const record = ownRecord();
   try {
-    await writeOwnRecord(drive, root, userTag, record, ownFile);
+    await writeOwnRecord(drive, root, userTag, record, ownFile, false, inv);
   } catch (error) {
     // Con el Drive lleno puede no caber ni la ficha: se reintenta en la próxima vuelta.
     if (!(error instanceof DriveError && error.kind === 'quota')) throw error;
@@ -1312,9 +1457,8 @@ async function cycle(ctx: WireContext): Promise<{ moved: number; pending: number
   // Las claves, solo de canciones que siguen aquí (o acaban de llegar).
   const alive = new Set([...ctx.songs, ...arrived].map((song) => song.id));
   writeState(userTag, {
-    known: record.have.filter((key) => !isSongItem(key)),
+    known: record.have.filter((key) => !isSongItem(key) && !parseUpdate(key)),
     declined: record.declined,
-    pins: readState(userTag).pins,
     ids: Object.fromEntries(Object.entries(inv.ids).filter(([id]) => alive.has(id))),
   });
 
@@ -1328,7 +1472,7 @@ async function cycle(ctx: WireContext): Promise<{ moved: number; pending: number
       songs: inv.songsByKey.size,
       files: [...inv.view.uploadable.values()].filter((k) => k !== 'song').length,
     },
-    pendingUp: after.upload.length,
+    pendingUp: after.upload.filter((job) => !tooHeavy.has(job.key)).length,
     pendingDown: after.download.length,
     items: live
       .sort((a, b) => b.created - a.created)
@@ -1351,14 +1495,16 @@ async function cycle(ctx: WireContext): Promise<{ moved: number; pending: number
   return { moved, pending: after.upload.length + after.download.length, warning };
 }
 
-async function writeOwnRecord(drive: Drive, root: string, userTag: string, record: DeviceRecord, existing: DriveFile | undefined, force = false): Promise<DriveFile | undefined> {
+async function writeOwnRecord(drive: Drive, root: string, userTag: string, record: DeviceRecord, existing: DriveFile | undefined, force: boolean, inv: Inventory): Promise<DriveFile | undefined> {
   if (stopped || !wireConnection()) return existing;
   const digest = await hash(JSON.stringify({ ...record, lastSeen: 0 }));
   const lastWritten = extRead<{ digest: string; at: number } | null>(WIRE, 'lastRecord', null);
   const age = lastWritten ? Date.now() - lastWritten.at : -1;
   // Igual que la última y reciente: no hace falta. (Una edad negativa es un reloj que retrocedió: se escribe.)
   if (!force && existing && lastWritten?.digest === digest && age >= 0 && age < HEARTBEAT_MS) return existing;
-  const body = new Blob([JSON.stringify({ ...record, version: RELAY_VERSION })], { type: 'application/json' });
+  // Lo que dura cada canción, en el orden de `have`: el título y el artista no bastan para saber que es la misma.
+  const seconds = record.have.map((key) => Math.round(inv.songsByKey.get(key)?.duration ?? 0));
+  const body = new Blob([JSON.stringify({ ...record, seconds, version: RELAY_VERSION })], { type: 'application/json' });
   const create = () =>
     drive.upload(
       { name: `Equipo · ${safeName(record.name)}.json`, parents: [root], mimeType: 'application/json', appProperties: { frameWire: 'device', device: record.id, user: userTag } },
@@ -1382,19 +1528,84 @@ async function writeOwnRecord(drive: Drive, root: string, userTag: string, recor
   return file;
 }
 
+/**
+ * Qué versiones nuevas (`update`, plan.ts) esperan todavía a alguien. Para el plan están servidos quien ya tiene esa o una más
+ * nueva, quien aún no tiene lo de antes (recibirá primero eso) y quien lleva una Frame que no las conoce.
+ */
+function settleUpdates(inv: Inventory, records: DeviceRecord[], versionOf: (record: DeviceRecord) => number, items: RelayItem[]): void {
+  const wanted = [...new Set([...items.filter((i) => i.kind === 'update').map((i) => i.key), ...inv.view.uploadable.keys()])].flatMap((key) => {
+    const update = parseUpdate(key);
+    return update ? [{ key, ...update }] : [];
+  });
+  if (wanted.length === 0) return;
+  const newest = new Map<string, number>();
+  for (const { base, at } of wanted) newest.set(base, Math.max(at, newest.get(base) ?? 0));
+  const theirs = records.map((record) => {
+    const have = new Set(record.have);
+    const at = new Map<string, number>();
+    for (const update of record.have.flatMap((key) => parseUpdate(key) ?? [])) at.set(update.base, Math.max(update.at, at.get(update.base) ?? 0));
+    return { record, reached: (base: string) => (versionOf(record) < UPDATES_FROM || !have.has(base) ? Infinity : (at.get(base) ?? 0)) };
+  });
+  for (const { key, base, at } of wanted) {
+    const current = at === newest.get(base);
+    if (!current) inv.view.uploadable.delete(key);
+    if (!current || inv.live.has(base) || !inv.view.have.has(base) || (inv.versions.get(base) ?? 0) >= at) inv.view.have.add(key);
+    for (const { record, reached } of theirs) if (!current || reached(base) >= at) record.declined = [...record.declined, key];
+  }
+}
+
+/**
+ * El mismo título y el mismo artista, y otra canción: la de estudio aquí y la del directo allí. La más larga pasa a llevar una
+ * clave suya, y así cada equipo recibe la del otro en vez de creer que ya la tiene.
+ */
+async function splitTakes(inv: Inventory, records: DeviceRecord[], peers: Map<string, PeerCard>): Promise<void> {
+  for (const [key, song] of [...inv.songsByKey]) {
+    const mine = Math.round(song.duration ?? 0);
+    const longer = mine > 0 && records.some((record) => {
+      const theirs = peers.get(record.id)?.seconds.get(key) ?? 0;
+      return theirs > 0 && mine - theirs > OTHER_TAKE_S;
+    });
+    if (!longer) continue;
+    const own = `${SONG}${await hash(`${key}${PART}${mine}`)}`;
+    if (inv.view.have.has(own)) continue;
+    inv.ids[song.id] = own;
+    inv.songsByKey.delete(key);
+    inv.songsByKey.set(own, song);
+    inv.view.uploadable.delete(key);
+    inv.view.uploadable.set(own, 'song');
+    if (inv.view.keep.delete(key)) inv.view.keep.add(own);
+    inv.view.have.delete(key);
+    inv.view.have.add(own);
+  }
+}
+
 /** Baja un objeto y comprueba que llegó entero. null: llegó mal (se reintenta en otra vuelta). */
 async function fetchVerified(drive: Drive, item: RelayItem): Promise<Blob | null> {
-  const blob = await drive.download(item.id);
+  const blob = await drive.download(item.id, item.size);
   const whole = (item.size <= 0 || blob.size === item.size) && (!item.sha256 || blob.size > VERIFY_HASH_MAX || (await sha256Of(blob)) === item.sha256);
   if (whole) return blob;
-  const fails = (stubborn.get(item.id)?.fails ?? 0) + 1;
-  stubborn.set(item.id, { fails, until: fails >= 3 ? Date.now() + STUBBORN_REST_MS : 0 });
+  rest(item.id);
   note('error', tr('«{name}» llegó incompleto: se vuelve a intentar.', { name: item.name }));
   return null;
 }
 
-/** Trae un objeto del relevo y lo mete en Frame. false si aún no se puede. */
-async function receive(drive: Drive, item: RelayItem, metas: Map<string, DriveFile>, inv: Inventory, ctx: WireContext, arrived: Song[]): Promise<boolean> {
+/** Siempre el mismo id para la misma canción: si Frame se cierra con el audio guardado y la ficha sin poner, la vuelta siguiente
+ *  lo pisa en vez de dejar otro suelto. */
+async function idOfArrival(uid: string, key: string): Promise<string> {
+  const h = await hash(`${uid}:${key}`);
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+/** Trae un objeto del relevo y lo mete en Frame. false si aún no se puede. `settle`: pone la canción en la biblioteca. */
+async function receive(
+  drive: Drive,
+  item: RelayItem,
+  metas: Map<string, DriveFile>,
+  inv: Inventory,
+  ctx: WireContext,
+  arrived: Song[],
+  settle: (song: Song) => Promise<boolean>
+): Promise<boolean> {
   try {
     if (item.kind === 'song') {
       const metaFile = metas.get(item.key);
@@ -1414,12 +1625,14 @@ async function receive(drive: Drive, item: RelayItem, metas: Map<string, DriveFi
         inv.view.uploadable.set(item.key, 'song');
         return true;
       }
-      const taken = new Set([...ctx.songs, ...arrived].map((s) => s.fileName.toLowerCase()));
+      const here = [...ctx.songs, ...arrived];
+      const taken = new Set(here.map((s) => s.fileName.toLowerCase()));
+      const id = await idOfArrival(ctx.uid, item.key);
       const original = typeof meta.fileName === 'string' && meta.fileName ? meta.fileName : item.name;
       let fileName = original;
       for (let n = 2; taken.has(fileName.toLowerCase()); n++) fileName = original.replace(/(\.[^.]+)?$/, ` (${n})$1`);
       const song: Song = {
-        id: crypto.randomUUID(),
+        id: here.some((s) => s.id === id) ? crypto.randomUUID() : id,
         title: typeof meta.title === 'string' && meta.title ? meta.title : item.name,
         artist: typeof meta.artist === 'string' ? meta.artist : '',
         album: typeof meta.album === 'string' ? meta.album : '',
@@ -1430,26 +1643,54 @@ async function receive(drive: Drive, item: RelayItem, metas: Map<string, DriveFi
         owner: ctx.uid,
       };
       await storeSongFile(song, new File([blob], fileName, { type: blob.type || 'audio/mpeg' }));
-      if (meta.lyrics) await importLyrics(song.id, meta.lyrics, ctx.uid).catch(() => undefined);
+      // En la biblioteca en el acto: a media tanda, un cierre no deja audios sin canción.
       inv.ids[song.id] = item.key;
-      arrived.push(song);
+      const entered = await settle(song).catch(() => null);
+      if (!entered) {
+        delete inv.ids[song.id];
+        await dropSongFile(song.id, ctx.uid).catch(() => undefined);
+        if (entered === null) throw new FileNotSaved('espacio');
+        return false;
+      }
+      inv.songsByKey.set(item.key, song);
+      if (meta.lyrics) await importLyrics(song.id, meta.lyrics, ctx.uid).catch(() => undefined);
+      if (meta.lyricsAt) noteLyrics(ctx.uid, song.id, meta.lyricsAt);
       return true;
     }
     if (item.kind === 'image') {
       const [, imageKey, h] = parseImageKey(item.key) ?? [];
-      const current = imageKey ? readImageRefs(ctx.uid).find((r) => r.id === imageKey) : undefined;
-      if (!imageKey || current?.kind !== 'own' || current.h !== h) return false;
-      const dataUrl = await blobToDataUrl(await drive.download(item.id));
+      const wanted = () => readImageRefs(ctx.uid).find((r) => r.id === imageKey && r.kind === 'own' && r.h === h);
+      if (!imageKey || !wanted()) return false;
+      const dataUrl = await blobToDataUrl(await drive.download(item.id, item.size));
       // La huella de la imagen ya dice si llegó entera.
-      if ((await fingerprint(dataUrl)) !== h) return false;
+      if ((await fingerprint(dataUrl)) !== h) {
+        rest(item.id);
+        return false;
+      }
+      // Mientras bajaba, la persona pudo poner otra: manda la suya.
+      const current = wanted();
+      if (!current) return false;
       await saveImage(imageKey, dataUrl, { who: ctx.uid, fromSync: true, at: current.at });
       imagesHere.add(item.key);
       return true;
     }
     const blob = await fetchVerified(drive, item);
     if (!blob) return false;
-    if (item.kind === 'attachment') {
-      await storeAttachmentCopy(item.key.slice(2), new File([blob], item.name, { type: blob.type }), ctx.uid);
+    const update = item.kind === 'update' ? parseUpdate(item.key) : null;
+    if (item.kind === 'attachment' || update?.base.startsWith('a:')) {
+      const base = update?.base ?? item.key;
+      if (inv.live.has(base)) return false;
+      const at = update?.at ?? item.at ?? item.created;
+      await storeAttachmentCopy(base.slice(2), new File([blob], item.name, { type: blob.type, lastModified: at }), ctx.uid, !!update);
+      inv.versions.set(base, at);
+      inv.view.have.add(updateKey(base, at));
+      return true;
+    }
+    if (update) {
+      const song = inv.songsByKey.get(update.base);
+      if (!song) return false;
+      await importLyrics(song.id, JSON.parse(await blob.text()) as SongLyrics, ctx.uid);
+      noteLyrics(ctx.uid, song.id, update.at);
       return true;
     }
     if (item.kind === 'recording') {
@@ -1462,14 +1703,19 @@ async function receive(drive: Drive, item: RelayItem, metas: Map<string, DriveFi
     await saveFile('documento', item.key.slice(2), blob, { who: ctx.uid, name: inv.noteFiles.get(item.key)?.fileName ?? item.name });
     return true;
   } catch (error) {
-    if (breaksCycle(error)) throw error;
+    if (breaksCycle(error) || (error instanceof FileNotSaved && error.why === 'espacio')) throw error;
     // Otro equipo lo quitó entre la lista y la bajada: nada que contar.
-    if (!(error instanceof DriveError && error.kind === 'notFound')) note('error', tr('No se pudo traer «{name}».', { name: item.name }));
+    if (error instanceof DriveError && error.kind === 'notFound') return false;
+    rest(item.id);
+    note('error', tr('No se pudo traer «{name}».', { name: item.name }));
     return false;
   }
 }
 
-/** Sube un objeto. null si no se pudo leer aquí, o si por ahora no debe subir. */
+/** Lo que no sube nunca, por su peso: no «falta por subir». */
+const tooHeavy = new Set<string>();
+
+/** Sube un objeto. null si no se pudo leer aquí, o si por ahora no debe subir; 'wifi', si espera a una red que no se pague. */
 async function send(
   drive: Drive,
   root: string,
@@ -1477,28 +1723,52 @@ async function send(
   deviceId: string,
   job: { key: string; kind: ItemKind; permanent: boolean },
   inv: Inventory,
-  budget: UploadBudget
-): Promise<RelayItem | null> {
-  const props = { frameWire: 'item', kind: job.kind, key: job.key, from: deviceId, permanent: job.permanent ? '1' : '0', user: userTag };
+  budget: UploadBudget,
+  forWifi: (kind: ItemKind, size: number) => boolean
+): Promise<RelayItem | 'wifi' | null> {
+  // Lo que se sabe sin leer el archivo.
+  if (tooHeavy.has(job.key)) return null;
+  if (forWifi(job.kind, 0)) return 'wifi';
+  if (job.kind === 'song' && !job.permanent && budget.backlog >= BACKLOG_MAX) return null;
+  const at = inv.versions.get(job.key);
+  const props = { frameWire: 'item', kind: job.kind, key: job.key, from: deviceId, permanent: job.permanent ? '1' : '0', user: userTag, ...(job.kind === 'attachment' && at ? { at: at.toString(36) } : {}) };
   let blob: Blob | null = null;
   let name = '';
   let song: Song | undefined;
+  /** Está en la lista y no se deja leer: se dice, y descansa. */
+  const unreadable = (what: string) => {
+    rest(job.key);
+    note('error', tr('Frame no puede leer «{name}» en este equipo.', { name: what }));
+    return null;
+  };
   if (job.kind === 'song') {
     song = inv.songsByKey.get(job.key);
     if (!song) return null;
-    const file = await readSongFile(song).catch(() => null);
-    if (!file || file.size === 0 || file.size > MAX_FILE) return null;
-    blob = file;
     name = songDriveName(song);
-  } else if (job.kind === 'attachment') {
-    const file = await readAttachment(job.key.slice(2), false, inv.uid).catch(() => null);
-    if (!file || file.size > MAX_FILE) return null;
-    blob = file;
-    name = safeName(file.name);
+    blob = await readSongFile(song).catch(() => null);
+    if (!blob?.size) return unreadable(name);
+  } else if (job.kind === 'attachment' || job.kind === 'update') {
+    const update = parseUpdate(job.key);
+    const base = update?.base ?? job.key;
+    if (base.startsWith('a:')) {
+      const file = await readAttachment(base.slice(2), false, inv.uid).catch(() => null);
+      if (!file) return unreadable(tr('un adjunto'));
+      // Cambió otra vez desde que empezó la vuelta: irá la de ahora, cuando se quede quieta.
+      if (update && Math.round(file.lastModified) !== update.at) return null;
+      blob = file;
+      name = safeName(file.name);
+    } else {
+      const own = inv.songsByKey.get(base);
+      const lyrics = own ? await storedLyrics(own.id, own.owner).catch(() => null) : null;
+      if (!own || !lyrics) return null;
+      blob = new Blob([JSON.stringify(lyrics)], { type: 'application/json' });
+      name = `${songDriveName(own)}.letra.json`;
+    }
   } else if (job.kind === 'recording') {
     const card = inv.recordings.get(job.key);
     const audio = card ? await readFile('grabacion', card.id, inv.uid).catch(() => null) : null;
-    if (!card || !audio || audio.size === 0 || audio.size > MAX_FILE) return null;
+    if (!card) return null;
+    if (!audio?.size) return unreadable(card.name || tr('Grabación'));
     blob = audio;
     name = safeName(`${tr('Grabación')} · ${card.name || card.id}`) + (/mp4|m4a|aac/.test(audio.type) ? '.m4a' : /mpeg|mp3/.test(audio.type) ? '.mp3' : '.webm');
   } else if (job.kind === 'image') {
@@ -1513,13 +1783,20 @@ async function send(
     if (!n || !blob) return null;
     name = safeName(n.fileName ?? 'archivo');
   }
-  // El Drive del usuario no se llena: ni por falta de espacio…
-  if (blob.size > budget.room) {
-    budget.full = true;
+  if (blob.size > MAX_FILE) {
+    tooHeavy.add(job.key);
+    note('error', tr('«{name}» pesa demasiado para Wire: lleva archivos de hasta 300 MB.', { name }));
     return null;
   }
-  // …ni porque un equipo tarde en bajar lo suyo (lo que va para siempre no cuenta).
-  if (!job.permanent && budget.backlog + blob.size > BACKLOG_MAX) return null;
+  if (forWifi(job.kind, blob.size)) return 'wifi';
+  // El Drive del usuario no se llena: ni por falta de espacio (lo que venga detrás puede caber)…
+  if (blob.size > budget.room) {
+    budget.full = true;
+    rest(job.key);
+    return null;
+  }
+  // …ni porque un equipo tarde en bajar su música (lo que va para siempre no cuenta).
+  if (song && !job.permanent && budget.backlog + blob.size > BACKLOG_MAX) return null;
 
   patch({ transfer: { name, direction: 'up' } });
   if (song) await uploadSongMeta(drive, root, userTag, job.key, song);
@@ -1531,7 +1808,7 @@ async function send(
     return null;
   }
   budget.room -= blob.size;
-  if (!job.permanent) budget.backlog += blob.size;
+  if (song && !job.permanent) budget.backlog += blob.size;
   return {
     id: file.id,
     key: job.key,

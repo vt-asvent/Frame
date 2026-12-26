@@ -30,7 +30,6 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { useToast } from '@/hooks/use-toast';
-import { useCourse } from '@/context/CourseContext';
 import { extRead, extWrite, useExtensionOn } from '@/lib/extensions/store';
 import {
   chooseDriveAccount,
@@ -39,7 +38,6 @@ import {
   disconnectWire,
   renameDevice,
   requestWireCycle,
-  runWireCycle,
   togglePin,
   useWireStatus,
   wireOfAnother,
@@ -216,7 +214,6 @@ const kindIcon = (item: WireItemView) => (item.kind === 'song' ? Music : item.ki
 export function WireSection() {
   const on = useExtensionOn(WIRE);
   const status = useWireStatus();
-  const course = useCourse();
   const ref = useRef<HTMLElement>(null);
 
   // Mientras se ve, el relevo va más rápido (en vivo).
@@ -235,21 +232,6 @@ export function WireSection() {
   }, [on, status.account]);
 
   if (!on || !status.account) return null;
-
-  const syncNow = () => {
-    const p = course.userProfile;
-    if (!p) return;
-    void runWireCycle({
-      uid: p.id,
-      songs: course.songs,
-      addSongs: course.addSongs,
-      tasks: course.tasks,
-      archivedTasks: course.archivedTasks,
-      incompleteTasks: course.incompleteTasks,
-      notes: course.notes,
-      archivedNotes: course.archivedNotes,
-    });
-  };
 
   const ago = (at: number) => formatDistanceToNow(at, { addSuffix: true, locale: dateLocale() });
 
@@ -275,7 +257,7 @@ export function WireSection() {
           <span className={cn('h-2 w-2 rounded-full', status.phase === 'error' ? 'bg-destructive' : 'bg-primary', status.phase === 'syncing' && 'animate-pulse')} />
           {status.phase === 'error' ? tr('Con problemas') : tr('En vivo')}
         </span>
-        <Button size="sm" variant="outline" onClick={syncNow} disabled={status.phase === 'syncing'}>
+        <Button size="sm" variant="outline" onClick={() => requestWireCycle(0)} disabled={status.phase === 'syncing'}>
           <RefreshCw className={cn('mr-2 h-4 w-4', status.phase === 'syncing' && 'animate-spin')} />
           {tr('Sincronizar ahora')}
         </Button>

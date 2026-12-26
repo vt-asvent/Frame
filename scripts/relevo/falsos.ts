@@ -26,9 +26,15 @@ interface Equipo {
   refs: { id: string; kind: 'native' | 'own' | 'none'; h?: string; at: number }[];
   llaves: Map<string, string>;
   llaveLegible: boolean;
-  google: { renovar: (token: string) => Promise<{ accessToken: string; expiresAt: number }> };
+  google: { renovar: (token: string) => Promise<{ accessToken: string; expiresAt: number }>; retirar: (token: string) => void };
   enviar: (mensaje: Record<string, unknown>) => void;
   fallaGuardar: boolean;
+  /** Lo que cabe todavía en su disco. */
+  sitio: number;
+  /** La red de ahora se paga por lo que se gasta. */
+  datos: boolean;
+  /** Adjuntos que son el archivo de la persona: cuándo lo cambió, o null si no se deja leer. */
+  enlaces: Map<string, number | null>;
 }
 
 const equipo = (): Equipo => (globalThis as unknown as { __equipo: Equipo }).__equipo;
@@ -71,7 +77,7 @@ export async function authorizeDrive(): Promise<{ email: string; accessToken: st
   throw new Error('la prueba conecta con confirmDriveAccount');
 }
 export const refreshGoogleAccess = (token: string) => equipo().google.renovar(token);
-export const revokeGoogleToken = async () => undefined;
+export const revokeGoogleToken = async (token: string) => equipo().google.retirar(token);
 
 // --- ./platform ---
 export const readSongFile = async (song: { id: string }): Promise<Blob | undefined> => equipo().audio.get(song.id);
@@ -80,9 +86,11 @@ export async function audioPresent(_uid: string, songs: { id: string }[]): Promi
   return new Set(songs.filter((song) => equipo().audio.has(song.id)).map((song) => song.id));
 }
 export async function storeSongFile(song: { id: string }, file: File): Promise<void> {
-  if (equipo().fallaGuardar) throw new Error('sin espacio');
+  if (equipo().fallaGuardar) throw new FileNotSaved('espacio');
   equipo().audio.set(song.id, file);
 }
+export const dropSongFile = async (id: string): Promise<void> => void equipo().audio.delete(id);
+export const onMeteredNetwork = async (): Promise<boolean> => equipo().datos;
 export const thisDeviceName = async () => equipo().nombre;
 export const setSecret = async (_ext: string, name: string, value: string) => void equipo().llaves.set(name, value);
 export const getSecret = async (_ext: string, name: string) => (equipo().llaveLegible ? (equipo().llaves.get(name) ?? null) : null);
@@ -102,6 +110,12 @@ export async function readFile(kind: string, id: string): Promise<Blob | null> {
   const dataUrl = kind === 'imagen' ? equipo().imagenes.get(id)?.dataUrl : kind === 'documento' ? equipo().imagenes.get(`noteFile_${id}`)?.dataUrl : equipo().portadas?.get(id);
   return dataUrl ? await (await globalThis.__abrir(dataUrl)) : null;
 }
+export class FileNotSaved extends Error {
+  constructor(readonly why: string) {
+    super(why);
+  }
+}
+export const roomFor = (bytes: number): boolean => bytes <= equipo().sitio;
 export const hasFile = async (kind: string, id: string) => (await readFile(kind, id)) !== null;
 export async function saveFile(kind: string, id: string, blob: Blob): Promise<void> {
   if (kind === 'grabacion') return void equipo().grabaciones.set(id, blob);
@@ -128,9 +142,16 @@ export const storedLyrics = async (songId: string) => equipo().letras.get(songId
 export const importLyrics = async (songId: string, lyrics: unknown) => void equipo().letras.set(songId, lyrics);
 
 // --- @/data/attachments ---
-export const hasAttachment = async (id: string) => equipo().adjuntos.has(id);
-export const readAttachment = async (id: string) => equipo().adjuntos.get(id) ?? null;
-export const storeAttachmentCopy = async (id: string, file: File) => void equipo().adjuntos.set(id, file);
+export async function attachmentState(id: string): Promise<{ live: boolean; at: number | null } | null> {
+  if (equipo().enlaces.has(id)) return { live: true, at: equipo().enlaces.get(id)! };
+  const file = equipo().adjuntos.get(id);
+  return file ? { live: false, at: file.lastModified } : null;
+}
+export const readAttachment = async (id: string) => (equipo().enlaces.get(id) === null ? null : (equipo().adjuntos.get(id) ?? null));
+export async function storeAttachmentCopy(id: string, file: File, _who?: string, newer = false): Promise<void> {
+  const here = await attachmentState(id);
+  if (!here || (newer && !here.live)) equipo().adjuntos.set(id, file);
+}
 
 // --- @/lib/sync-peers ---
 export const sendPeerMessage = (message: Record<string, unknown>) => equipo().enviar(message);

@@ -1,4 +1,4 @@
-import { fileOf, hasFile, onFiles, readStored, saveFile } from '@/data/files';
+import { fileOf, hasFile, onFiles, readStored, saveFile, storedNow } from '@/data/files';
 import { oldRead } from '@/data/old-files';
 import { activeProfileId } from '@/lib/active-profile';
 
@@ -107,9 +107,12 @@ export async function pickAndStoreFiles(): Promise<StoredPick[]> {
 export const storeDroppedFiles = (transfer: DataTransfer): Promise<StoredPick[]> =>
   keep([...transfer.items].filter((item) => item.kind === 'file').flatMap((item) => item.getAsFile() ?? []));
 
-/** El que llegó de otro equipo (Wire). Si aquí está el de la persona, manda el suyo. */
-export async function storeAttachmentCopy(id: string, file: File, who?: string): Promise<void> {
-  if (!(await hasAttachment(id, who))) await saveFile('adjunto', id, file, { who, name: file.name });
+/** El que llegó de otro equipo (Wire), con la fecha que tenía allí. Si aquí está el de la persona, manda el suyo. `newer`: en
+ *  lugar de la copia que ya había. */
+export async function storeAttachmentCopy(id: string, file: File, who?: string, newer = false): Promise<void> {
+  const here = await attachmentState(id, who);
+  if (here && (here.live || !newer)) return;
+  await saveFile('adjunto', id, file, { who, name: file.name, at: file.lastModified });
 }
 
 // --- Los que enlazó el motor web, antes de la 2.0.4: no dice dónde están, así que siguen leyéndose por él ---
@@ -140,6 +143,15 @@ export async function readAttachment(id: string, ask = true, who = activeProfile
   const found = await readStored('adjunto', id, who).catch(() => null);
   if (!found) return readOldLink(id, ask);
   return new File([found.blob], found.name, { type: found.blob.type, lastModified: found.at });
+}
+
+/** Cómo está en este equipo: si es el archivo de la persona o una copia, y cuándo cambió (`null`: es el suyo, y ahora no se deja
+ *  leer: se movió, o está en un disco sin conectar). null si aquí no hay nada. */
+export async function attachmentState(id: string, who?: string): Promise<{ live: boolean; at: number | null } | null> {
+  const file = fileOf('adjunto', id, who);
+  if (file && !file.linked) return { live: false, at: file.at };
+  if (file) return { live: true, at: (await storedNow('adjunto', id, who).catch(() => null))?.at ?? null };
+  return (await oldHandle(id)) ? { live: true, at: (await readOldLink(id, false))?.lastModified ?? null } : null;
 }
 
 /** ¿Está en este equipo? */

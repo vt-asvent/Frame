@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useCourse } from '@/context/CourseContext';
+import { IMAGE_EDITED_EVENT } from '@/data/images';
 import { useExtensionOn } from '@/lib/extensions/store';
 import { forgetWireChecks, noteWirePeer, openWireFor, requestWireCycle, runWireCycle, setWireRuntime, WIRE, type WireContext } from '@/lib/extensions/wire/relay';
 import { onPeerMessage } from '@/lib/sync-peers';
@@ -21,14 +22,14 @@ export const wireLive = { visible: false };
 
 export default function WireRuntime() {
   const on = useExtensionOn(WIRE);
-  const { userProfile, songs, addSongs, tasks, archivedTasks, incompleteTasks, notes, archivedNotes, recordings, areSongsLoading } = useCourse();
+  const { userProfile, songs, addSongs, tasks, archivedTasks, incompleteTasks, notes, archivedNotes, localEvents, recordings, areSongsLoading } = useCourse();
   const ctxRef = useRef<WireContext | null>(null);
 
   // Mientras la biblioteca carga no hay vuelta (1.9.6): una lista de canciones aún vacía diría
   // a los demás equipos que aquí falta todo, y empezarían a subirlo.
   ctxRef.current =
     userProfile && !areSongsLoading
-      ? { uid: userProfile.id, songs, addSongs, tasks, archivedTasks, incompleteTasks, notes, archivedNotes }
+      ? { uid: userProfile.id, songs, addSongs, tasks, archivedTasks, incompleteTasks, notes, archivedNotes, localEvents }
       : null;
 
   // Vuelta periódica.
@@ -61,6 +62,9 @@ export default function WireRuntime() {
       noteWirePeer(message);
       if (ctxRef.current) requestWireCycle(1500);
     });
+    // Una portada nueva no cambia ninguna lista: lo dice ella.
+    const onImage = () => ctxRef.current && requestWireCycle(5000);
+    window.addEventListener(IMAGE_EDITED_EVENT, onImage);
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener(SYNC_DEEP_EVENT, forgetWireChecks);
     window.addEventListener(SYNC_NOW_EVENT, onNow);
@@ -69,6 +73,7 @@ export default function WireRuntime() {
       setWireRuntime(false);
       window.clearTimeout(timer);
       stopPeers();
+      window.removeEventListener(IMAGE_EDITED_EVENT, onImage);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener(SYNC_DEEP_EVENT, forgetWireChecks);
       window.removeEventListener(SYNC_NOW_EVENT, onNow);
@@ -76,7 +81,8 @@ export default function WireRuntime() {
   }, [on, userProfile?.id]);
 
   // Cambió la biblioteca, los adjuntos o las grabaciones (aquí o en otro equipo): vuelta pronto (con el contexto nuevo).
-  const fingerprint = `${songs.length}:${songs.filter((s) => s.isFavorite).length}:${tasks.length}:${notes.length}:${recordings.length}`;
+  const files = [...tasks, ...localEvents].reduce((sum, owner) => sum + (owner.attachments?.length ?? 0), 0);
+  const fingerprint = `${songs.length}:${songs.filter((s) => s.isFavorite).length}:${files}:${notes.filter((n) => n.kind === 'file').length}:${recordings.length}`;
   useEffect(() => {
     if (!on || !ctxRef.current) return;
     const timer = window.setTimeout(() => ctxRef.current && void runWireCycle(ctxRef.current), 5000);

@@ -3021,7 +3021,7 @@ const DICT: Record<string, string> = {
   "Wire conectado": "Wire を接続しました",
   "Tu música, tus imágenes y tus adjuntos viajan solos entre tu celular, tu tablet y tu laptop, con tu Google Drive como relevo.": "音楽、画像、添付ファイルが、あなたの Google ドライブを中継して、スマートフォン・タブレット・ノートパソコンの間を自動で行き来します。",
   "Conectar Google Drive": "Google ドライブを接続",
-  "Falta el permiso de Google Drive. Vuelve a conectar y deja marcada su casilla.": "Google ドライブの権限がありません。もう一度接続し、チェックボックスをオンのままにしてください。",
+  "Falta el permiso de Google Drive. Vuelve a conectar y deja marcada su casilla.": "Google ドライブの権限がありません。もう一度接続し、チェックを付けたままにしてください。",
   "Nombre no válido.": "名前が正しくありません。",
   "Android no pudo proteger la llave.": "Android でキーを保護できませんでした。",
   "Esa llave no se puede abrir en este dispositivo.": "このキーはこのデバイスでは開けません。",
@@ -3133,6 +3133,12 @@ const DICT: Record<string, string> = {
   "No se pudo abrir esta imagen. Prueba con otra, en JPG o PNG.": "この画像は開けませんでした。JPGかPNGの別の画像でお試しください。",
   "Tus datos siguen como estaban. Si vuelve a pasar, escribe a {SUPPORT_EMAIL}.": "データは元のままです。また起きる場合は {SUPPORT_EMAIL} までご連絡ください。",
   "Se eliminó todo lo que la aplicación guardaba en este dispositivo.": "アプリがこの端末に保存していたものをすべて削除しました。",
+  "Drive no dejó quitar «{name}»: se intentará más tarde.": "ドライブから「{name}」を削除できませんでした。後でもう一度試します。",
+  "No hay sitio en este equipo: Wire espera a que lo haya para seguir bajando.": "この端末に空き容量がありません。空きができるまで Wire はダウンロードを待ちます。",
+  "Con datos móviles, las canciones y las grabaciones esperan al wifi. «Sincronizar ahora» no espera.": "モバイルデータ通信では、曲と録音は Wi-Fi を待ちます。「今すぐ同期」なら待ちません。",
+  "Frame no puede leer «{name}» en este equipo.": "この端末で「{name}」を読み込めません。",
+  "un adjunto": "添付ファイル",
+  "«{name}» pesa demasiado para Wire: lleva archivos de hasta 300 MB.": "「{name}」は Wire には大きすぎます。扱えるのは 300 MB までです。",
 };
 
 export default DICT;

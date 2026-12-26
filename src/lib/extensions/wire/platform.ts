@@ -1,7 +1,7 @@
 import { IS_ANDROID } from '@/lib/platform';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { fileIds } from '@/data/files';
-import { saveSongAudio, songAudio } from '@/lib/music-store';
+import { dropSongFiles, saveSongAudio, songAudio } from '@/lib/music-store';
 import type { Song } from '@/types';
 
 // ============================================================
@@ -23,6 +23,12 @@ export async function audioPresent(uid: string, songs: Song[]): Promise<Set<stri
 
 /** Guarda el audio de una canción que llegó de otro equipo. Lanza si no cabe. */
 export const storeSongFile = (song: Song, file: Blob): Promise<void> => saveSongAudio(song, file);
+
+/** Su audio, su portada y su letra, si al final no entró. */
+export const dropSongFile = (id: string, uid: string): Promise<void> => dropSongFiles(id, uid);
+
+/** ¿La red de ahora se paga por lo que se gasta (los datos del celular)? */
+export const onMeteredNetwork = (): Promise<boolean> => (IS_ANDROID ? invoke<boolean>('network_metered').catch(() => false) : Promise.resolve(false));
 
 /** Cómo se presenta este equipo a los demás la primera vez (el usuario puede cambiarlo). */
 export const thisDeviceName = (): Promise<string> =>

@@ -3135,6 +3135,12 @@ const EN: Record<string, string> = {
   "No se pudo abrir esta imagen. Prueba con otra, en JPG o PNG.": "This image couldn’t be opened. Try another one, in JPG or PNG.",
   "Tus datos siguen como estaban. Si vuelve a pasar, escribe a {SUPPORT_EMAIL}.": "Your data is just as it was. If it happens again, write to {SUPPORT_EMAIL}.",
   "Se eliminó todo lo que la aplicación guardaba en este dispositivo.": "Everything the app stored on this device was deleted.",
+  "Drive no dejó quitar «{name}»: se intentará más tarde.": "Drive wouldn’t remove “{name}”: it will be tried again later.",
+  "No hay sitio en este equipo: Wire espera a que lo haya para seguir bajando.": "There’s no room on this device: Wire is waiting for space to keep downloading.",
+  "Con datos móviles, las canciones y las grabaciones esperan al wifi. «Sincronizar ahora» no espera.": "On mobile data, songs and recordings wait for Wi-Fi. “Sync now” doesn’t wait.",
+  "Frame no puede leer «{name}» en este equipo.": "Frame can’t read “{name}” on this device.",
+  "un adjunto": "an attachment",
+  "«{name}» pesa demasiado para Wire: lleva archivos de hasta 300 MB.": "“{name}” is too big for Wire: it carries files up to 300 MB.",
 };
 
 export default EN;

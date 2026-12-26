@@ -80,6 +80,26 @@ export function forgetRemovedSongs(uid: string, ids: ReadonlySet<string>): void 
   );
 }
 
+// Las letras que la persona puso o ajustó aquí (id de canción → cuándo). La letra viaja con su canción; la que se añade
+// después, sola: sin esto los demás equipos no la recibían nunca.
+const lyricsName = (uid: string) => `letras:${uid}`;
+export const lyricsMarks = (uid: string): Record<string, number> => extRead<Record<string, number> | null>(WIRE, lyricsName(uid), null) ?? {};
+/** `at`: si vino de otro equipo, cuándo la cambió él. */
+export function noteLyrics(uid: string | undefined, id: string, at = Date.now()): void {
+  if (uid && extRead<{ owner?: string } | null>(WIRE, 'connection', null)?.owner === uid) extWrite(WIRE, lyricsName(uid), { ...lyricsMarks(uid), [id]: at });
+}
+
+/** Un invitado pasa a ser una cuenta: su relevo es el de la cuenta (la carpeta de su Drive cambia de marca en la siguiente vuelta). */
+export function handWireOver(from: string, to: string): void {
+  const connection = extRead<{ owner?: string } | null>(WIRE, 'connection', null);
+  if (connection?.owner !== from) return;
+  extWrite(WIRE, 'connection', { ...connection, owner: to, was: from });
+  save(to, removedSongs(from));
+  save(from, []);
+  extWrite(WIRE, lyricsName(to), lyricsMarks(from));
+  extWrite(WIRE, lyricsName(from), null);
+}
+
 /** Wire se conecta de nuevo en este equipo: lo borrado hasta ahora no cuenta. */
 export function forgetAllRemoved(): void {
   unsaved.clear();

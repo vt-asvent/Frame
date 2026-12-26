@@ -3021,7 +3021,7 @@ const DICT: Record<string, string> = {
   "Wire conectado": "Wire ligado",
   "Tu música, tus imágenes y tus adjuntos viajan solos entre tu celular, tu tablet y tu laptop, con tu Google Drive como relevo.": "A tua música, as tuas imagens e os teus anexos viajam sozinhos entre o telemóvel, o tablet e o portátil, com o teu Google Drive como ponto de passagem.",
   "Conectar Google Drive": "Ligar o Google Drive",
-  "Falta el permiso de Google Drive. Vuelve a conectar y deja marcada su casilla.": "Falta a permissão do Google Drive. Volta a ligar e deixa a caixa marcada.",
+  "Falta el permiso de Google Drive. Vuelve a conectar y deja marcada su casilla.": "Falta a permissão do Google Drive. Conecte de novo e deixe a caixa marcada.",
   "Nombre no válido.": "Nome inválido.",
   "Android no pudo proteger la llave.": "O Android não conseguiu proteger a chave.",
   "Esa llave no se puede abrir en este dispositivo.": "Essa chave não pode ser aberta neste dispositivo.",
@@ -3133,6 +3133,12 @@ const DICT: Record<string, string> = {
   "No se pudo abrir esta imagen. Prueba con otra, en JPG o PNG.": "Não foi possível abrir esta imagem. Tente outra, em JPG ou PNG.",
   "Tus datos siguen como estaban. Si vuelve a pasar, escribe a {SUPPORT_EMAIL}.": "Seus dados continuam como estavam. Se acontecer de novo, escreva para {SUPPORT_EMAIL}.",
   "Se eliminó todo lo que la aplicación guardaba en este dispositivo.": "Tudo o que o aplicativo guardava neste dispositivo foi excluído.",
+  "Drive no dejó quitar «{name}»: se intentará más tarde.": "O Drive não deixou remover «{name}»: vamos tentar mais tarde.",
+  "No hay sitio en este equipo: Wire espera a que lo haya para seguir bajando.": "Não há espaço neste aparelho: o Wire espera ter espaço para continuar baixando.",
+  "Con datos móviles, las canciones y las grabaciones esperan al wifi. «Sincronizar ahora» no espera.": "Com dados móveis, as músicas e as gravações esperam o Wi-Fi. «Sincronizar agora» não espera.",
+  "Frame no puede leer «{name}» en este equipo.": "O Frame não consegue ler «{name}» neste aparelho.",
+  "un adjunto": "um anexo",
+  "«{name}» pesa demasiado para Wire: lleva archivos de hasta 300 MB.": "«{name}» é pesado demais para o Wire: ele leva arquivos de até 300 MB.",
 };
 
 export default DICT;

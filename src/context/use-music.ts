@@ -138,10 +138,11 @@ export function useMusic(uid: string) {
     return () => window.removeEventListener(CLOUD_APPLIED_EVENT, applyFavorites);
   }, [areSongsLoading, applyFavorites]);
 
-  /** Suma canciones, con su audio ya guardado. */
-  const addSongs = useCallback(async (arrived: Song[]): Promise<void> => {
+  /** Suma canciones, con su audio ya guardado. Devuelve cuántas entraron. */
+  const addSongs = useCallback(async (arrived: Song[]): Promise<number> => {
     const known = await addToLibrary(uid, arrived);
     if (known > 0) toast({ title: tr('Canciones omitidas'), description: tr('{skipped} ya estaban en tu biblioteca.', { skipped: known }) });
+    return arrived.length - known;
   }, [uid]);
 
   const deleteSongs = useCallback(async (ids: string[]): Promise<void> => {

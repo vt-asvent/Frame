@@ -3021,7 +3021,7 @@ const DICT: Record<string, string> = {
   "Wire conectado": "Wire connecté",
   "Tu música, tus imágenes y tus adjuntos viajan solos entre tu celular, tu tablet y tu laptop, con tu Google Drive como relevo.": "Ta musique, tes images et tes pièces jointes voyagent toutes seules entre ton téléphone, ta tablette et ton ordinateur, avec ton Google Drive comme relais.",
   "Conectar Google Drive": "Connecter Google Drive",
-  "Falta el permiso de Google Drive. Vuelve a conectar y deja marcada su casilla.": "L’autorisation Google Drive manque. Reconnecte-toi et laisse sa case cochée.",
+  "Falta el permiso de Google Drive. Vuelve a conectar y deja marcada su casilla.": "L’autorisation Google Drive est manquante. Reconnecte-toi en laissant sa case cochée.",
   "Nombre no válido.": "Nom non valide.",
   "Android no pudo proteger la llave.": "Android n’a pas pu protéger la clé.",
   "Esa llave no se puede abrir en este dispositivo.": "Cette clé ne peut pas être ouverte sur cet appareil.",
@@ -3133,6 +3133,12 @@ const DICT: Record<string, string> = {
   "No se pudo abrir esta imagen. Prueba con otra, en JPG o PNG.": "Impossible d’ouvrir cette image. Essaie-en une autre, en JPG ou PNG.",
   "Tus datos siguen como estaban. Si vuelve a pasar, escribe a {SUPPORT_EMAIL}.": "Tes données sont restées telles quelles. Si cela se reproduit, écris à {SUPPORT_EMAIL}.",
   "Se eliminó todo lo que la aplicación guardaba en este dispositivo.": "Tout ce que l’application conservait sur cet appareil a été supprimé.",
+  "Drive no dejó quitar «{name}»: se intentará más tarde.": "Drive n’a pas permis de retirer « {name} » : nouvel essai plus tard.",
+  "No hay sitio en este equipo: Wire espera a que lo haya para seguir bajando.": "Il n’y a plus de place sur cet appareil : Wire attend qu’il y en ait pour continuer à télécharger.",
+  "Con datos móviles, las canciones y las grabaciones esperan al wifi. «Sincronizar ahora» no espera.": "En données mobiles, les chansons et les enregistrements attendent le Wi-Fi. « Synchroniser maintenant » n’attend pas.",
+  "Frame no puede leer «{name}» en este equipo.": "Frame ne peut pas lire « {name} » sur cet appareil.",
+  "un adjunto": "une pièce jointe",
+  "«{name}» pesa demasiado para Wire: lleva archivos de hasta 300 MB.": "« {name} » est trop lourd pour Wire : il transporte des fichiers jusqu’à 300 Mo.",
 };
 
 export default DICT;

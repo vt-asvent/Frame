@@ -29,7 +29,7 @@ const built = await esbuild.build({
   platform: 'node',
   write: false,
 });
-const { planCycle, updateDeclined, WEEK_MS } = await import(
+const { planCycle, WEEK_MS } = await import(
   `data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`
 );
 
@@ -39,6 +39,9 @@ const check = (ok, text) => {
   console.log(`${ok ? '  ✓' : '  ✗'} ${text}`);
   if (!ok) failures++;
 };
+
+/** Lo que la persona borró: estaba y ya no está. En la app lo anota removed.ts. */
+const lasQueBorro = (known, have, declined) => new Set([...declined, ...[...known].filter((key) => !have.has(key))].filter((key) => !have.has(key)));
 
 function world() {
   // `purged`: borrado del todo; `trash`: a la papelera de Drive (sigue ocupando espacio 30 días).
@@ -50,7 +53,7 @@ function world() {
   const turn = (id) => {
     const d = devices.get(id);
     if (!d.online) return;
-    d.declined = updateDeclined(d.known, d.have, d.declined);
+    d.declined = lasQueBorro(d.known, d.have, d.declined);
     const uploadable = new Map([...d.have].map((k) => [k, k.startsWith('s:') ? 'song' : 'attachment']));
     const local = { deviceId: id, now: drive.clock, have: d.have, declined: d.declined, keep: d.keep, uploadable };
     const records = [...drive.records.values()];

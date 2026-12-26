@@ -3021,7 +3021,7 @@ const DICT: Record<string, string> = {
   "Wire conectado": "Wire verbunden",
   "Tu música, tus imágenes y tus adjuntos viajan solos entre tu celular, tu tablet y tu laptop, con tu Google Drive como relevo.": "Deine Musik, deine Bilder und deine Anhänge wandern von selbst zwischen Handy, Tablet und Laptop – mit deinem Google Drive als Zwischenstation.",
   "Conectar Google Drive": "Google Drive verbinden",
-  "Falta el permiso de Google Drive. Vuelve a conectar y deja marcada su casilla.": "Die Google-Drive-Berechtigung fehlt. Verbinde erneut und lass das Kästchen angekreuzt.",
+  "Falta el permiso de Google Drive. Vuelve a conectar y deja marcada su casilla.": "Die Google-Drive-Berechtigung fehlt. Verbinde dich erneut und lass das Häkchen gesetzt.",
   "Nombre no válido.": "Ungültiger Name.",
   "Android no pudo proteger la llave.": "Android konnte den Schlüssel nicht schützen.",
   "Esa llave no se puede abrir en este dispositivo.": "Dieser Schlüssel lässt sich auf diesem Gerät nicht öffnen.",
@@ -3133,6 +3133,12 @@ const DICT: Record<string, string> = {
   "No se pudo abrir esta imagen. Prueba con otra, en JPG o PNG.": "Dieses Bild ließ sich nicht öffnen. Versuch ein anderes, als JPG oder PNG.",
   "Tus datos siguen como estaban. Si vuelve a pasar, escribe a {SUPPORT_EMAIL}.": "Deine Daten sind unverändert. Wenn es wieder passiert, schreib an {SUPPORT_EMAIL}.",
   "Se eliminó todo lo que la aplicación guardaba en este dispositivo.": "Alles, was die App auf diesem Gerät gespeichert hatte, wurde gelöscht.",
+  "Drive no dejó quitar «{name}»: se intentará más tarde.": "Drive ließ „{name}“ nicht entfernen: später wird es erneut versucht.",
+  "No hay sitio en este equipo: Wire espera a que lo haya para seguir bajando.": "Auf diesem Gerät ist kein Platz: Wire wartet, bis wieder welcher frei ist, um weiter herunterzuladen.",
+  "Con datos móviles, las canciones y las grabaciones esperan al wifi. «Sincronizar ahora» no espera.": "Bei mobilen Daten warten Lieder und Aufnahmen auf WLAN. „Jetzt synchronisieren“ wartet nicht.",
+  "Frame no puede leer «{name}» en este equipo.": "Frame kann „{name}“ auf diesem Gerät nicht lesen.",
+  "un adjunto": "einen Anhang",
+  "«{name}» pesa demasiado para Wire: lleva archivos de hasta 300 MB.": "„{name}“ ist zu groß für Wire: Es überträgt Dateien bis 300 MB.",
 };
 
 export default DICT;

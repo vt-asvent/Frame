@@ -25,7 +25,20 @@
 
 export const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
-export type ItemKind = 'song' | 'attachment' | 'note' | 'image' | 'recording';
+/**
+ * `update` (2.0.5): una versión más nueva de algo que los demás ya tienen, con la clave «v:<la suya>:<cuándo cambió>». El
+ * documento adjunto en el que se sigue escribiendo, y la letra que se añade después. Las versiones anteriores del relevo no
+ * los ven: ni los bajan ni los esperan.
+ */
+export type ItemKind = 'song' | 'attachment' | 'note' | 'image' | 'recording' | 'update';
+export const updateKey = (base: string, at: number): string => `v:${base}:${Math.round(at).toString(36)}`;
+export const parseUpdate = (key: string): { base: string; at: number } | null => {
+  const [, base, at] = /^v:(.+):([0-9a-z]+)$/.exec(key) ?? [];
+  return base ? { base, at: parseInt(at, 36) } : null;
+};
+/** Lo que pesa menos y se espera antes va primero: un documento no hace cola detrás de sesenta canciones. */
+const TURN: Record<ItemKind, number> = { update: 0, attachment: 0, note: 1, image: 2, recording: 3, song: 4 };
+export const byTurn = (a: { kind: ItemKind; size?: number }, b: { kind: ItemKind; size?: number }): number => TURN[a.kind] - TURN[b.kind] || (a.size ?? 0) - (b.size ?? 0);
 
 export interface DeviceRecord {
   id: string;
@@ -54,6 +67,8 @@ export interface RelayItem {
   size: number;
   /** Huella SHA-256 que calculó Drive: lo que baja se comprueba con ella. */
   sha256?: string;
+  /** De un adjunto, cuándo cambió el archivo (ms). */
+  at?: number;
 }
 
 export interface LocalView {
@@ -136,17 +151,8 @@ export function planCycle(local: LocalView, devices: DeviceRecord[], items: Rela
     const someoneNeeds = sets.some((s) => !settled(s, key));
     if (forever || someoneNeeds) upload.push({ key, kind, permanent: forever });
   }
+  download.sort(byTurn);
+  upload.sort(byTurn);
 
   return { activeOthers, dropDevices, download, upload, setPermanent, remove, purge, waitingFor };
-}
-
-/**
- * Lo que el usuario borró aquí desde la vuelta anterior: estaba (`known`) y
- * ya no está. Lo que vuelve a estar deja de estar rechazado.
- */
-export function updateDeclined(known: Set<string>, have: Set<string>, declined: Set<string>): Set<string> {
-  const next = new Set(declined);
-  for (const key of known) if (!have.has(key)) next.add(key);
-  for (const key of have) next.delete(key);
-  return next;
 }

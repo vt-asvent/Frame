@@ -4,6 +4,7 @@ import { imageData, saveImage } from '@/data/images';
 import { addLibrary, gatherGuestFiles, haltMoving, moveLibrary } from '@/data/move-files';
 import { oldIds } from '@/data/old-files';
 import { leaveRecording } from '@/data/recorder';
+import { handWireOver } from '@/lib/extensions/wire/removed';
 import { adoptGooglePicture } from '@/lib/google/picture';
 import { reopenGuest, rememberAdoptionAnswer, rememberGuest } from '@/lib/guest-migration';
 import { tr } from '@/lib/i18n';
@@ -274,6 +275,7 @@ export async function mergeGuestIntoAccount(guest: { id: string }, accountUid: s
     localStorage.setItem(linkedKey(guest.id), accountUid);
     rememberAdoptionAnswer(accountUid, guest.id);
     reopenGuest(guest.id); // «Entrar como invitado» ya no debe ofrecerlo: ahora es la cuenta
+    handWireOver(guest.id, accountUid);
   } catch {
     /* marcas de cortesía */
   }

@@ -41,9 +41,8 @@ const verbose = process.argv.includes('--ver');
 // comprueba que el grupo que lo vigila falla.
 // ------------------------------------------------------------
 const CONTROLS = {
-  'sin-audio': { group: 'borrado', file: 'relay.ts', from: 'const present = await audioPresent(ctx.songs).catch(() => null);', to: 'const present = null as Set<string> | null;', what: '«lo tengo» vuelve a ser tener la ficha, no el audio' },
+  'sin-audio': { group: 'borrado', file: 'relay.ts', from: 'const present = await audioPresent(ctx.uid, ctx.songs).catch(() => null);', to: 'const present = null as Set<string> | null;', what: '«lo tengo» vuelve a ser tener la ficha, no el audio' },
   'sin-comprobar': { group: 'integridad', file: 'relay.ts', from: 'if (whole) return blob;', to: 'return blob;', what: 'lo que baja ya no se comprueba' },
-  'lista-vieja': { group: 'cola', file: 'relay.ts', from: 'rememberArrived(arrived);', to: '', what: 'la vuelta encadenada usa la biblioteca de antes (el fallo de la 1.9.5)' },
   'carpeta-fija': { group: 'carpeta', file: 'relay.ts', from: 'const isRoot = (f: DriveFile) =>', to: 'if (mine) return mine.id;\n  const isRoot = (f: DriveFile) =>', what: 'la carpeta se da por sabida, como hasta la 1.9.5' },
   'reloj-del-equipo': { group: 'reloj', file: 'relay.ts', from: 'const driveNow = () => Date.now() + (clockOffset ?? 0);', to: 'const driveNow = () => Date.now();', what: 'la hora vuelve a ser la del equipo' },
   'sin-lo-propio': { group: 'borrado', file: 'plan.ts', from: 'if (!local.have.has(item.key) && !local.declined.has(item.key)) download.push(item);', to: 'if (!local.have.has(item.key) && !local.declined.has(item.key) && item.from !== local.deviceId) download.push(item);', what: 'un equipo no puede volver a bajar lo que él subió' },
@@ -191,7 +190,9 @@ class FakeDrive {
     if (!this.refresh.has(refreshToken)) throw new Error('invalid_grant: Token has been expired or revoked.');
     return this.issue(dev);
   }
+  /** Google retira el permiso a la persona, no a un equipo: ninguno puede seguir. */
   revoke() {
+    this.revoked = true;
     this.refresh.clear();
     this.access.clear();
   }
@@ -309,6 +310,8 @@ class FakeDrive {
         case 'download': {
           if (!file) return fail(404, 'notFound');
           let bytes = file.content;
+          const [, from, to] = /^bytes=(\d+)-(\d+)$/.exec(init.headers?.Range ?? '') ?? [];
+          if (from !== undefined && !this.wholeOnly) return new Response(bytes.subarray(+from, +to + 1), { status: 206, headers: { 'content-type': file.mimeType } });
           if (fault?.truncate !== undefined) bytes = bytes.subarray(0, Math.max(0, bytes.length - fault.truncate));
           if (fault?.corrupt) {
             bytes = Buffer.from(bytes);
@@ -354,7 +357,8 @@ class FakeDrive {
           if (!file) return fail(404, 'notFound');
           const change = JSON.parse(body.toString('utf8'));
           if (change.appProperties) file.appProperties = { ...file.appProperties, ...change.appProperties };
-          if (change.trashed) file.trashed = true;
+          // Una carpeta se va a la papelera con lo que tiene dentro.
+          if (change.trashed) for (const f of this.files.values()) if (f === file || f.parents.includes(id)) f.trashed = true;
           this.mutations++;
           return ok({ id: file.id });
         }
@@ -474,7 +478,11 @@ function makeDevice(world, nombre, { skew = 0, storage = null } = {}) {
     llaveLegible: true,
     fallaGuardar: false,
     failAddSongs: false,
+    sitio: Infinity,
+    datos: false,
+    enlaces: new Map(),
     tasks: [],
+    eventos: [],
     notes: [],
     timers: new Map(),
     storage: storage ?? new MemoryStorage(),
@@ -482,7 +490,7 @@ function makeDevice(world, nombre, { skew = 0, storage = null } = {}) {
     events: [],
   };
   dev.now = () => world.t + dev.skew;
-  dev.google = { renovar: (token) => dev.drive.renew(token, dev) };
+  dev.google = { renovar: (token) => dev.drive.renew(token, dev), retirar: () => dev.drive.revoke() };
   dev.enviar = (message) => {
     const copy = JSON.parse(JSON.stringify(message));
     for (const other of world.devices) {
@@ -559,15 +567,20 @@ function makeDevice(world, nombre, { skew = 0, storage = null } = {}) {
     songs: [...dev.songs],
     addSongs: async (songs) => {
       if (dev.failAddSongs) throw new Error('la biblioteca no guardó');
-      // Como la app: la portada va a su archivo, no dentro de la canción.
+      let entered = 0;
+      // Como la app: la portada va a su archivo, no dentro de la canción, y una que ya estaba no entra.
       for (const { picture, ...song } of songs) {
+        if (dev.songs.some((other) => other.id === song.id || (other.fileName === song.fileName && other.title === song.title && other.artist === song.artist))) continue;
         dev.songs.push({ ...song, picture: '' });
         if (picture) dev.portadas.set(song.id, picture);
+        entered++;
       }
+      return entered;
     },
     tasks: dev.tasks,
     archivedTasks: [],
     incompleteTasks: [],
+    localEvents: dev.eventos,
     notes: dev.notes,
     archivedNotes: [],
   });
@@ -914,7 +927,7 @@ group('integridad', 'Lo que llega mal no entra; lo que sube mal no se da por sub
   for (let i = 0; i < 5; i++) await c.turn();
   check(c.songs.length === 0, 'una descarga corrupta (huella distinta) no entra');
   const tries = drive.requests.filter((req) => req.op === 'download' && req.kind === 'item' && req.who === 'Celular').length;
-  check(tries === 3, `tras tres intentos fallidos deja de insistir un rato (${tries})`);
+  check(tries === 2, `al segundo intento fallido deja de insistir un rato (${tries})`);
   stop();
   await c.turn();
   check(c.songs.length === 0, 'y de verdad descansa');
@@ -977,7 +990,7 @@ group('cortes', 'Cortes de red a mitad de vuelta: nada se pierde ni se duplica',
   let seen = 0;
   drive.fault((req) => req.op === 'download' && req.kind === 'item' && ++seen === 3, 'network');
   await b.turn();
-  check(b.songs.length === 2 && b.songs.every((song) => b.audio.has(song.id)), `las dos que llegaron enteras quedan en la biblioteca (${b.songs.length})`);
+  check(b.songs.length === 6 && b.songs.every((song) => b.audio.has(song.id)), `las demás llegan en esa vuelta, y ella en la siguiente (${b.songs.length})`);
   check(b.status().phase !== 'error' && errors(b).length === 0, 'un corte no se muestra como problema');
   check(await settle([a, b]), 'al volver la red, se estabiliza');
   check(b.songs.length === 6 && noDuplicates(b) && (await sameLibraries([a, b])), 'llegan las seis, sin repetir ninguna');
@@ -1540,7 +1553,7 @@ group('antiguos', 'Un equipo con una Frame anterior no recibe canciones hasta ac
   await a.turn();
   check(a.status().outdated.length === 0, 'al actualizarse, el aviso se quita');
   check(drive.live('item').some((file) => file.name.includes('De la tablet')), 'y la música empieza a subir para él');
-  check(JSON.parse(drive.live('device').find((file) => file.appProperties.device !== 'laptop-vieja').content.toString()).version === 3, 'los equipos nuevos se anuncian con la versión nueva');
+  check(JSON.parse(drive.live('device').find((file) => file.appProperties.device !== 'laptop-vieja').content.toString()).version === 4, 'los equipos nuevos se anuncian con la versión nueva');
 });
 
 group('cuentas', 'Dos equipos con Drive distinto: se avisa', async () => {
@@ -1560,6 +1573,305 @@ group('cuentas', 'Dos equipos con Drive distinto: se avisa', async () => {
   check(b.status().otherDrive === false, 'al conectar la misma, el aviso se quita aquí');
   check(await settle([a, b]), 'y se estabiliza');
   check(a.status().otherDrive === false && b.songs.length === 1, 'también en el otro, y la música pasa');
+});
+
+// ---------- Lo que encontró el diagnóstico del 24-dic-2026 (2.0.5) ----------
+/** La laptop y la tablet conectadas, con lo de la laptop ya en Drive. */
+async function conCola(seed, prepara) {
+  const world = makeWorld(seed);
+  const [a, b] = [world.device('Laptop'), world.device('Tablet')];
+  await prepara(a, b, world);
+  await a.connect();
+  await b.connect();
+  for (const dev of [a, b, a]) await dev.turn();
+  return { world, a, b, drive: world.drive() };
+}
+const adjunta = (dev, id, texto, at, { live = false, nombre = 'ensayo.docx' } = {}) => {
+  dev.adjuntos.set(id, new File([texto], nombre, { type: 'text/plain', lastModified: at }));
+  if (live) dev.enlaces.set(id, at);
+};
+const lee = async (dev, id) => (dev.adjuntos.has(id) ? dev.adjuntos.get(id).text() : null);
+
+group('atasco', 'Un archivo que no pasa no detiene a los demás', async () => {
+  const { world, a, b, drive } = await conCola(101, (x) => {
+    x.addSong({ title: 'Larga', size: 9 * MB });
+    for (let i = 0; i < 3; i++) x.addSong();
+  });
+  // La red de la tablet se corta siempre a los pocos segundos de bajar la grande.
+  const stop = drive.fault((req) => req.op === 'download' && req.who === 'Tablet' && req.file?.name.includes('Larga') && req.kind === 'item', 'network', 999);
+  for (let i = 0; i < 4; i++) { await b.turn(); world.advance(90_000); }
+  check(b.songs.length === 3, `las otras tres llegan (${b.songs.length})`);
+  check(b.status().phase !== 'error', 'y no dice que no hay red');
+  const before = drive.requests.filter((r) => r.op === 'download' && r.who === 'Tablet' && r.file?.name.includes('Larga')).length;
+  for (let i = 0; i < 20; i++) { await b.turn(); world.advance(90_000); }
+  const more = drive.requests.filter((r) => r.op === 'download' && r.who === 'Tablet' && r.file?.name.includes('Larga')).length - before;
+  check(more <= 7, `en media hora la intenta ${more} veces, no veinte`);
+  stop();
+  // Ahora baja un tramo de cada dos: cada intento sigue donde quedó.
+  let n = 0;
+  drive.fault((req) => req.op === 'download' && req.who === 'Tablet' && req.file?.name.includes('Larga') && req.kind === 'item' && ++n % 2 === 0, 'network', 3);
+  for (let i = 0; i < 6; i++) { await b.turn({ forced: true }); world.advance(90_000); }
+  check(b.find('Larga').length === 1 && (await sameLibraries([a, b])), 'con una red que se corta, la grande llega por tramos, entera');
+
+  // Lo mismo al subir.
+  const otro = await conCola(102, () => undefined);
+  for (let i = 0; i < 4; i++) otro.a.addSong({ title: `S${i}` });
+  otro.drive.fault((req) => req.who === 'Laptop' && req.op === 'upload' && req.size > 2000 && req.size < 3000, 'network', 1);
+  await otro.a.turn();
+  check(otro.drive.live('item').length >= 3, `una subida que falla no detiene las otras (${otro.drive.live('item').length})`);
+  check(await settle([otro.a, otro.b]), 'y se estabiliza');
+  check(await sameLibraries([otro.a, otro.b]), 'con todo en los dos');
+
+  // Sin red de verdad, no se queda intentando una por una.
+  const sin = await conCola(103, (x) => { for (let i = 0; i < 6; i++) x.addSong(); });
+  const corte = sin.drive.fault((req) => req.who === 'Tablet' && req.op === 'download' && req.kind === 'item', 'network', 999);
+  const antes = sin.drive.requests.length;
+  await sin.b.turn({ follow: false });
+  check(sin.drive.requests.slice(antes).filter((r) => r.op === 'download' && r.kind === 'item').length === 2, 'dos fallos seguidos son la red: la vuelta se corta');
+  corte();
+});
+
+group('sitio', 'Un equipo sin sitio no baja nada, y lo dice', async () => {
+  const { world, a, b, drive } = await conCola(111, (x) => { for (let i = 0; i < 12; i++) x.addSong(); });
+  b.sitio = 100;
+  const before = drive.requests.length;
+  for (let i = 0; i < 4; i++) { await b.turn(); world.advance(90_000); }
+  check(drive.requests.slice(before).every((r) => !(r.op === 'download' && r.kind === 'item')), 'no gasta datos en lo que no cabe');
+  check(/No hay sitio en este equipo/.test(b.status().error ?? '') && b.status().phase === 'error', b.status().error);
+  b.sitio = Infinity;
+  b.fallaGuardar = true; // el disco se llena justo al guardar
+  const again = drive.requests.length;
+  await b.turn();
+  check(drive.requests.slice(again).filter((r) => r.op === 'download' && r.kind === 'item').length === 1 && b.songs.length === 0, 'si se llena a mitad, para en la primera');
+  b.fallaGuardar = false;
+  check(await settle([a, b]) && b.songs.length === 12, 'con sitio, llega todo');
+});
+
+group('documentos', 'Los documentos: antes que la música, al día y también los de los eventos', async () => {
+  const world = makeWorld(121);
+  const [a, b, c] = ['Laptop', 'Tablet', 'Celular'].map((n) => world.device(n));
+  for (const dev of [a, b, c]) await dev.connect();
+  for (const dev of [a, b, c, a]) await dev.turn();
+  for (let i = 0; i < 30; i++) a.addSong();
+  const T0 = world.t - HOUR;
+  const tarea = { id: 't', name: 'Ensayo', attachments: [{ id: 'd1', kind: 'file' }] };
+  const evento = { id: 'e', title: 'Olimpiada', attachments: [{ id: 'd2', kind: 'file' }] };
+  for (const dev of [a, b, c]) { dev.tasks = [tarea]; dev.eventos = [evento]; }
+  adjunta(a, 'd1', 'primera versión', T0, { live: true });
+  adjunta(a, 'd2', 'la convocatoria', T0);
+  await a.turn({ follow: false });
+  const drive = world.drive();
+  check(drive.live('item').filter((f) => f.appProperties.kind === 'attachment').length === 2, 'los adjuntos suben en la primera vuelta, con treinta canciones en cola');
+  check(await settle([a, b, c]), 'se estabiliza');
+  check((await lee(b, 'd2')) === 'la convocatoria', 'el adjunto de un evento llega');
+  check((await lee(b, 'd1')) === 'primera versión' && b.adjuntos.get('d1').lastModified === T0, 'y conserva la fecha en que se cambió');
+
+  // Diez días escribiendo en él.
+  const escribe = (texto) => { const at = world.t; adjunta(a, 'd1', texto, at, { live: true }); return at; };
+  escribe('segunda versión');
+  const sube = drive.requests.length;
+  await a.turn();
+  check(!drive.requests.slice(sube).some((r) => r.op === 'upload' && r.size > 200 && r.size < 1200 && r.who === 'Laptop' && drive.live('item').some((f) => f.appProperties.kind === 'update')), 'recién guardado aún no viaja: puede que se siga escribiendo');
+  world.advance(6 * MIN);
+  check(await settle([a, b, c]), 'se estabiliza');
+  check((await lee(b, 'd1')) === 'segunda versión' && (await lee(c, 'd1')) === 'segunda versión', 'la versión nueva llega a los demás');
+  check(drive.live('item').length === 0, 'y sale de Drive');
+  for (const v of ['tercera', 'cuarta', 'quinta']) { escribe(v); world.advance(6 * MIN); await a.turn(); }
+  check(await settle([a, b, c]), 'se estabiliza');
+  check((await lee(b, 'd1')) === 'quinta' && drive.live('item').length === 0, 'de tres seguidas queda la última, y en Drive nada');
+  const quieto = drive.mutations;
+  for (let i = 0; i < 5; i++) { for (const dev of [a, b, c]) await dev.turn(); world.advance(90_000); }
+  check(drive.mutations === quieto, 'y nadie vuelve a mandar nada');
+
+  // El archivo de la persona no se pisa, y si no se deja leer se dice y no se pide otro.
+  check((await lee(a, 'd1')) === 'quinta' && a.enlaces.has('d1'), 'el suyo sigue siendo el suyo');
+  a.enlaces.set('d1', null);
+  const d = world.device('Otra laptop');
+  d.tasks = [tarea];
+  await d.connect();
+  check(await settle([a, b, c, d]), 'con otro equipo se estabiliza');
+  check((await lee(d, 'd1')) === 'quinta', 'quien tiene una copia se la da');
+});
+
+group('ilegible', 'Un adjunto que no se deja leer se dice, y no «falta por subir» en silencio', async () => {
+  const { a, b } = await conCola(131, (x, y, w) => {
+    for (const dev of [x, y]) dev.tasks = [{ id: 't', name: 'T', attachments: [{ id: 'd', kind: 'file' }] }];
+    adjunta(x, 'd', 'x', w.t - HOUR, { live: true });
+    x.enlaces.set('d', null); // la persona movió su archivo
+  });
+  check(!b.adjuntos.has('d') && a.status().pendingUp === 0 && a.status().pendingDown === 0, 'un archivo que se movió no se promete, ni se le pide a nadie');
+  a.addSong({ title: 'Vacía' });
+  a.audio.set(a.find('Vacía')[0].id, new File([], 'v.mp3'));
+  a.addSong({ title: 'Sana' });
+  await settle([a, b]);
+  check(errors(a).some((t) => t.includes('no puede leer «Banda - Vacía')), errors(a)[0] ?? 'no se dijo nada');
+  check(b.find('Sana').length === 1, 'y las demás pasan');
+  a.deleteSong(a.find('Vacía')[0].id);
+  const pesada = a.addSong({ title: 'Enorme' });
+  const file = a.audio.get(pesada.id);
+  Object.defineProperty(file, 'size', { value: 350 * MB });
+  await settle([a, b]);
+  check(errors(a).some((t) => /Enorme.*pesa demasiado/.test(t)) && a.status().pendingUp === 0, `lo que pesa demasiado se nombra y no cuenta como pendiente (${a.status().pendingUp})`);
+});
+
+group('datos', 'Con datos móviles, la música espera al wifi', async () => {
+  const { a, b, drive } = await conCola(141, (x, y, w) => {
+    for (let i = 0; i < 3; i++) x.addSong();
+    for (const dev of [x, y]) dev.tasks = [{ id: 't', name: 'T', attachments: [{ id: 'd', kind: 'file' }] }];
+    adjunta(x, 'd', 'un documento', w.t - HOUR);
+    y.datos = true;
+  });
+  await b.turn();
+  check(b.songs.length === 0 && b.adjuntos.has('d'), 'el documento llega; las canciones, no');
+  check(b.status().log.some((e) => /esperan al wifi/.test(e.text)) && b.status().phase === 'idle', 'y se dice');
+  const before = drive.requests.length;
+  b.addSong({ title: 'Del celular' });
+  await b.turn();
+  check(!drive.requests.slice(before).some((r) => r.who === 'Tablet' && r.op.startsWith('upload') && r.size > 2000), 'tampoco sube');
+  await b.turn({ forced: true });
+  check(b.songs.length === 4, '«Sincronizar ahora» no espera');
+  b.datos = false;
+  check(await settle([a, b]) && (await sameLibraries([a, b])), 'con wifi, todo');
+});
+
+group('desconectar', 'Desconectar un equipo no desconecta a los demás', async () => {
+  const { world, a, b, drive } = await conCola(151, (x) => x.addSong({ title: 'Una' }));
+  await settle([a, b]);
+  a.deleteSong(a.songs[0].id);
+  await a.turn();
+  await b.wire.disconnectWire();
+  check(!drive.revoked, 'queda otro equipo: el permiso de Google sigue');
+  a.addSong({ title: 'Dos' });
+  world.advance(2 * HOUR); // la llave de una hora caduca
+  await a.turn();
+  check(a.status().phase === 'idle' && !a.status().reauth, 'y el otro sigue trabajando');
+  await b.connect();
+  check(await settle([a, b]) && b.find('Dos').length === 1, 'volver a conectar funciona');
+  // Conectar otra vez aquí trae también lo que se borró aquí.
+  check(a.find('Una').length === 0, 'lo borrado sigue borrado mientras está conectado');
+  await a.wire.disconnectWire();
+  await a.connect();
+  check(await settle([a, b]) && a.find('Una').length === 1, 'al volver a conectar, vuelve lo que se borró');
+  await a.wire.disconnectWire();
+  await b.wire.disconnectWire();
+  check(drive.revoked === true, 'el último sí retira el permiso');
+});
+
+group('cuidado', 'Fijar a media vuelta, una portada nueva, un cierre a media tanda, dos con el mismo nombre', async () => {
+  // Se fija mientras llegan canciones.
+  const uno = await conCola(161, (x) => { for (let i = 0; i < 3; i++) x.addSong(); });
+  const key = uno.drive.live('item')[0].appProperties.key;
+  await uno.b.turn(); // su vista ya tiene los objetos
+  const mas = await conCola(162, (x) => { for (let i = 0; i < 4; i++) x.addSong(); });
+  await mas.b.turn({ follow: false });
+  void key;
+  const dev = mas.a;
+  dev.addSong({ title: 'Para fijar' });
+  await dev.turn({ follow: false });
+  const objeto = mas.drive.live('item').find((f) => f.name.includes('Para fijar'));
+  let hecho = false;
+  mas.drive.fault((req) => { if (!hecho && req.who === 'Laptop' && req.op === 'list') { hecho = true; dev.wire.togglePin(objeto.appProperties.key); } return false; }, 'network');
+  await dev.turn({ follow: false });
+  check(hecho && JSON.parse(dev.storage.entries().find(([k]) => k.includes(':state:'))[1]).pins.includes(objeto.appProperties.key), 'lo fijado durante una vuelta sigue fijado');
+
+  // Una portada nueva mientras baja la anterior.
+  const world = makeWorld(163);
+  const [a, b] = [world.device('Laptop'), world.device('Tablet')];
+  const imagen = (t) => `data:image/png;base64,${Buffer.from(t.repeat(40)).toString('base64')}`;
+  const huella = (u) => sha(Buffer.from(u)).slice(0, 16);
+  a.imagenes.set('courseImage_c', { dataUrl: imagen('vieja'), at: 1 });
+  for (const d of [a, b]) d.refs = [{ id: 'courseImage_c', kind: 'own', h: huella(imagen('vieja')), at: 1 }];
+  await a.connect();
+  await b.connect();
+  for (const d of [a, b, a]) await d.turn();
+  world.drive().fault((req) => { if (req.who === 'Tablet' && req.op === 'download' && req.file?.appProperties.kind === 'image') { b.imagenes.set('courseImage_c', { dataUrl: imagen('nueva'), at: 9 }); b.refs = [{ id: 'courseImage_c', kind: 'own', h: huella(imagen('nueva')), at: 9 }]; } return false; }, 'network');
+  await b.turn();
+  check(b.imagenes.get('courseImage_c').dataUrl === imagen('nueva'), 'la portada que se acaba de poner no la pisa la de antes');
+
+  // Frame se cierra con el audio guardado y la ficha sin poner: al volver no queda otro suelto.
+  const c = await conCola(164, (x) => { for (let i = 0; i < 5; i++) x.addSong(); });
+  c.b.failAddSongs = true;
+  await c.b.turn({ follow: false });
+  c.b.failAddSongs = false;
+  check(await settle([c.a, c.b]) && c.b.songs.length === 5 && c.b.audio.size === 5, `cinco canciones y cinco audios (${c.b.audio.size})`);
+
+  // Mientras baja, la persona importa otra igual: no queda su audio suelto ni se dice que está.
+  const d = await conCola(165, (x) => x.addSong({ title: 'Igual', fileName: 'igual.mp3' }));
+  d.drive.fault((req) => { if (req.who === 'Tablet' && req.op === 'download' && req.kind === 'item' && !d.b.songs.length) d.b.addSong({ title: 'Igual', fileName: 'igual.mp3' }); return false; }, 'network');
+  await d.b.turn({ follow: false });
+  check(d.b.songs.length === 1 && d.b.audio.size === 1, `una canción, un audio (${d.b.audio.size})`);
+});
+
+group('tomas', 'La de estudio y la del directo son dos canciones', async () => {
+  const world = makeWorld(171);
+  const [a, b] = [world.device('Laptop'), world.device('Tablet')];
+  a.addSong({ title: 'Intro', fileName: 'estudio.mp3' }).duration = 180;
+  b.addSong({ title: 'Intro', fileName: 'directo.mp3' }).duration = 312;
+  a.addSong({ title: 'Misma', fileName: 'x.mp3' }).duration = 200;
+  b.addSong({ title: 'Misma', fileName: 'y.mp3' }).duration = 202;
+  await a.connect();
+  await b.connect();
+  check(await settle([a, b]), 'se estabiliza');
+  const largos = (dev) => dev.find('Intro').map((s) => Math.round(s.duration)).sort().join();
+  check(largos(a) === '180,312' && largos(b) === '180,312', `las dos en los dos (${largos(a)} · ${largos(b)})`);
+  check(a.find('Misma').length === 1 && b.find('Misma').length === 1, 'y la misma con dos segundos de diferencia no se duplica');
+});
+
+group('letra', 'La letra que se añade después también llega', async () => {
+  const { world, a, b, drive } = await conCola(181, (x) => x.addSong({ title: 'Himno' }));
+  check(await settle([a, b]) && !b.letras.size, 'la canción pasó sin letra');
+  const pone = (dev, plain) => { const id = dev.find('Himno')[0].id; dev.letras.set(id, { synced: [], plain }); dev.wire.noteLyrics(dev.uid, id); };
+  pone(a, 'somos libres');
+  world.advance(6 * MIN);
+  check(await settle([a, b]), 'se estabiliza');
+  check(b.letras.get(b.find('Himno')[0].id)?.plain === 'somos libres', 'llega al otro equipo');
+  world.advance(HOUR);
+  pone(b, 'seámoslo siempre');
+  world.advance(6 * MIN);
+  check(await settle([a, b]) && a.letras.get(a.find('Himno')[0].id)?.plain === 'seámoslo siempre', 'y una corrección vuelve');
+  check(drive.live('item').length === 0, 'en Drive no queda nada');
+  const c = world.device('Celular');
+  await c.connect();
+  check(await settle([a, b, c]) && c.letras.get(c.find('Himno')[0]?.id)?.plain === 'seámoslo siempre', 'quien llega después la recibe con la canción');
+});
+
+group('invitado', 'Un invitado que pasa a ser una cuenta conserva su relevo', async () => {
+  const world = makeWorld(191);
+  const a = world.device('Laptop');
+  a.uid = '123456789012';
+  a.addSong({ title: 'Fija', favorite: true });
+  await a.connect();
+  await a.turn();
+  const drive = world.drive();
+  check(drive.live('item').length === 1, 'lo del invitado está en su Drive');
+  a.wire.handWireOver('123456789012', UID);
+  a.uid = UID;
+  for (const song of a.songs) song.owner = UID;
+  await a.turn();
+  check(drive.roots().length === 1 && drive.live('item').length === 1 && drive.requests.filter((r) => r.op === 'upload' && r.size > 2000).length === 1, 'la misma carpeta, sin volver a subir nada');
+  const b = world.device('Tablet');
+  await b.connect();
+  check(await settle([a, b]) && b.find('Fija').length === 1, 'y otro equipo de la cuenta lo recibe');
+});
+
+group('raro', 'Lo que Google conteste y Frame no conoce no la deja parada', async () => {
+  const { world, a, b, drive } = await conCola(201, (x) => { for (let i = 0; i < 3; i++) x.addSong(); });
+  await b.turn();
+  a.addSong({ title: 'Nueva' });
+  const stop = drive.fault((req) => req.op === 'delete' && req.kind === 'item', { status: 403, reason: 'algoNuevo' }, 999);
+  await a.turn();
+  await b.turn();
+  check(b.find('Nueva').length === 1, 'aunque no deje quitar, lo nuevo pasa');
+  stop();
+  check(await settle([a, b], { rounds: 60 }) && drive.live('item').length === 0, 'y luego se ordena');
+  const raro = drive.fault((req) => req.op === 'list', { status: 400, reason: 'otroMotivo' }, 999);
+  const before = drive.requests.length;
+  for (let i = 0; i < 20; i++) { await a.turn(); world.advance(90_000); }
+  check(drive.requests.length - before <= 8, `si no se puede hacer nada, insiste cada vez menos (${drive.requests.length - before} peticiones en media hora)`);
+  raro();
+  drive.fault((req) => req.op === 'list', { status: 403, reason: 'insufficientPermissions', message: 'Request had insufficient authentication scopes.' }, 1);
+  await a.turn({ forced: true });
+  check(a.status().reauth && /deja marcada su casilla/.test(a.status().error), a.status().error);
 });
 
 group('azar', 'Recorridos al azar con fallos: al final todo cuadra', async () => {

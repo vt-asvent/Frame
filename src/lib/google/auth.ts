@@ -37,6 +37,8 @@ interface GoogleTokens {
   /** Solo con `offline` (extensión Wire). */
   refreshToken?: string;
   expiresIn?: number;
+  /** Los permisos que la persona dejó marcados. */
+  scope: string;
 }
 
 interface GoogleIdentity {
@@ -215,7 +217,7 @@ async function authorize({ scopes, prompt, loginHint, offline }: AuthorizeOption
 
     const json = await invoke<any>('google_token_request', { form });
 
-    return { accessToken: json.access_token, idToken: json.id_token, refreshToken: json.refresh_token, expiresIn: json.expires_in };
+    return { accessToken: json.access_token, idToken: json.id_token, refreshToken: json.refresh_token, expiresIn: json.expires_in, scope: String(json.scope ?? '') };
   }
   throw new Error(lastError || tr('No se pudo iniciar la escucha OAuth local.'));
 }
@@ -262,6 +264,7 @@ export interface DriveGrant {
 export async function authorizeDrive(): Promise<DriveGrant> {
   // `consent`: Google solo da el token de renovación la primera vez si no se fuerza.
   const tokens = await authorize({ scopes: DRIVE_SCOPES, prompt: 'select_account consent', offline: true });
+  if (!tokens.scope.includes('drive.file')) throw new Error(tr('Falta el permiso de Google Drive. Vuelve a conectar y deja marcada su casilla.'));
   if (!tokens.refreshToken) throw new Error(tr('Google no dio acceso sin conexión. Vuelve a intentarlo.'));
   const identity = await fetchIdentity(tokens.accessToken);
   return {

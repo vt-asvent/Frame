@@ -3021,7 +3021,7 @@ const DICT: Record<string, string> = {
   "Wire conectado": "Wire подключён",
   "Tu música, tus imágenes y tus adjuntos viajan solos entre tu celular, tu tablet y tu laptop, con tu Google Drive como relevo.": "Ваша музыка, изображения и вложения сами перемещаются между телефоном, планшетом и ноутбуком, а Google Диск служит перевалочным пунктом.",
   "Conectar Google Drive": "Подключить Google Диск",
-  "Falta el permiso de Google Drive. Vuelve a conectar y deja marcada su casilla.": "Нет разрешения на Google Диск. Подключитесь снова и оставьте его флажок отмеченным.",
+  "Falta el permiso de Google Drive. Vuelve a conectar y deja marcada su casilla.": "Нет разрешения на Google Диск. Подключись снова и оставь галочку отмеченной.",
   "Nombre no válido.": "Недопустимое имя.",
   "Android no pudo proteger la llave.": "Android не смог защитить ключ.",
   "Esa llave no se puede abrir en este dispositivo.": "Этот ключ нельзя открыть на этом устройстве.",
@@ -3133,6 +3133,12 @@ const DICT: Record<string, string> = {
   "No se pudo abrir esta imagen. Prueba con otra, en JPG o PNG.": "Не удалось открыть это изображение. Попробуй другое, в JPG или PNG.",
   "Tus datos siguen como estaban. Si vuelve a pasar, escribe a {SUPPORT_EMAIL}.": "Твои данные остались как были. Если это повторится, напиши на {SUPPORT_EMAIL}.",
   "Se eliminó todo lo que la aplicación guardaba en este dispositivo.": "Удалено всё, что приложение хранило на этом устройстве.",
+  "Drive no dejó quitar «{name}»: se intentará más tarde.": "Диск не дал убрать «{name}»: попробуем позже.",
+  "No hay sitio en este equipo: Wire espera a que lo haya para seguir bajando.": "На этом устройстве нет места: Wire ждёт, пока оно освободится, чтобы продолжить загрузку.",
+  "Con datos móviles, las canciones y las grabaciones esperan al wifi. «Sincronizar ahora» no espera.": "По мобильной сети песни и записи ждут Wi-Fi. «Синхронизировать сейчас» не ждёт.",
+  "Frame no puede leer «{name}» en este equipo.": "Frame не может прочитать «{name}» на этом устройстве.",
+  "un adjunto": "вложение",
+  "«{name}» pesa demasiado para Wire: lleva archivos de hasta 300 MB.": "«{name}» слишком большой для Wire: он переносит файлы до 300 МБ.",
 };
 
 export default DICT;

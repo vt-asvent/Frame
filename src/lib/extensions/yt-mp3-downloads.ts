@@ -470,7 +470,7 @@ export interface DownloadsHost {
   /** El programa de una fuente, o null si la extensión ya no está activa. */
   clientFor: (sourceId: string) => EngineClient | null;
   songs: () => Song[];
-  addSongs: (songs: Song[]) => Promise<void>;
+  addSongs: (songs: Song[]) => Promise<unknown>;
   mergePlaylistSongs: (name: string, songIds: string[]) => void;
   playlists: () => Playlist[];
   updatePlaylist: (id: string, updates: Partial<Playlist>) => void;

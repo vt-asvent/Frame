@@ -8,7 +8,10 @@ import { tr } from '@/lib/i18n';
 // drive.rs): ámbito `drive.file` (solo lo que crea Frame), errores
 // clasificados (credenciales, límite de peticiones, Drive lleno, no
 // encontrado, Google caído) y subida reanudable para lo grande. Aquí va en
-// TypeScript porque lo que se releva vive en el IndexedDB de Frame.
+// TypeScript porque lo que se releva lo guarda la página.
+//
+// 2.0.5: lo grande baja por tramos. Con una red que se corta cada minuto, cada
+// intento sigue donde quedó el anterior; antes empezaba de cero y no llegaba nunca.
 // ============================================================
 
 const API = 'https://www.googleapis.com/drive/v3';
@@ -20,6 +23,8 @@ const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 // dejaba el relevo «sincronizando» hasta reiniciar Frame.
 const driveFetch = cappedFetchWith(() => ({ answerMs: 30_000, unsizedBodyMs: 300_000, bytesPerMs: 16 }));
 export const FOLDER_MIME = 'application/vnd.google-apps.folder';
+/** De cuánto en cuánto baja lo grande. */
+const STEP = 8 * 1024 * 1024;
 const FIELDS = 'id,name,mimeType,size,sha256Checksum,appProperties,createdTime,modifiedTime';
 
 export type DriveErrorKind = 'auth' | 'rate' | 'quota' | 'notFound' | 'server' | 'network' | 'other';
@@ -47,6 +52,9 @@ export interface DriveFile {
 
 type Token = () => Promise<string>;
 
+/** La casilla de Drive quedó sin marcar en la pantalla de Google. */
+export const noDriveScope = (): string => tr('Falta el permiso de Google Drive. Vuelve a conectar y deja marcada su casilla.');
+
 async function classify(resp: Response): Promise<DriveError> {
   let json: any = null;
   const body = await resp.text().catch(() => '');
@@ -59,7 +67,8 @@ async function classify(resp: Response): Promise<DriveError> {
   const message = String(json?.error?.message ?? body).slice(0, 200);
   const has = (r: string) => reasons.includes(r);
   if (resp.status === 401) return new DriveError('auth', tr('Google pidió volver a entrar.'));
-  if (resp.status === 429 || has('rateLimitExceeded') || has('userRateLimitExceeded')) {
+  if (has('insufficientPermissions') || /insufficient authentication scopes/i.test(message)) return new DriveError('auth', noDriveScope());
+  if (resp.status === 429 || has('rateLimitExceeded') || has('userRateLimitExceeded') || has('dailyLimitExceeded')) {
     return new DriveError('rate', tr('Google pidió ir más despacio; sigue en un momento.'));
   }
   if (has('storageQuotaExceeded') || (has('quotaExceeded') && /storage/i.test(message))) {
@@ -82,6 +91,9 @@ const toFile = (raw: any): DriveFile => ({
   created: Date.parse(raw.createdTime ?? '') || 0,
   modified: Date.parse(raw.modifiedTime ?? '') || 0,
 });
+
+/** Lo que ya bajó de algo grande que se cortó. Uno a la vez: el de ahora. */
+let half: { id: string; parts: Blob[]; bytes: number } | null = null;
 
 export class Drive {
   constructor(private readonly token: Token) {}
@@ -183,8 +195,25 @@ export class Drive {
     }
   }
 
-  async download(id: string): Promise<Blob> {
-    const resp = await this.call(`${API}/files/${id}?alt=media`);
+  /** `size`: lo que dice Drive que mide; con ella, lo grande baja por tramos y se puede cortar. */
+  async download(id: string, size = 0): Promise<Blob> {
+    if (size <= STEP) return this.read(id);
+    if (half?.id !== id) half = { id, parts: [], bytes: 0 };
+    while (half.bytes < size) {
+      const part: Blob = await this.read(id, `bytes=${half.bytes}-${Math.min(size, half.bytes + STEP) - 1}`);
+      if (part.size === 0) break;
+      // Un servidor que no entiende de tramos lo manda entero.
+      if (part.size > STEP) half = { id, parts: [], bytes: 0 };
+      half.parts.push(part);
+      half.bytes += part.size;
+    }
+    const whole = new Blob(half.parts, { type: half.parts[0]?.type });
+    half = null;
+    return whole;
+  }
+
+  private async read(id: string, range?: string): Promise<Blob> {
+    const resp = await this.call(`${API}/files/${id}?alt=media`, range ? { headers: { Range: range } } : {});
     try {
       return await resp.blob();
     } catch {
