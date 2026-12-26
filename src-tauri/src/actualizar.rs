@@ -94,7 +94,6 @@ pub async fn update_download(app: AppHandle, avance: Channel<(u64, Option<u64>)>
 /// Entrega lo bajado al instalador y se cierra. Si vuelve, es que Windows no lo abrió.
 #[tauri::command]
 pub fn update_install(app: AppHandle) -> Result<(), String> {
-    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOW};
     let nueva = nueva();
     let nueva = nueva.as_ref().filter(|n| !n.instalador.is_empty()).ok_or("No hay nada bajado")?;
     // Una carpeta recién hecha: nadie pudo dejar nada dentro. Se quita en el siguiente arranque (`remove_download_leftovers`).
@@ -103,13 +102,7 @@ pub fn update_install(app: AppHandle) -> Result<(), String> {
     std::fs::create_dir(&carpeta).map_err(|e| e.to_string())?;
     let programa = carpeta.join(format!("Frame-{}-installer.exe", nueva.version));
     std::fs::write(&programa, &nueva.instalador).map_err(|e| e.to_string())?;
-    let ancho = |texto: &str| texto.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let (abrir, programa, opciones) = (ancho("open"), ancho(&programa.to_string_lossy()), ancho("/S /R /UPDATE /ARGS"));
-    // SAFETY: textos acabados en cero que viven durante la llamada.
-    let salio = unsafe { ShellExecuteW(std::ptr::null_mut(), abrir.as_ptr(), programa.as_ptr(), opciones.as_ptr(), std::ptr::null(), SW_SHOW) };
-    if salio as usize <= 32 {
-        return Err(format!("Windows no abrió el instalador ({})", salio as usize));
-    }
+    crate::shell::open(&programa, "/S /R /UPDATE /ARGS")?;
     app.cleanup_before_exit();
     std::process::exit(0);
 }

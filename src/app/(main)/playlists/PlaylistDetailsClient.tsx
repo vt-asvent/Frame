@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useRouter } from '@/lib/navigation';
+import { navigate } from '@/lib/navigation';
 import {
   DndContext,
   closestCenter,
@@ -92,7 +92,6 @@ const SortablePlaylistSongCard = (props: Omit<React.ComponentProps<typeof SongCa
 
 
 export default function PlaylistDetailsClient({ id }: { id: string }) {
-  const router = useRouter();
   const {
     playlists,
     songs: allSongs,
@@ -196,7 +195,7 @@ export default function PlaylistDetailsClient({ id }: { id: string }) {
   const handleDelete = () => {
     if (playlist) {
       deletePlaylist(playlist.id);
-      router.push('/music');
+      navigate('/music');
     }
   };
   
@@ -238,7 +237,7 @@ export default function PlaylistDetailsClient({ id }: { id: string }) {
     return (
       <div className="text-center py-16 p-6">
         <p className="text-lg text-muted-foreground">{tr('Playlist no encontrada.')}</p>
-        <Button onClick={() => router.push('/music')} className="mt-4">{tr('Ir al Inicio')}</Button>
+        <Button onClick={() => navigate('/music')} className="mt-4">{tr('Ir al Inicio')}</Button>
       </div>
     );
   }

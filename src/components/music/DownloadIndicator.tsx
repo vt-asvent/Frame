@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { ArrowDown, ChevronDown, ListMusic, Pause, Play, RotateCcw } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { navigate } from '@/lib/navigation';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useContributions } from '@/lib/extensions/store';
@@ -45,7 +45,6 @@ const CIRCLE = 2 * Math.PI * RADIUS;
 
 export default function DownloadIndicator() {
   const downloads = useDownloads();
-  const navigate = useNavigate();
   const summary = useMemo(() => summarizeDownloads(downloads), [downloads]);
   const sources = useContributions('musicSource');
   const [errorsOpen, setErrorsOpen] = useState(false);

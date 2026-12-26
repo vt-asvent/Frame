@@ -12,7 +12,7 @@ import {
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { useCourse } from '@/context/CourseContext';
-import { useRouter } from '@/lib/navigation';
+import { navigate } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import type { LocalCalendarEvent, Task } from '@/types';
 import { getEventsForDay, kindLabelOf } from '@/lib/calendar-events';
@@ -294,7 +294,6 @@ export default function DayEventsDialog({
   onDelete: (event: LocalCalendarEvent) => void;
   onPaint: (days: string[], color: string | null) => void;
 }) {
-  const router = useRouter();
   // Mientras el recuadro se desvanece al cerrar, sigue mostrando lo último.
   const lastPanel = useRef(panel);
   if (panel) lastPanel.current = panel;
@@ -331,7 +330,7 @@ export default function DayEventsDialog({
             onPaint={(color) => onPaint([shown.day], color)}
             onNavigate={(href) => {
               onPanelChange(null);
-              router.push(href);
+              navigate(href);
             }}
           />
         )}

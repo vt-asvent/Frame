@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { useRouter, useSearchParams } from '@/lib/navigation';
+import { navigate, useSearchParams } from '@/lib/navigation';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -274,7 +274,6 @@ export default function CoursesGrid() {
     for (const note of notes) each.set(note.courseId, (each.get(note.courseId) ?? 0) + 1);
     return (id: string) => each.get(id) ?? 0;
   }, [notes]);
-  const router = useRouter();
   // La colección abierta vive en la URL (?space=<id>) además de en el estado:
   // así el botón de retroceso de una asignatura puede devolver AQUÍ dentro y
   // no a la raíz de Asignaturas.
@@ -316,7 +315,7 @@ export default function CoursesGrid() {
       pendingTasks={pendingOf(course.id)}
       noteCount={notesOf(course.id)}
       onOpen={() =>
-        router.push(
+        navigate(
           openSpaceId
             ? `/cursos/?id=${course.id}&from=${openSpaceId}`
             : `/cursos/?id=${course.id}`
@@ -342,7 +341,7 @@ export default function CoursesGrid() {
             className="h-8 w-8 rounded-full border border-border/60"
             onClick={() => {
               setOpenSpaceId(null);
-              router.replace('/knowledge', { scroll: false });
+              navigate('/knowledge', { replace: true });
             }}
             title={tr('Volver a Asignaturas')}
           >
@@ -446,7 +445,7 @@ export default function CoursesGrid() {
               pendingCount={pendingCountFor(space.courseIds)}
               onOpen={() => {
               setOpenSpaceId(space.id);
-              router.replace(`/knowledge?space=${space.id}`, { scroll: false });
+              navigate(`/knowledge?space=${space.id}`, { replace: true });
             }}
             />
           ))}

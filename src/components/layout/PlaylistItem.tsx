@@ -1,5 +1,4 @@
-import Link from '@/lib/navigation';
-import { usePathname, useSearchParams } from '@/lib/navigation';
+import Link, { usePathname, useSearchParams } from '@/lib/navigation';
 import { Music2 } from 'lucide-react';
 import type { Playlist } from '@/types';
 import { Button } from '@/components/ui/button';

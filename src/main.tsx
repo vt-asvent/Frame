@@ -1,7 +1,7 @@
 import '@/app/globals.css';
 import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
-import { HashRouter } from 'react-router-dom';
+import { Router } from '@/lib/navigation';
 import { isTauri } from '@tauri-apps/api/core';
 import { RootErrorBoundary } from '@/components/layout/InterfaceErrorBoundary';
 import { initAttention } from '@/lib/attention';
@@ -143,9 +143,9 @@ function LangRoot() {
         ) : isSchedulePeekWindow ? (
           <SchedulePeekWindow />
         ) : (
-          <HashRouter>
+          <Router>
             <App />
-          </HashRouter>
+          </Router>
         )}
       </Suspense>
       <TextFieldMenu />

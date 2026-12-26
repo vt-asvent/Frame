@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { ChevronLeft, ChevronRight, LocateFixed } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { navigate } from '@/lib/navigation';
 import WaveBackdrop from '@/components/courses/WaveBackdrop';
 import { useCourse } from '@/context/CourseContext';
 import { useStoredImage } from '@/data/images';
@@ -250,7 +250,6 @@ function Track({ uid, list, visible, width, card, height, step, offset, shift, n
 
 function ClassCard({ uid, occurrence, left, width, now, today, onFix }: { uid: string; occurrence: Occurrence; left: number; width: number; now: number; today: number; onFix: () => void }) {
   const { item } = occurrence;
-  const navigate = useNavigate();
   const { courses } = useCourse();
   const links = useSubjectLinks(uid);
   const own = courses ?? [];

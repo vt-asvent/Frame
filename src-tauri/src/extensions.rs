@@ -150,7 +150,6 @@ pub async fn ext_music_folder_scan(app: AppHandle, ext: String) -> Result<Option
 // Llaves cifradas (DPAPI)
 // ------------------------------------------------------------
 
-#[cfg(windows)]
 mod sealed {
     use windows_sys::Win32::Foundation::LocalFree;
     use windows_sys::Win32::Security::Cryptography::{
@@ -183,16 +182,6 @@ mod sealed {
 
     pub fn open(sealed: &[u8]) -> Result<String, String> {
         String::from_utf8(run(sealed, false)?).map_err(|_| "Llave dañada.".to_string())
-    }
-}
-
-#[cfg(not(windows))]
-mod sealed {
-    pub fn seal(_plain: &str) -> Result<Vec<u8>, String> {
-        Err("Guardar llaves solo está disponible en Windows.".into())
-    }
-    pub fn open(_sealed: &[u8]) -> Result<String, String> {
-        Err("Guardar llaves solo está disponible en Windows.".into())
     }
 }
 
@@ -312,7 +301,7 @@ pub async fn ext_app_download_installer(app: tauri::AppHandle, updates: String, 
     let label = if label.trim().is_empty() { "Programa".to_string() } else { label.trim().to_string() };
     let file = dir.join(format!("{label} {version} (instalador).exe"));
     std::fs::write(&file, &bytes).map_err(|e| e.to_string())?;
-    let _ = tauri_plugin_opener::reveal_item_in_dir(&file);
+    let _ = crate::shell::reveal(&file);
     Ok(file.to_string_lossy().into_owned())
 }
 
@@ -340,7 +329,6 @@ pub fn ext_app_launch(exe: String, args: Vec<String>) -> Result<bool, String> {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
-    #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         // Sin consola y fuera del grupo de Frame: sigue abierto aunque Frame se cierre.

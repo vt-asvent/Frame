@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, FileAudio, FolderOpen, FolderInput, LoaderCircle, Plus, Puzzle } from 'lucide-react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { navigate, useLocation } from '@/lib/navigation';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -65,7 +65,6 @@ type Stage = 'idle' | 'reading' | 'confirm' | 'importing' | 'done';
 export default function MusicImportButton({ variant = 'button' }: { variant?: 'button' | 'empty' }) {
   const { songs, addSongs, mergePlaylistSongs, userProfile } = useCourse();
   const { toast } = useToast();
-  const navigate = useNavigate();
   const location = useLocation();
   const sources = useContributions('musicSource');
   const [sourceId, setSourceId] = useState<string | null>(null);

@@ -3,7 +3,7 @@ import { CheckCircle2, CloudOff, FileWarning, ImageOff, Music, RefreshCw, Upload
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { EchoHeader } from '@/components/shared/EchoWord';
-import { useRouter } from '@/lib/navigation';
+import { navigate } from '@/lib/navigation';
 import { OPEN_SYNC_ISSUES_EVENT, SYNC_NOW_EVENT, useSyncIssues, type SyncIssue } from '@/lib/sync-check';
 import { useSyncStatus } from '@/lib/sync-status';
 import { cn } from '@/lib/utils';
@@ -35,7 +35,6 @@ export default function SyncIssuesDialog() {
   const [open, setOpen] = useState(false);
   const issues = useSyncIssues();
   const status = useSyncStatus();
-  const router = useRouter();
 
   useEffect(() => {
     const onOpen = () => setOpen(true);
@@ -57,7 +56,7 @@ export default function SyncIssuesDialog() {
   const go = (route?: string) => {
     if (!route) return;
     setOpen(false);
-    router.push(route);
+    navigate(route);
   };
 
   return (

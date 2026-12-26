@@ -1,14 +1,9 @@
-// Sistema de notificaciones de Frame: notificaciones nativas del SO (Tauri)
-// con sonido propio. Funciona aunque la ventana esté oculta en la bandeja,
-// porque el webview sigue vivo. En navegador cae a la API web Notification.
-import { isTauri } from '@tauri-apps/api/core';
-import {
-  isPermissionGranted,
-  requestPermission,
-  sendNotification,
-} from '@tauri-apps/plugin-notification';
+// Los avisos de Frame: los del sistema, con su sonido propio. Funcionan aunque la
+// ventana esté oculta en la bandeja, porque el motor web sigue vivo.
+import { invoke } from '@tauri-apps/api/core';
 import { getNotificationPrefs, logNotification, type LogKind } from '@/lib/notification-log';
 import { inBothLangs } from '@/lib/i18n';
+import { IS_ANDROID } from '@/lib/platform';
 
 let audioEl: HTMLAudioElement | null = null;
 
@@ -31,15 +26,8 @@ export function chimeIfSeen(): void {
   if (document.visibilityState === 'visible' && prefs.enabled && prefs.sound) playChime();
 }
 
-export async function ensureNotificationPermission(): Promise<boolean> {
-  if (isTauri()) {
-    if (await isPermissionGranted()) return true;
-    return (await requestPermission()) === 'granted';
-  }
-  if (!('Notification' in window)) return false;
-  if (Notification.permission === 'granted') return true;
-  return (await Notification.requestPermission()) === 'granted';
-}
+/** ¿Puede Frame dar avisos? Windows no pide permiso; Android sí, y con `ask` se lo pregunta a la persona si aún no puede. */
+export const mayNotify = async (ask: boolean): Promise<boolean> => !IS_ANDROID || invoke<boolean>('may_notify', { ask });
 
 interface NotifyOptions {
   /** El texto se construye aquí dentro para guardarlo en los dos idiomas. */
@@ -62,24 +50,10 @@ export async function notify({ text, sound = true, kind = 'aviso', route }: Noti
   const prefs = getNotificationPrefs();
   if (!prefs.enabled) return;
   if (!prefs.sound) sound = false;
-  // El sonido va PRIMERO y por su cuenta: antes esperaba a la respuesta del
-  // permiso de notificaciones, y si esa llamada fallaba el fin de la sesión de
-  // enfoque se quedaba mudo (con un rechazo de promesa sin atender de propina).
-  if (sound) {
-    try {
-      playChime();
-    } catch {
-      /* sin audio disponible */
-    }
-  }
+  // El sonido, PRIMERO y por su cuenta: si el permiso falla, el fin de la sesión de enfoque no se queda mudo.
+  if (sound) playChime();
   try {
-    const granted = await ensureNotificationPermission();
-    if (!granted) return;
-    if (isTauri()) {
-      sendNotification({ title, body });
-    } else {
-      new Notification(title, { body });
-    }
+    if (await mayNotify(true)) await invoke('show_notice', { title, body });
   } catch (e) {
     console.warn('No se pudo mostrar la notificación', e);
   }

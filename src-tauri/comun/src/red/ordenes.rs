@@ -32,7 +32,7 @@ pub async fn web_page(url: String, lang: String, body: Option<String>) -> Result
         let pedido = Pedido {
             url: &url,
             sitios: &SITIOS,
-            cabeceras: &[("Accept-Language", &lang), ("Content-Type", "application/json")][..if body.is_some() { 2 } else { 1 }],
+            cabeceras: &[("Accept-Language", lang.as_str()), ("Content-Type", "application/json")][..if body.is_some() { 2 } else { 1 }],
             cuerpo: body.as_deref(),
             tope: 8 << 20,
             plazo: Duration::from_secs(25),

@@ -12,7 +12,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { useActiveSessionSeconds } from '@/context/CourseContext';
 import { study } from '@/data/study-clock';
-import { useRouter } from '@/lib/navigation';
+import { navigate } from '@/lib/navigation';
 import { formatHMS } from '@/lib/duration';
 import { finishRecorder, isRecorderBusy } from '@/lib/recordings';
 import { settle } from '@/lib/safe-storage';
@@ -31,7 +31,6 @@ import { tr } from '@/lib/i18n';
  */
 export default function AppCloseGuard() {
   const activeSessionSeconds = useActiveSessionSeconds();
-  const router = useRouter();
   const [askOpen, setAskOpen] = useState(false);
   const [recorderOpen, setRecorderOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -100,7 +99,7 @@ export default function AppCloseGuard() {
   const handleRegisterNow = () => {
     setAskOpen(false);
     void invoke('cancel_quit').catch(() => {});
-    router.push('/temporizador');
+    navigate('/temporizador');
     study.askFinish();
   };
 

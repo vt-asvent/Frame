@@ -1,50 +1,71 @@
-// Capa de navegación de Frame: API compatible con la usada en Aether OS
-// (next/link y next/navigation) implementada sobre react-router.
-// Mantiene idénticas las llamadas de las vistas y elimina el framework SSR.
 import * as React from 'react';
-import {
-  Link as RouterLink,
-  useNavigate,
-  useLocation,
-  useSearchParams as useRouterSearchParams,
-} from 'react-router-dom';
 
-interface LinkProps extends Omit<React.AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> {
-  href: string;
-  children?: React.ReactNode;
+// ============================================================
+// Las pantallas de Frame. La ruta va detrás de la almohadilla
+// (`#/tareas?highlightTaskId=…`): la página es siempre la misma, y atrás y
+// adelante funcionan como en cualquier sitio.
+// ============================================================
+
+interface Place {
+  pathname: string;
+  search: string;
+  /** Lo que se le deja dicho a la pantalla a la que se va. */
+  state: unknown;
 }
 
-// <Link href="..."> con la misma firma que next/link.
-const Link = React.forwardRef<HTMLAnchorElement, LinkProps>(({ href, children, ...props }, ref) => (
-  <RouterLink to={href} ref={ref} {...props}>
-    {children}
-  </RouterLink>
+const read = (): Place => {
+  const path = window.location.hash.slice(1) || '/';
+  const cut = path.indexOf('?');
+  return cut < 0 ? { pathname: path, search: '', state: window.history.state } : { pathname: path.slice(0, cut), search: path.slice(cut), state: window.history.state };
+};
+
+const PlaceContext = React.createContext<Place>({ pathname: '/', search: '', state: null });
+let changed = (): void => undefined;
+
+export function Router({ children }: { children: React.ReactNode }) {
+  const [place, setPlace] = React.useState(read);
+  React.useLayoutEffect(() => {
+    // Sin prisa: la pantalla de antes sigue ahí hasta que la nueva está lista, y no un hueco.
+    changed = () => React.startTransition(() => setPlace(read()));
+    window.addEventListener('popstate', changed);
+    return () => window.removeEventListener('popstate', changed);
+  }, []);
+  return <PlaceContext.Provider value={place}>{children}</PlaceContext.Provider>;
+}
+
+/** Va a una pantalla. `replace`: sin dejar la de ahora detrás. */
+export function navigate(href: string, { replace = false, state = null }: { replace?: boolean; state?: unknown } = {}): void {
+  window.history[replace ? 'replaceState' : 'pushState'](state, '', `#${href}`);
+  changed();
+}
+
+export const useLocation = (): Place => React.useContext(PlaceContext);
+export const usePathname = (): string => useLocation().pathname;
+
+export function useSearchParams(): URLSearchParams {
+  const { search } = useLocation();
+  return React.useMemo(() => new URLSearchParams(search), [search]);
+}
+
+/** Ir a otra pantalla en cuanto se pinta, sin que se pueda volver a esta. */
+export function Navigate({ to }: { to: string }) {
+  React.useEffect(() => navigate(to, { replace: true }), [to]);
+  return null;
+}
+
+const Link = React.forwardRef<HTMLAnchorElement, React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }>(({ href, onClick, ...props }, ref) => (
+  <a
+    {...props}
+    ref={ref}
+    href={`#${href}`}
+    onClick={(event) => {
+      onClick?.(event);
+      if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      const { pathname, search } = read();
+      navigate(href, { replace: pathname + search === href });
+    }}
+  />
 ));
 Link.displayName = 'Link';
 export default Link;
-
-// useRouter con la superficie que consume la app (push/replace/back).
-// El segundo argumento ({ scroll }) existía en Next; aquí se acepta y se
-// ignora porque la SPA no aplica scroll-restoration automático.
-export function useRouter() {
-  const navigate = useNavigate();
-  return React.useMemo(
-    () => ({
-      push: (href: string, _opts?: { scroll?: boolean }) => navigate(href),
-      replace: (href: string, _opts?: { scroll?: boolean }) => navigate(href, { replace: true }),
-      back: () => navigate(-1),
-      forward: () => navigate(1),
-    }),
-    [navigate]
-  );
-}
-
-export function usePathname(): string {
-  return useLocation().pathname;
-}
-
-// useSearchParams de solo lectura, como en next/navigation.
-export function useSearchParams(): URLSearchParams {
-  const [params] = useRouterSearchParams();
-  return params;
-}

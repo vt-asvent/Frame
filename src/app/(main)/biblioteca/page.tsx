@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Check, ChevronDown, Download, FlaskConical, Heart, KeyRound, LoaderCircle, Lock, RefreshCw, Search, TriangleAlert, X } from 'lucide-react';
 import { addDays, format, isAfter, isBefore, parseISO, startOfDay } from 'date-fns';
-import { useNavigate } from 'react-router-dom';
+import { navigate } from '@/lib/navigation';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import LibraryActivateDialog from '@/components/extensions/LibraryActivateDialog';
@@ -157,7 +157,6 @@ interface Chosen {
 
 export default function BibliotecaPage() {
   const { userProfile, tasks } = useCourse();
-  const navigate = useNavigate();
   const access = useAkLoreAccess(userProfile?.id);
   const [activating, setActivating] = useState(false);
   useDemo(); // se vuelve a pintar al cambiar los datos de ejemplo

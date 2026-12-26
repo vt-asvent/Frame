@@ -1,6 +1,6 @@
 import { IS_ANDROID } from '@/lib/platform';
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { useRouter, useSearchParams } from '@/lib/navigation';
+import { navigate, useSearchParams } from '@/lib/navigation';
 import {
   DndContext,
   closestCenter,
@@ -654,7 +654,6 @@ const ManageResourcesDialog = ({
 
 
 export default function CourseDetailsClient({ id }: { id: string }) {
-  const router = useRouter();
   const searchParams = useSearchParams();
 
   /** Colección desde la que se abrió la asignatura, si la hubo. La lleva la
@@ -663,7 +662,7 @@ export default function CourseDetailsClient({ id }: { id: string }) {
   const fromSpaceId = searchParams.get('from');
   const backLabel = fromSpaceId ? tr('Volver a la colección') : tr('Volver a Asignaturas');
   const handleBack = () =>
-    router.push(fromSpaceId ? `/knowledge?space=${fromSpaceId}` : '/knowledge');
+    navigate(fromSpaceId ? `/knowledge?space=${fromSpaceId}` : '/knowledge');
   const highlightTaskId = searchParams.get('highlightTaskId');
 
   const {
@@ -805,7 +804,7 @@ export default function CourseDetailsClient({ id }: { id: string }) {
   const handleDeleteCourse = async () => {
     if (course) {
       deleteCourse(course.id);
-      router.push('/knowledge');
+      navigate('/knowledge');
     }
   };
 
@@ -1011,7 +1010,7 @@ export default function CourseDetailsClient({ id }: { id: string }) {
     return (
       <div className="text-center py-16">
         <p className="text-lg text-muted-foreground">{tr('Asignatura no encontrada. Puede que haya sido eliminada.')}</p>
-        <Button onClick={() => router.push('/knowledge')} className="mt-4">{tr('Volver a Asignaturas')}</Button>
+        <Button onClick={() => navigate('/knowledge')} className="mt-4">{tr('Volver a Asignaturas')}</Button>
       </div>
     );
   }

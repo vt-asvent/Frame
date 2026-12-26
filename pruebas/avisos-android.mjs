@@ -19,8 +19,7 @@ const { startReminderVoice } = await cargar(`export * from '@/lib/reminder-voice
   capas: [path.join(movil, 'src'), path.join(raiz, 'src')], define: { __ANDROID__: 'true' },
   falsos: {
     '@tauri-apps/api/core': `export const isTauri = () => true; export const invoke = async (_, { method, args }) => globalThis.android(method, args);`,
-    '@tauri-apps/plugin-notification': `export const cancel = async () => {}; export const isPermissionGranted = async () => true;`,
-    '@/lib/notify': `export const chimeIfSeen = () => globalThis.timbres++; export const ensureNotificationPermission = async () => true;`,
+    '@/lib/notify': `export const chimeIfSeen = () => globalThis.timbres++; export const mayNotify = async () => true;`,
     '@/lib/notification-log': `export const getNotificationPrefs = () => globalThis.prefs; export const logNotification = (x) => globalThis.campana.push(x);`,
   },
 });

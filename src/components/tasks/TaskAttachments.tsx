@@ -1,4 +1,4 @@
-import { IS_ANDROID } from '@/lib/platform';
+import { IS_ANDROID, openOutside } from '@/lib/platform';
 import { useEffect, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import {
@@ -22,8 +22,6 @@ import MediaPreview from '@/components/shared/MediaPreview';
 import { useToast } from '@/hooks/use-toast';
 import { useSaveCopy } from '@/hooks/use-save-copy';
 import { cn } from '@/lib/utils';
-import { isTauri } from '@tauri-apps/api/core';
-import { openUrl } from '@tauri-apps/plugin-opener';
 import type { TaskAttachment } from '@/types';
 import { hasAttachment, pickAndStoreFiles, readAttachment, storeDroppedFiles, type StoredPick } from '@/data/attachments';
 import { webUrl } from '@/lib/web-url';
@@ -63,14 +61,6 @@ const attachmentIcon = (attachment: TaskAttachment) => {
   if (attachment.mime && isAudio(attachment.mime)) return Music2;
   return FileText;
 };
-
-async function openExternal(url: string) {
-  if (isTauri()) {
-    await openUrl(url);
-  } else {
-    window.open(url, '_blank', 'noopener,noreferrer');
-  }
-}
 
 // ------------------------------------------------------------
 // Visor del documento
@@ -494,7 +484,7 @@ export function AttachmentChips({
                 type="button"
                 onClick={() =>
                   attachment.kind === 'url'
-                    ? void openExternal(attachment.url!)
+                    ? void openOutside(attachment.url!)
                     : setViewing(attachment)
                 }
                 title={attachment.kind === 'url' ? attachment.url : tr('Abrir el documento')}

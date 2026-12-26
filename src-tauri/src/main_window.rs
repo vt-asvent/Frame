@@ -84,7 +84,7 @@ pub fn frame_window<'a, R: Runtime, M: Manager<R>>(
         // Lo que un vídeo de estudio abre aparte (el título, el logo de YouTube), en el navegador: el motor lo tiraba callando.
         .on_new_window(|url, _| {
             if url.scheme() == "https" {
-                let _ = tauri_plugin_opener::open_url(url.as_str(), None::<&str>);
+                let _ = crate::shell::open(url.as_str(), "");
             }
             tauri::webview::NewWindowResponse::Deny
         });
@@ -107,13 +107,11 @@ pub fn create(app: &tauri::App) -> tauri::Result<WebviewWindow> {
     // igual a Frame sin ventana. Relanzada, espera el doble antes de volver a probar.
     let patience = if plain { NO_WINDOW * 2 } else { NO_WINDOW };
     {
-        #[cfg(windows)]
         let handle = app.handle().clone();
         std::thread::spawn(move || {
             std::thread::sleep(patience);
             if !READY.load(Ordering::SeqCst) {
                 // Antes de relanzar: si no, la nueva ve viva a esta, le cede el paso y se cierra.
-                #[cfg(windows)]
                 tauri_plugin_single_instance::destroy(&handle);
                 if let Ok(exe) = std::env::current_exe() {
                     let _ = std::process::Command::new(exe).arg(PLAIN_ENGINE).spawn();
@@ -130,10 +128,7 @@ pub fn create(app: &tauri::App) -> tauri::Result<WebviewWindow> {
         TUNED.store(false, Ordering::SeqCst);
         build()
     }).inspect(|window| {
-        #[cfg(windows)]
         crate::links::listen(window, OWN);
-        #[cfg(not(windows))]
-        let _ = window;
     })
 }
 
@@ -180,7 +175,6 @@ fn engine_command(command: &str, folder: &Path) -> Option<bool> {
 }
 
 /// ¿Hay ya un motor web con esa carpeta abierta? ¿Lleva el ajuste propio?
-#[cfg(windows)]
 fn engine_in(folder: &Path) -> Option<bool> {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -203,13 +197,7 @@ fn engine_in(folder: &Path) -> Option<bool> {
     pids.into_iter().find_map(|pid| engine_command(&command_line(pid)?, folder))
 }
 
-#[cfg(not(windows))]
-fn engine_in(_folder: &Path) -> Option<bool> {
-    None
-}
-
 /// La línea de comandos de otro proceso del usuario.
-#[cfg(windows)]
 fn command_line(pid: u32) -> Option<String> {
     use windows::Wdk::System::Threading::{NtQueryInformationProcess, PROCESSINFOCLASS};
     use windows::Win32::Foundation::{CloseHandle, UNICODE_STRING};
@@ -276,7 +264,6 @@ mod tests {
         assert!(choose(false, || Some(true), patience));
     }
 
-    #[cfg(windows)]
     #[test]
     fn reads_the_command_line_of_a_process() {
         let own = command_line(std::process::id()).expect("la propia siempre se puede leer");

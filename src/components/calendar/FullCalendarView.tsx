@@ -14,7 +14,7 @@ import {
 import { useCourse } from '@/context/CourseContext';
 import { useToast } from '@/hooks/use-toast';
 import { useTodayKey } from '@/hooks/use-today';
-import { ensureNotificationPermission } from '@/lib/notify';
+import { mayNotify } from '@/lib/notify';
 import { cn } from '@/lib/utils';
 import type { LocalCalendarEvent, Task } from '@/types';
 import { eventDisplay, kindLabelOf } from '@/lib/calendar-events';
@@ -198,7 +198,7 @@ export default function FullCalendarView({ className }: { className?: string }) 
       }
 
       const reminder = payload.reminderEnabled ? eventReminderLabel({ ...payload, id: '' }) : null;
-      if (reminder && !existing) void ensureNotificationPermission().then((ok) => ok && toast({ title: tr('Recordatorio programado'), description: reminder }), () => undefined);
+      if (reminder && !existing) void mayNotify(true).then((ok) => ok && toast({ title: tr('Recordatorio programado'), description: reminder }), () => undefined);
       if (!existing) setSelection(null);
       return true;
     },

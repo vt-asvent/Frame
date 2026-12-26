@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { navigate } from '@/lib/navigation';
 import { Library, LoaderCircle, MailCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -24,7 +24,6 @@ import { tr } from '@/lib/i18n';
 type Step = 'checking' | 'email' | 'code';
 
 export default function LibraryActivateDialog({ uid, open, onClose }: { uid: string | null | undefined; open: boolean; onClose: () => void }) {
-  const navigate = useNavigate();
   const { toast } = useToast();
   const [step, setStep] = useState<Step>('checking');
   const [email, setEmail] = useState('');

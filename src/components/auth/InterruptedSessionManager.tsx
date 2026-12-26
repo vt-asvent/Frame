@@ -30,7 +30,7 @@ import { study } from '@/data/study-clock';
 import { cn } from '@/lib/utils';
 import { formatHMS } from '@/lib/duration';
 import { isRichNoteEmpty } from '@/lib/rich-note';
-import { useRouter } from '@/lib/navigation';
+import { navigate } from '@/lib/navigation';
 import type { InterruptedSession } from '@/types';
 import { tr } from '@/lib/i18n';
 
@@ -81,7 +81,6 @@ export default function InterruptedSessionManager({ session, onDone }: Interrupt
     sessionNotes,
     advancedMode,
   } = useCourse();
-  const router = useRouter();
 
   const [view, setView] = useState<'initial' | 'registering'>('initial');
   const [isDialogOpen, setIsDialogOpen] = useState(true);
@@ -130,7 +129,7 @@ export default function InterruptedSessionManager({ session, onDone }: Interrupt
   const handleResume = () => {
     study.resume(counted);
     close(true);
-    router.push('/temporizador');
+    navigate('/temporizador');
   };
 
   /** Tirar la sesión se lleva también sus anotaciones: si se quedaran, no

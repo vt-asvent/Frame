@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Image from '@/lib/image';
 import { useCourse } from '@/context/CourseContext';
-import { useRouter } from '@/lib/navigation';
+import { navigate } from '@/lib/navigation';
 import { coverPath, playable, songPath } from '@/data/files';
 import { Slider } from '@/components/ui/slider';
 import { Button } from '@/components/ui/button';
@@ -108,7 +108,6 @@ export default function MusicPlayer() {
     adoptPlayback,
     userProfile,
   } = useCourse();
-  const router = useRouter();
   const audioRef = useRef<HTMLAudioElement>(null);
   /** Quién pone el sonido de la canción en curso. */
   const native = useRef(false);
@@ -661,7 +660,7 @@ export default function MusicPlayer() {
   );
   const toggleFavorite = () => toggleSongFavorite(currentSong.id);
   // Lleva a la playlist (o a Música) y ubica la canción que suena, con el mismo parpadeo azul de «Próxima tarea».
-  const goToContext = () => router.push(withSong(playingContextHref, currentSong.id));
+  const goToContext = () => navigate(withSong(playingContextHref, currentSong.id));
 
   // ---- Celular (2.0.1, Diego: «se ve muy saturada, hay partes que se superponen») ----
   // A la vista solo la canción (portada, título y artista), el avance y los cinco controles. Favorita,

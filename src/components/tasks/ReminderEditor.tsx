@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 import type { Task } from '@/types';
 import { listText, tr } from '@/lib/i18n';
 import { dayInitial, dayShortInside, dayWeekly } from '@/lib/day-names';
-import { ensureNotificationPermission } from '@/lib/notify';
+import { mayNotify } from '@/lib/notify';
 import { IS_ANDROID } from '@/lib/platform';
 
 // ============================================================
@@ -126,7 +126,7 @@ export default function ReminderEditor({
   // El permiso para avisar se pide aquí, al encenderlo. Si el sistema dice que no, se sabe ahora y no el día del examen.
   const [muted, setMuted] = useState(false);
   useEffect(() => {
-    if (value.enabled) void ensureNotificationPermission().then((ok) => setMuted(!ok), () => undefined);
+    if (value.enabled) void mayNotify(true).then((ok) => setMuted(!ok), () => undefined);
   }, [value.enabled]);
 
   const toggleDay = (day: number) => {

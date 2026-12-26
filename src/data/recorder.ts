@@ -244,8 +244,8 @@ export type RecordingCard = Pick<Recording, 'name' | 'description' | 'importance
 
 /** Una copia que la persona ve, en Documentos\Frame\Grabaciones. La hace el programa, de archivo a archivo. */
 async function copyOut(uid: string, id: string, name: string): Promise<Pick<Recording, 'filePath' | 'fileFormat'>> {
-  const copy = await invoke<{ path: string; format: string }>('save_recording', { from: `${uid}/${fileOf('grabacion', id, uid)?.path}`, fileName: name });
-  return { filePath: copy.path, fileFormat: copy.format };
+  const [filePath, fileFormat] = await invoke<[path: string, format: string]>('save_recording', { from: `${uid}/${fileOf('grabacion', id, uid)?.path}`, fileName: name });
+  return { filePath, fileFormat };
 }
 
 /** Abre esa copia, o su carpeta. Si no está (no cupo al guardar, llegó de otro equipo, la persona la movió), se hace otra vez. */

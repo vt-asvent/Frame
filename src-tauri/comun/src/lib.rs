@@ -6,6 +6,8 @@
 pub mod almacen;
 pub mod disco;
 pub mod fallo;
+#[cfg(feature = "app")]
+pub mod ordenes;
 #[cfg(any(windows, target_os = "android"))]
 pub mod red;
 pub mod reloj;

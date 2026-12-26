@@ -43,7 +43,7 @@ import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { getUpdateState, openUpdateDialog, subscribeUpdate } from '@/lib/updater';
 import { useCourse } from '@/context/CourseContext';
-import { useRouter } from '@/lib/navigation';
+import { navigate } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import { askToReconnect, getConnectionState, useConnectionState } from '@/lib/connection-status';
 import { BELL_PING_EVENT } from '@/components/layout/ConnectionNotice';
@@ -88,7 +88,6 @@ const CALCULATED = new Set<LogKind>(['vencida', 'hoy', 'proxima', 'actualizacion
  */
 export default function NotificationCenter() {
   const { tasks, courses, userProfile } = useCourse();
-  const router = useRouter();
   const [isOpen, setOpen] = useState(false);
   useCovers(isOpen);
   const connection = useConnectionState();
@@ -247,12 +246,12 @@ export default function NotificationCenter() {
         return;
       }
       if (entry.taskId) {
-        router.push(`/tareas?highlightTaskId=${entry.taskId}`, { scroll: false });
+        navigate(`/tareas?highlightTaskId=${entry.taskId}`);
         return;
       }
-      if (entry.route) router.push(entry.route);
+      if (entry.route) navigate(entry.route);
     },
-    [router]
+    []
   );
 
   const whenLabel = (at: number) => {

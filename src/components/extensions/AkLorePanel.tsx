@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { KeyRound, Library } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { navigate } from '@/lib/navigation';
 import { Button } from '@/components/ui/button';
 import LibraryActivateDialog from '@/components/extensions/LibraryActivateDialog';
 import { useCourse } from '@/context/CourseContext';
@@ -9,7 +9,6 @@ import { tr } from '@/lib/i18n';
 
 /** La Biblioteca en su página de Extensiones: abrirla o, si esta cuenta aún no la activó, activarla. */
 export function AkLorePanel() {
-  const navigate = useNavigate();
   const { userProfile } = useCourse();
   const access = useAkLoreAccess(userProfile?.id);
   const [activating, setActivating] = useState(false);

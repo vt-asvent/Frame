@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { navigate } from '@/lib/navigation';
 import { ArrowLeft, ArrowRight, Download, FileAudio, FileDown, FileUp, FolderOpen, Link2, ListMusic, LoaderCircle, Music, Pause, Play, RotateCcw, Weight, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -101,7 +101,6 @@ const durationText = (seconds: number) => {
 };
 
 export default function MusicAdd({ id, manifest, source }: { id: string; manifest: ExtensionManifest; source: MusicSourceContribution }) {
-  const navigate = useNavigate();
   const { songs } = useCourse();
   const downloads = useDownloads();
   const summary = useMemo(() => summarizeDownloads(downloads), [downloads]);

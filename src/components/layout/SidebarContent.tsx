@@ -16,8 +16,7 @@ import {
   Library,
 } from 'lucide-react';
 import { useAkLoreAccess } from '@/lib/extensions/aklore/access';
-import Link from '@/lib/navigation';
-import { usePathname } from '@/lib/navigation';
+import Link, { usePathname } from '@/lib/navigation';
 import { Button } from '@/components/ui/button';
 import { useCourse } from '@/context/CourseContext';
 

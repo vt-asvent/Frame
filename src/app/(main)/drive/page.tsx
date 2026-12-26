@@ -5,14 +5,13 @@ import { DriveLogo } from '@/components/integrations/DriveIcon';
 import GoogleEmbed from '@/components/integrations/GoogleEmbed';
 import { useExtensionOn } from '@/lib/extensions/store';
 import { useWireStatus, WIRE } from '@/lib/extensions/wire/relay';
-import { useRouter } from '@/lib/navigation';
+import { navigate } from '@/lib/navigation';
 import { tr } from '@/lib/i18n';
 
 // Interfaz "Drive" (1.8.0): el Google Drive REAL incrustado, a sangre, igual
 // que Classroom y Gmail, con la cuenta conectada en la extensión Wire. Sale en
 // el menú (bajo Classroom) solo con Wire activa.
 export default function DrivePage() {
-  const router = useRouter();
   const wireOn = useExtensionOn(WIRE);
   const { account } = useWireStatus();
 
@@ -21,7 +20,7 @@ export default function DrivePage() {
       <DriveLogo className="h-7 w-7 shrink-0" />
       <p className="min-w-0 flex-1 text-xs text-muted-foreground">{text}</p>
       {action && (
-        <Button size="sm" variant="outline" onClick={() => router.push(action.href)}>
+        <Button size="sm" variant="outline" onClick={() => navigate(action.href)}>
           {action.label}
         </Button>
       )}

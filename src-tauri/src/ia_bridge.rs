@@ -59,7 +59,6 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
-#[cfg(windows)]
 fn random_bytes(buf: &mut [u8]) -> Result<(), String> {
     use windows_sys::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
     let status = unsafe { BCryptGenRandom(std::ptr::null_mut(), buf.as_mut_ptr(), buf.len() as u32, BCRYPT_USE_SYSTEM_PREFERRED_RNG) };
@@ -68,11 +67,6 @@ fn random_bytes(buf: &mut [u8]) -> Result<(), String> {
     } else {
         Err(format!("BCryptGenRandom: {status}"))
     }
-}
-
-#[cfg(not(windows))]
-fn random_bytes(buf: &mut [u8]) -> Result<(), String> {
-    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(buf)).map_err(|e| e.to_string())
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -409,7 +403,6 @@ struct Bridge {
 
 /// ¿Sigue siendo Frame quien dejó escrito ese puerto? Al cerrarse, el archivo se queda (para poder abrirla desde la IA), y
 /// otro programa podría estar escuchando ahí.
-#[cfg(windows)]
 fn is_frame(pid: u32) -> bool {
     use windows::core::PWSTR;
     use windows::Win32::Foundation::CloseHandle;
@@ -426,10 +419,6 @@ fn is_frame(pid: u32) -> bool {
         PathBuf::from(String::from_utf16_lossy(&buffer[..len as usize]))
     };
     path.file_name().is_some_and(|name| std::env::current_exe().ok().and_then(|me| me.file_name().map(|mine| mine.eq_ignore_ascii_case(name))).unwrap_or(false))
-}
-#[cfg(not(windows))]
-fn is_frame(_pid: u32) -> bool {
-    true
 }
 
 fn read_bridge(dir: &Option<PathBuf>) -> Option<Bridge> {
@@ -451,7 +440,6 @@ fn launch_and_wait(dir: &Option<PathBuf>, old_token: &str) -> Option<(Bridge, Tc
     let exe = PathBuf::from(ia_exe_path().ok()?);
     let mut cmd = std::process::Command::new(&exe);
     cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-    #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         // Fuera del grupo de procesos de la IA: al cerrarla, Frame sigue.
@@ -459,7 +447,6 @@ fn launch_and_wait(dir: &Option<PathBuf>, old_token: &str) -> Option<(Bridge, Tc
         cmd.creation_flags(DETACHED);
     }
     if cmd.spawn().is_err() {
-        #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             let mut plain = std::process::Command::new(&exe);
@@ -467,8 +454,6 @@ fn launch_and_wait(dir: &Option<PathBuf>, old_token: &str) -> Option<(Bridge, Tc
             plain.creation_flags(0x0000_0008);
             plain.spawn().ok()?;
         }
-        #[cfg(not(windows))]
-        return None;
     }
     let started = Instant::now();
     while started.elapsed() < Duration::from_secs(45) {

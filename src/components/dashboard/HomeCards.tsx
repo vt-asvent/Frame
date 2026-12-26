@@ -8,7 +8,7 @@ import MarqueeText from '@/components/ui/marquee-text';
 import { TaskCard } from '@/components/tasks/TaskCard';
 import WaveBackdrop from '@/components/courses/WaveBackdrop';
 import { useCourse } from '@/context/CourseContext';
-import { useRouter } from '@/lib/navigation';
+import { navigate } from '@/lib/navigation';
 import { useStoredImage } from '@/data/images';
 import { useTodayKey } from '@/hooks/use-today';
 import { useTimerTime } from '@/lib/timer-clock';
@@ -39,7 +39,6 @@ export function QuickStudyCard({ className }: { className?: string }) {
   /** El temporizador llegó a cero y falta registrarla. */
   const ended = sessionFinish === 'auto';
   const time = useTimerTime();
-  const router = useRouter();
   const todayKey = useTodayKey();
 
   const focus = timerMode === 'focus';
@@ -67,10 +66,10 @@ export function QuickStudyCard({ className }: { className?: string }) {
   /** Terminar: Estudio abre el registro de la sesión (como su botón «Finalizar»). */
   const finish = () => {
     study.askFinish();
-    router.push('/temporizador');
+    navigate('/temporizador');
   };
 
-  const openStudy = () => router.push('/temporizador');
+  const openStudy = () => navigate('/temporizador');
 
   const focusRunning = inProgress && focus;
   const watchRunning = inProgress && !focus;
@@ -209,7 +208,6 @@ const PLAYLIST_IMAGE_MASK = easedMask('to right');
 
 export function TopPlaylistCard({ className }: { className?: string }) {
   const { userProfile, playlists, songs, playSong, isPlaying, togglePlay, playingContextHref } = useCourse();
-  const router = useRouter();
   const top = useListening(userProfile?.id, (owner) => topPlaylist(owner, 7), []);
   const songById = useMemo(() => new Map(songs.map((song) => [song.id, song])), [songs]);
 
@@ -246,7 +244,7 @@ export function TopPlaylistCard({ className }: { className?: string }) {
       <Card className={cn('flex min-h-0 flex-col items-start justify-center gap-2 border-dashed p-4', className)}>
         <ListMusic className="h-5 w-5 text-primary" />
         <p className="text-sm font-semibold">{tr('Aún no tienes playlists')}</p>
-        <Button variant="fantasma" size="sm" onClick={() => router.push('/music')}>
+        <Button variant="fantasma" size="sm" onClick={() => navigate('/music')}>
           {tr('Ir a Música')}
         </Button>
       </Card>
@@ -263,9 +261,9 @@ export function TopPlaylistCard({ className }: { className?: string }) {
     <Card
       role="link"
       tabIndex={0}
-      onClick={() => router.push(href)}
+      onClick={() => navigate(href)}
       onKeyDown={(event) => {
-        if (event.key === 'Enter') router.push(href);
+        if (event.key === 'Enter') navigate(href);
       }}
       className={cn(
         'group relative flex min-h-0 cursor-pointer items-center overflow-hidden transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
@@ -358,7 +356,6 @@ export function StreakCard({ streak, className }: { streak: number; className?: 
 
 export function PendingTasks({ className, columns }: { className?: string; columns: 1 | 2 }) {
   const { tasks } = useCourse();
-  const router = useRouter();
   const todayKey = useTodayKey();
 
   const { next, total } = useMemo(() => {
@@ -374,7 +371,7 @@ export function PendingTasks({ className, columns }: { className?: string; colum
         <h2 className="font-headline text-lg font-bold text-primary">{tr('Tareas pendientes')}</h2>
         <button
           type="button"
-          onClick={() => router.push('/tareas')}
+          onClick={() => navigate('/tareas')}
           className="inline-flex items-center gap-0.5 rounded text-xs text-muted-foreground transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {total === 1 ? tr('Ver la pendiente') : tr('Ver las {n} pendientes', { n: total })}

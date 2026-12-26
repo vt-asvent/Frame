@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom';
+import { navigate } from '@/lib/navigation';
 import { ChevronRight, Puzzle } from 'lucide-react';
 import { useInstalledExtensions } from '@/lib/extensions/store';
 import { tr } from '@/lib/i18n';
@@ -10,7 +10,6 @@ export function ExtensionsButton(_: { userProfile: UserProfile | null }) {
 }
 
 export function ExtensionsRow({ active }: { active: number }) {
-  const navigate = useNavigate();
   return (
     <button
       type="button"

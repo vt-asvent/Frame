@@ -151,21 +151,9 @@ const RETRY: Duration = Duration::from_secs(5);
 /// por esta identidad: la misma que el instalador pone en los accesos directos.
 /// En la Microsoft Store la da el paquete y no se toca.
 pub fn declare_identity(identifier: &str) {
-    #[cfg(windows)]
     windows_media::declare_identity(identifier);
-    #[cfg(not(windows))]
-    let _ = identifier;
 }
 
-#[cfg(not(windows))]
-mod windows_media {
-    use super::*;
-    pub fn run(_app: AppHandle, _rx: mpsc::Receiver<Message>, ready: Sender<bool>) {
-        let _ = ready.send(false);
-    }
-}
-
-#[cfg(windows)]
 mod windows_media {
     use super::*;
     use base64::Engine;

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useTodayKey } from '@/hooks/use-today';
-import { useSearchParams, useRouter, usePathname } from '@/lib/navigation';
+import { navigate, usePathname, useSearchParams } from '@/lib/navigation';
 import { LayoutList, LoaderCircle, Archive, Clock } from 'lucide-react';
 import { formatHoursMinutes } from '@/lib/duration';
 import type { Task } from '@/types';
@@ -166,7 +166,6 @@ export default function TasksPage() {
     const [isLoading, setIsLoading] = useState(true);
 
     // Add router and pathname for URL manipulation
-    const router = useRouter();
     const pathname = usePathname();
     const searchParams = useSearchParams();
     const highlightTaskId = searchParams.get('highlightTaskId');
@@ -186,13 +185,13 @@ export default function TasksPage() {
             const animationDuration = 4500;
             const timer = setTimeout(() => {
                 // Using router.replace to change the URL without adding a new entry to the browser's history stack.
-                router.replace(pathname, { scroll: false });
+                navigate(pathname, { replace: true });
             }, animationDuration);
 
             // Cleanup the timer if the component unmounts or the effect re-runs
             return () => clearTimeout(timer);
         }
-    }, [highlightTaskId, pathname, router]);
+    }, [highlightTaskId, pathname]);
 
     return (
     <div className="flex flex-col h-full pt-10">

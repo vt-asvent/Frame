@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { navigate, useSearchParams } from '@/lib/navigation';
 import { ArrowLeft, ExternalLink, FileUp, Search, ShieldCheck, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -96,11 +96,10 @@ const normalize = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLo
 export default function ExtensionsCenter() {
   const { userProfile } = useCourse();
   const { toast } = useToast();
-  const navigate = useNavigate();
   const installed = useInstalledExtensions();
   const catalog = useCatalog();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [params, setParams] = useSearchParams();
+  const params = useSearchParams();
   const [query, setQuery] = useState('');
   const [pending, setPending] = useState<Pending | null>(null);
   const [removing, setRemoving] = useState<InstalledExtension | null>(null);
@@ -155,7 +154,7 @@ export default function ExtensionsCenter() {
     const next = new URLSearchParams(params);
     if (id) next.set('ext', id);
     else next.delete('ext');
-    setParams(next, { replace: true });
+    navigate(`/extensiones?${next}`.replace(/\?$/, ''), { replace: true });
   };
 
   const toggle = (row: Row, on: boolean) => {

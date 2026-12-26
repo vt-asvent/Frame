@@ -6,11 +6,10 @@ mod links;
 mod main_window;
 mod media_controls;
 mod actualizar;
+mod shell;
 pub mod ia_bridge;
-use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
-use std::net::TcpListener;
-use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU8, Ordering};
+use comun::ordenes;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use tauri::{Emitter, Manager};
 
 /// Se levanta cuando ya se preguntó al frontend si puede cerrarse. Una segunda
@@ -98,7 +97,6 @@ fn set_ui_language(app: tauri::AppHandle, lang: String) {
 /// idioma de Windows; aquí se lee sin preguntar, solo cuando el usuario pega.
 #[tauri::command]
 fn read_clipboard_text() -> Result<String, String> {
-    #[cfg(windows)]
     unsafe {
         use windows_sys::Win32::System::DataExchange::{
             CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
@@ -137,8 +135,6 @@ fn read_clipboard_text() -> Result<String, String> {
         CloseClipboard();
         Ok(text)
     }
-    #[cfg(not(windows))]
-    Err("unsupported".into())
 }
 
 // ============================================================
@@ -149,16 +145,6 @@ fn read_clipboard_text() -> Result<String, String> {
 // debería sacarte de la app. Esta mini-escucha HTTP en 127.0.0.1 recibe el
 // redirect con el `code` venga de donde venga la ventana.
 // ============================================================
-
-/// Puerto cuya espera OAuth debe abortarse (0 = ninguna). Lo fija el
-/// frontend cuando el usuario cierra la ventana de Google sin terminar; sin
-/// esto la escucha seguiría viva cinco minutos con el puerto ocupado.
-static OAUTH_CANCEL_PORT: AtomicU16 = AtomicU16::new(0);
-
-#[tauri::command]
-fn oauth_cancel_wait(port: u16) {
-    OAUTH_CANCEL_PORT.store(port, Ordering::SeqCst);
-}
 
 /// Etiqueta de la ventana de acceso con Google.
 const AUTH_WINDOW: &str = "googleauth";
@@ -220,144 +206,17 @@ async fn close_auth_window(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-#[derive(Serialize)]
-struct OauthCallback {
-    /// Parámetros de query devueltos por Google (code, state, error…)
-    params: HashMap<String, String>,
-}
-
-/// Reserva un puerto loopback y devuelve el puerto elegido junto con un
-/// token de sesión. La escucha queda viva hasta recibir UNA petición.
-#[tauri::command]
-async fn oauth_wait_callback(port: u16, timeout_secs: Option<u64>) -> Result<OauthCallback, String> {
-    let timeout = std::time::Duration::from_secs(timeout_secs.unwrap_or(300));
-
-    tauri::async_runtime::spawn_blocking(move || {
-        let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|e| e.to_string())?;
-        listener
-            .set_nonblocking(false)
-            .map_err(|e| e.to_string())?;
-
-        let deadline = std::time::Instant::now() + timeout;
-        listener
-            .set_nonblocking(true)
-            .map_err(|e| e.to_string())?;
-
-        loop {
-            match listener.accept() {
-                Ok((mut stream, _)) => {
-                    stream
-                        .set_nonblocking(false)
-                        .map_err(|e| e.to_string())?;
-                    // Lectura con plazo: una conexión que no envía nada se descarta
-                    // y se sigue esperando a la de verdad.
-                    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(3)));
-                    let mut reader = match stream.try_clone() {
-                        Ok(clone) => BufReader::new(clone),
-                        Err(_) => continue,
-                    };
-                    let mut request_line = String::new();
-                    if reader.read_line(&mut request_line).is_err() || request_line.trim().is_empty() {
-                        continue;
-                    }
-
-                    // "GET /callback?code=...&state=... HTTP/1.1"
-                    let path = request_line.split_whitespace().nth(1).unwrap_or("/");
-                    let query = path.splitn(2, '?').nth(1).unwrap_or("");
-                    let params: HashMap<String, String> = query
-                        .split('&')
-                        .filter(|kv| !kv.is_empty())
-                        .filter_map(|kv| {
-                            let mut it = kv.splitn(2, '=');
-                            let k = it.next()?;
-                            let v = it.next().unwrap_or("");
-                            Some((
-                                urldecode(k),
-                                urldecode(v),
-                            ))
-                        })
-                        .collect();
-
-                    // Solo la respuesta de Google trae `code` o `error`: un
-                    // favicon.ico o un sondeo cualquiera no terminan la espera.
-                    if !params.contains_key("code") && !params.contains_key("error") {
-                        let _ = stream.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
-                        continue;
-                    }
-
-                    // En el idioma de Frame (1.6.7).
-                    let html = format!(
-                        r#"<!doctype html><html lang="{}"><head><meta charset="utf-8"><title>Frame</title></head>
+/// Lo que se ve cuando Google ya respondió. La ventana la cierra Frame en el acto; en el navegador, se queda.
+fn google_answered(_: &tauri::AppHandle, _ok: bool) -> String {
+    format!(
+        r#"<!doctype html><html lang="{}"><head><meta charset="utf-8"><title>Frame</title></head>
 <body style="background:#1c1c1e;color:#fafafa;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0">
 <div style="text-align:center"><h2 style="color:#7c8cff">{}</h2><p>{}</p></div>
 </body></html>"#,
-                        ui("es", "en"),
-                        ui("Conexión completada", "Connection completed"),
-                        ui("Ya puedes cerrar esta ventana y volver a Frame.", "You can close this window and go back to Frame.")
-                    );
-                    let response = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                        html.len(),
-                        html
-                    );
-                    let _ = stream.write_all(response.as_bytes());
-                    let _ = stream.flush();
-
-                    return Ok(OauthCallback { params });
-                }
-                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    if OAUTH_CANCEL_PORT.load(Ordering::SeqCst) == port {
-                        OAUTH_CANCEL_PORT.store(0, Ordering::SeqCst);
-                        return Err("Inicio de sesión cancelado.".into());
-                    }
-                    if std::time::Instant::now() > deadline {
-                        return Err("Tiempo de espera agotado para la autorización.".into());
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(120));
-                }
-                Err(e) => return Err(e.to_string()),
-            }
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-fn urldecode(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'%' if i + 2 < bytes.len() => {
-                if let (Some(h), Some(l)) = (hexval(bytes.get(i + 1)), hexval(bytes.get(i + 2))) {
-                    out.push(h * 16 + l);
-                    i += 3;
-                } else {
-                    out.push(b'%');
-                    i += 1;
-                }
-            }
-            b'+' => {
-                out.push(b' ');
-                i += 1;
-            }
-            b => {
-                out.push(b);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-fn hexval(b: Option<&u8>) -> Option<u8> {
-    match b? {
-        c @ b'0'..=b'9' => Some(c - b'0'),
-        c @ b'a'..=b'f' => Some(c - b'a' + 10),
-        c @ b'A'..=b'F' => Some(c - b'A' + 10),
-        _ => None,
-    }
+        ui("es", "en"),
+        ui("Conexión completada", "Connection completed"),
+        ui("Ya puedes cerrar esta ventana y volver a Frame.", "You can close this window and go back to Frame.")
+    )
 }
 
 /// Servicios de Google REALES incrustados en la interfaz (Gmail, YouTube,
@@ -523,7 +382,6 @@ fn close_when_forgotten(app: &tauri::AppHandle, slot: usize, since: std::time::I
 }
 
 /// ¿Suena algo en esa página? Si no contesta, se da por hecho que sí.
-#[cfg(windows)]
 fn sounding(webview: &tauri::Webview) -> bool {
     use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8;
     use windows::core::{Interface, BOOL};
@@ -535,10 +393,6 @@ fn sounding(webview: &tauri::Webview) -> bool {
         let _ = tell.send(playing.as_bool());
     });
     told.recv_timeout(std::time::Duration::from_secs(10)).unwrap_or(true)
-}
-#[cfg(not(windows))]
-fn sounding(_: &tauri::Webview) -> bool {
-    true
 }
 
 /// Coloca el recuadro donde dice la última petición, o lo aparta si lo último fue ocultarlo.
@@ -806,7 +660,7 @@ async fn google_embed_update(
                 let stays = may_navigate(url, home, &signing);
                 let target = unwrap_google_redirect(url.clone());
                 if !stays && matches!(target.scheme(), "https" | "http") {
-                    let _ = tauri_plugin_opener::open_url(target.as_str(), None::<&str>);
+                    let _ = shell::open(target.as_str(), "");
                 }
                 stays
             })
@@ -817,7 +671,7 @@ async fn google_embed_update(
                         let _ = webview.navigate(target);
                     }
                 } else if matches!(target.scheme(), "https" | "http") {
-                    let _ = tauri_plugin_opener::open_url(target.as_str(), None::<&str>);
+                    let _ = shell::open(target.as_str(), "");
                 }
                 tauri::webview::NewWindowResponse::Deny
             });
@@ -834,19 +688,6 @@ fn youtube_embed_current_url(app: tauri::AppHandle) -> Result<String, String> {
         .get_webview("youtube-embed")
         .ok_or("Abre un video de YouTube primero.")?;
     webview.url().map(|u| u.to_string()).map_err(|e| e.to_string())
-}
-
-/// Comando de proceso sin destello de consola en Windows (los .exe de
-/// explorer abriría una ventana negra por cada llamada).
-fn silent_command(bin: &std::path::Path) -> std::process::Command {
-    let mut cmd = std::process::Command::new(bin);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    cmd
 }
 
 // ============================================================
@@ -877,7 +718,6 @@ fn keep_mini_timer_on_top(app: &tauri::AppHandle) {
         loop {
             std::thread::sleep(std::time::Duration::from_millis(1000));
             let Some(window) = app.get_webview_window("minitimer") else { break };
-            #[cfg(windows)]
             if let Ok(hwnd) = window.hwnd() {
                 use windows_sys::Win32::UI::WindowsAndMessaging::{
                     GetWindowLongW, IsIconic, IsWindowVisible, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_NOTOPMOST, HWND_TOPMOST, SWP_ASYNCWINDOWPOS,
@@ -901,8 +741,6 @@ fn keep_mini_timer_on_top(app: &tauri::AppHandle) {
                     }
                 }
             }
-            #[cfg(not(windows))]
-            let _ = window;
         }
         WATCHING.store(false, Ordering::SeqCst);
     });
@@ -958,25 +796,6 @@ async fn open_mini_timer(
     let _ = w.show();
     keep_mini_timer_on_top(&app);
     Ok(())
-}
-
-/// Milisegundos desde que se encendió el equipo, dormido incluido: nadie lo puede cambiar de hora.
-#[tauri::command]
-fn steady_clock() -> u64 {
-    comun::reloj::desde_encendido()
-}
-
-/// Despertador del reloj de estudio. Con la ventana oculta, Chromium estrangula
-/// los temporizadores de la página y el fin del temporizador llegaba tarde; un
-/// evento nativo no se estrangula. Los despertares de más son inofensivos: la
-/// interfaz solo recalcula el reloj.
-#[tauri::command]
-fn schedule_wake(app: tauri::AppHandle, ms: u64) {
-    let ms = ms.min(24 * 60 * 60 * 1000);
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(ms));
-        let _ = app.emit("frame-wake", ());
-    });
 }
 
 #[tauri::command]
@@ -1108,7 +927,6 @@ fn schedule_peek_resize(app: tauri::AppHandle, width: f64) -> Result<(), String>
 
 /// A cuántos píxeles está el ratón del borde izquierdo de su pantalla. Se pregunta a Windows aquí mismo: pasar por el hilo de
 /// la ventana lo despertaba ocho veces por segundo, también minimizada.
-#[cfg(windows)]
 fn cursor_from_left() -> Option<f64> {
     use windows_sys::Win32::Foundation::POINT;
     use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST};
@@ -1119,22 +937,13 @@ fn cursor_from_left() -> Option<f64> {
     let known = unsafe { GetCursorPos(&mut at) != 0 && GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &mut screen) != 0 };
     known.then(|| (at.x - screen.rcMonitor.left) as f64)
 }
-#[cfg(not(windows))]
-fn cursor_from_left() -> Option<f64> {
-    None
-}
 
 /// Un juego, una presentación o un vídeo a pantalla completa: ahí no se asoma nada.
-#[cfg(windows)]
 fn screen_is_taken() -> bool {
     use windows_sys::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN};
     let mut state = 0;
     // SAFETY: solo rellena `state`.
     unsafe { SHQueryUserNotificationState(&mut state) == 0 && matches!(state, QUNS_BUSY | QUNS_PRESENTATION_MODE | QUNS_RUNNING_D3D_FULL_SCREEN) }
-}
-#[cfg(not(windows))]
-fn screen_is_taken() -> bool {
-    false
 }
 
 static PEEK_WATCHER: std::sync::OnceLock<std::thread::Thread> = std::sync::OnceLock::new();
@@ -1237,17 +1046,12 @@ fn bring_to_front(app: &tauri::AppHandle) {
 }
 
 /// Cuándo tocó la persona por última vez el teclado o el ratón.
-#[cfg(windows)]
 fn last_input() -> u32 {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
     let mut last = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
     // SAFETY: solo rellena `last`.
     unsafe { GetLastInputInfo(&mut last) };
     last.dwTime
-}
-#[cfg(not(windows))]
-fn last_input() -> u32 {
-    0
 }
 
 #[tauri::command]
@@ -1280,98 +1084,24 @@ fn close_guard(on: bool) {
 }
 
 // ------------------------------------------------------------
-// Guardas de los comandos que tocan archivos.
-//
-// Estos comandos reciben rutas y nombres desde la interfaz web. La interfaz
-// es nuestra, pero muestra contenido que no lo es (adjuntos, textos pegados,
-// páginas incrustadas), así que el núcleo nativo no da por buena ninguna ruta:
-// abrir "lo que me digan" y borrar "lo que me digan" son justo las dos piezas
-// que un fallo en la web necesitaría para salir del navegador.
+// Dónde están las carpetas de la persona y cómo se abre un archivo suyo
+// (lo demás, en `comun::ordenes`).
 // ------------------------------------------------------------
 
-/// Extensiones que Windows EJECUTA al "abrirlas". Frame abre documentos,
-/// nunca programas: un adjunto «tarea.pdf.exe» no se lanza desde aquí.
-const EXECUTABLE_EXTENSIONS: &[&str] = &[
-    "exe", "com", "scr", "pif", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf",
-    "wsh", "hta", "msi", "msp", "lnk", "reg", "dll", "cpl", "jar", "scf", "url", "inf", "msc",
-    "application", "gadget", "appref-ms",
-    // Intérpretes que Windows lanza al abrir el archivo si están instalados.
-    "py", "pyw", "pyc", "pyz", "pyzw", "rb", "pl", "php", "sh", "wsc", "ws", "vb", "sct", "shb", "shs",
-    "psc1", "ps1xml", "ps2", "ps2xml", "msh", "msh1", "msh2", "mshxml", "xbap", "chm", "hlp", "ade",
-    "adp", "mde", "ins", "isp", "its", "jnlp", "diagcab", "settingcontent-ms", "library-ms", "website",
-    // Instaladores y discos.
-    "appx", "appxbundle", "msix", "msixbundle", "appinstaller", "iso", "img", "vhd", "vhdx",
-    // Documentos de Office CON macros.
-    "docm", "dotm", "xlsm", "xltm", "xlam", "pptm", "potm", "ppam", "ppsm", "sldm", "xll", "accde", "accdr",
-    // Conexiones que se abren solas.
-    "rdp", "iqy", "slk",
-];
-
-fn is_executable(path: &std::path::Path) -> bool {
-    // Windows recorta los puntos y espacios finales al resolver la ruta:
-    // «tarea.exe » se abre como «tarea.exe». Se comprueba el nombre ya recortado,
-    // y un flujo alterno («nota.txt:oculto.exe») se da por ejecutable.
-    let name = match path.file_name().and_then(|n| n.to_str()) {
-        Some(n) => n.trim_end_matches(|c: char| c == '.' || c == ' ').to_ascii_lowercase(),
-        None => return true,
-    };
-    if name.contains(':') {
-        return true;
-    }
-    match name.rsplit_once('.') {
-        Some((_, ext)) => EXECUTABLE_EXTENSIONS.contains(&ext.trim()),
-        None => false,
-    }
+fn downloads(app: &tauri::AppHandle) -> Vec<std::path::PathBuf> {
+    [app.path().download_dir(), app.path().document_dir()].into_iter().flatten().collect()
 }
 
-/// ¿`path` está DE VERDAD dentro de `dir`? Se resuelven `..` y enlaces antes
-/// de comparar: `starts_with` a secas da por bueno "carpeta\..\..\otro".
-fn is_inside(dir: &std::path::Path, path: &std::path::Path) -> bool {
-    match (dir.canonicalize(), path.canonicalize()) {
-        (Ok(dir), Ok(path)) => path.starts_with(dir),
-        _ => false,
-    }
+fn recordings(app: &tauri::AppHandle) -> Vec<std::path::PathBuf> {
+    [app.path().document_dir().map(|dir| dir.join("Frame")), app.path().app_data_dir()].into_iter().flatten().map(|dir| dir.join("Grabaciones")).collect()
 }
 
-/// Marca de «descargado de Internet» (Mark of the Web, 1.7.0): un adjunto
-/// puede venir de cualquier parte; con la marca, Windows y Office lo tratan con
-/// cautela (SmartScreen, Vista protegida), como a cualquier descarga.
-fn mark_from_internet(path: &std::path::Path) {
-    #[cfg(windows)]
-    {
-        let mut stream = path.as_os_str().to_owned();
-        stream.push(":Zone.Identifier");
-        let _ = std::fs::write(std::path::PathBuf::from(stream), "[ZoneTransfer]\r\nZoneId=3\r\n");
-    }
-    #[cfg(not(windows))]
-    let _ = path;
+fn open_file(_: &tauri::AppHandle, file: &std::path::Path, _editable: bool) -> Result<(), String> {
+    shell::open(for_others(file.to_path_buf()), "")
 }
 
-/// ¿Es un archivo que Frame dejó en el equipo? Descargas, Documentos (las
-/// grabaciones y el plan B de Descargas) y los datos de la app. Una ruta de
-/// red (\\equipo\carpeta) se rechaza antes de tocar el disco: solo
-/// comprobar si existe ya hace que Windows se identifique ante ese equipo.
-fn own_file(app: &tauri::AppHandle, path: &std::path::Path) -> bool {
-    let network = |path: &std::path::Path| {
-        let raw = path.to_string_lossy();
-        raw.starts_with("\\\\") || raw.starts_with("//")
-    };
-    // Salvo que Windows tenga ahí las carpetas de la persona (un colegio con servidor): entonces es una de las suyas.
-    [app.path().download_dir().ok(), app.path().document_dir().ok(), app.path().app_data_dir().ok()]
-        .iter()
-        .flatten()
-        .any(|dir| network(dir) == network(path) && is_inside(dir, path))
-}
-
-/// Abre un archivo guardado en Frame con el programa que el sistema tenga para él. Es el de verdad, no una copia: lo que la
-/// persona corrija y guarde ahí se queda. `path`: el camino que usa la página (crate `comun`, archivos.rs).
-#[tauri::command]
-fn open_stored_file(path: String) -> Result<(), String> {
-    let file = comun::almacen::app::archivo(&path).filter(|p| p.is_file()).ok_or("El archivo ya no está en el disco.")?;
-    if is_executable(&file) {
-        return Err("Por seguridad, Frame no abre programas ni scripts adjuntos.".into());
-    }
-    tauri_plugin_opener::open_path(for_others(file).to_string_lossy().to_string(), None::<&str>).map_err(|e| e.to_string())
+fn open_link(_: &tauri::AppHandle, url: &str) -> Result<(), String> {
+    shell::open(url, "")
 }
 
 /// La ruta con la que otro programa encuentra un archivo de los datos de Frame. En la versión de la Microsoft Store, Windows
@@ -1398,7 +1128,6 @@ fn short_door(data: &std::path::Path) -> Option<std::path::PathBuf> {
     if !leads() {
         let _ = std::fs::remove_dir(&door); // quita la unión, no lo que hay detrás; una carpeta con algo dentro no se deja
         let mut link = std::process::Command::new("cmd");
-        #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut link, 0x0800_0000); // sin ventana
         link.args(["/d", "/c", "mklink", "/J"]).arg(&door).arg(data).status().ok()?;
     }
@@ -1418,103 +1147,6 @@ fn rescue_edited_notes(app_handle: tauri::AppHandle) -> usize {
         let _ = std::fs::remove_dir_all(&old);
     }
     saved
-}
-
-fn downloads_dir(app_handle: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
-    app_handle.path().download_dir().or_else(|_| app_handle.path().document_dir()).map_err(|e| format!("Sin carpeta de descargas: {e}"))
-}
-
-/// Una copia en Descargas de un archivo guardado en Frame. De disco a disco: ni pasa por la página ni la congela.
-#[tauri::command]
-async fn save_stored_copy(app_handle: tauri::AppHandle, from: String, file_name: String) -> Result<String, String> {
-    let file = comun::almacen::app::archivo(&from).filter(|p| p.is_file()).ok_or("El archivo ya no está en el disco.")?;
-    let dir = downloads_dir(&app_handle)?;
-    let name = comun::visible::nombre_limpio(&file_name, "Archivo");
-    tauri::async_runtime::spawn_blocking(move || {
-        let path = comun::visible::copiar(&file, &dir, &name).map_err(|e| e.to_string())?;
-        mark_from_internet(&path);
-        Ok(path.to_string_lossy().to_string())
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-/// Escribe un archivo generado o guardado en el frontend dentro de Descargas
-/// y devuelve la ruta completa. Si el nombre ya existe, se numera (2), (3)…
-/// en vez de pisar el anterior. `allowed`: extensiones admitidas (None, todas).
-fn save_in_downloads(
-    app_handle: &tauri::AppHandle,
-    file_name: &str,
-    data_base64: &str,
-    allowed: Option<&[&str]>,
-    fallback: &str,
-    mark: bool,
-) -> Result<String, String> {
-    use base64::Engine;
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(data_base64.as_bytes())
-        .map_err(|e| format!("Informe ilegible: {e}"))?;
-    let safe = comun::visible::nombre_limpio(file_name, fallback);
-    let extension = safe.rfind('.').map(|i| safe[i..].to_ascii_lowercase()).unwrap_or_default();
-    if allowed.is_some_and(|allowed| !allowed.contains(&extension.as_str())) {
-        return Err("Formato de informe no admitido.".into());
-    }
-    let path = comun::visible::escribir(&downloads_dir(app_handle)?, &safe, &bytes).map_err(|e| e.to_string())?;
-    if mark {
-        mark_from_internet(&path);
-    }
-    Ok(path.to_string_lossy().to_string())
-}
-
-/// Guarda un informe en Descargas para que el aviso de «informe listo» pueda
-/// ABRIRLO: la descarga del navegador no dice dónde acabó el archivo.
-///
-/// Solo los formatos de informe: con cualquier extensión, sumado a
-/// `open_local_file`, era una forma de dejar un programa en Descargas y
-/// lanzarlo.
-#[tauri::command(async)]
-fn save_report_file(
-    app_handle: tauri::AppHandle,
-    file_name: String,
-    data_base64: String,
-) -> Result<String, String> {
-    // «.md»: el Reporte del Panel de uso también sale en Markdown (1.6.9).
-    const REPORT_EXTENSIONS: &[&str] = &[".docx", ".pdf", ".md", ".html", ".txt", ".csv"];
-    save_in_downloads(&app_handle, &file_name, &data_base64, Some(REPORT_EXTENSIONS), "Informe.docx", false)
-}
-
-/// Copia en Descargas de un adjunto o del archivo de una anotación (1.6.7).
-/// Sustituye a la descarga del motor web, cuyo aviso sale en el idioma de
-/// Windows. Admite cualquier extensión porque es un archivo del propio
-/// usuario, y por eso Frame nunca lo abre: solo puede mostrarlo en su carpeta.
-#[tauri::command(async)]
-fn save_file_copy(
-    app_handle: tauri::AppHandle,
-    file_name: String,
-    data_base64: String,
-) -> Result<String, String> {
-    save_in_downloads(&app_handle, &file_name, &data_base64, None, "Archivo", true)
-}
-
-/// «Tu paquete» de la Biblioteca: cada archivo va a `Descargas/Biblioteca de Frame/<asignatura>/`, por trozos, y
-/// reemplaza el de una bajada anterior.
-#[tauri::command(async)]
-fn save_file_in_folder(app_handle: tauri::AppHandle, subject: String, file_name: String, data_base64: String, first: bool, last: bool) -> Result<(), String> {
-    use base64::Engine;
-    let bytes = base64::engine::general_purpose::STANDARD.decode(data_base64.as_bytes()).map_err(|e| e.to_string())?;
-    let path = comun::visible::de_biblioteca(&downloads_dir(&app_handle)?, &subject, &file_name).map_err(|e| e.to_string())?;
-    comun::visible::escribir_trozo(&path, &bytes, first, last).map_err(|e| e.to_string())?;
-    if last {
-        mark_from_internet(&path);
-    }
-    Ok(())
-}
-
-/// De lo que se bajó de la Biblioteca, qué sigue en Descargas: la persona pudo borrarlo.
-#[tauri::command(async)]
-fn library_files_there(app_handle: tauri::AppHandle, subject: String, file_names: Vec<String>) -> Result<Vec<bool>, String> {
-    let dir = downloads_dir(&app_handle)?;
-    Ok(file_names.iter().map(|name| comun::visible::de_biblioteca(&dir, &subject, name).is_ok_and(|path| path.is_file())).collect())
 }
 
 // ============================================================
@@ -1706,129 +1338,21 @@ fn music_pick_release() {
     }
 }
 
-/// Abre un archivo del equipo con el programa que el sistema tenga asociado.
-#[tauri::command]
-fn open_local_file(app_handle: tauri::AppHandle, path: String) -> Result<(), String> {
-    let p = std::path::PathBuf::from(&path);
-    // Solo lo que Frame guardó (informes, grabaciones): no cualquier ruta.
-    if !own_file(&app_handle, &p) || !p.exists() {
-        return Err("El archivo ya no está en el disco.".into());
-    }
-    if is_executable(&p) {
-        return Err("Por seguridad, Frame no abre programas ni scripts.".into());
-    }
-    tauri_plugin_opener::open_path(path, None::<&str>).map_err(|e| e.to_string())
-}
-
-fn recordings_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
-    let base = app
-        .path()
-        .document_dir()
-        .map(|d| d.join("Frame").join("Grabaciones"))
-        .or_else(|_| app.path().app_data_dir().map(|d| d.join("Grabaciones")))
-        .map_err(|e| format!("Sin carpeta de grabaciones: {e}"))?;
-    std::fs::create_dir_all(&base).map_err(|e| e.to_string())?;
-    Ok(base)
-}
-
-#[derive(serde::Serialize)]
-struct SavedRecording {
-    path: String,
-    format: String,
-}
-
-/// Una copia de la grabación en Documentos\Frame\Grabaciones, donde la persona la ve. En el formato en que la grabó el motor
-/// web, que el reproductor de Windows abre: M4A (AAC) donde se puede, WebM (Opus) si no.
-#[tauri::command]
-async fn save_recording(app_handle: tauri::AppHandle, from: String, file_name: String) -> Result<SavedRecording, String> {
-    let file = comun::almacen::app::archivo(&from).filter(|p| p.is_file()).ok_or("El archivo ya no está en el disco.")?;
-    let format = if file.extension().is_some_and(|e| e == "m4a") { "m4a" } else { "webm" };
-    let dir = recordings_dir(&app_handle)?;
-    let name = format!("{}.{format}", comun::visible::nombre_limpio(&file_name, "Grabacion"));
-    let path = tauri::async_runtime::spawn_blocking(move || comun::visible::copiar(&file, &dir, &name)).await.map_err(|e| e.to_string())?.map_err(|e| format!("No se pudo escribir el audio: {e}"))?;
-    Ok(SavedRecording { path: path.to_string_lossy().to_string(), format: format.into() })
-}
-
-/// Renombra el archivo de una grabación en disco cuando el usuario cambia su
-/// nombre en la app. Devuelve la nueva ruta (o error si el original no existe).
-#[tauri::command]
-fn rename_recording_file(
-    app_handle: tauri::AppHandle,
-    path: String,
-    new_name: String,
-) -> Result<String, String> {
-    let old = std::path::PathBuf::from(&path);
-    if !old.exists() {
-        return Err("El archivo original ya no existe".to_string());
-    }
-    if !is_inside(&recordings_dir(&app_handle)?, &old) {
-        return Err("Ese archivo no es una grabación de Frame.".to_string());
-    }
-    let ext = old.extension().and_then(|e| e.to_str()).unwrap_or("mp3").to_string();
-    let dir = old.parent().ok_or("Ruta inválida")?.to_path_buf();
-    let stem = comun::visible::nombre_limpio(&new_name, "Grabacion");
-
-    let mut target = dir.join(format!("{stem}.{ext}"));
-    let mut n = 2;
-    while target.exists() && target != old {
-        target = dir.join(format!("{stem} ({n}).{ext}"));
-        n += 1;
-    }
-    if target == old {
-        return Ok(path);
-    }
-    std::fs::rename(&old, &target).map_err(|e| format!("No se pudo renombrar: {e}"))?;
-    Ok(target.to_string_lossy().to_string())
-}
-
 /// Abre el Explorador de Windows con el archivo seleccionado (o la carpeta
 /// de grabaciones si el archivo ya no existe).
 #[tauri::command]
-fn reveal_recording(app_handle: tauri::AppHandle, path: String) -> Result<(), String> {
-    let p = std::path::PathBuf::from(&path);
-    if own_file(&app_handle, &p) && p.exists() {
-        // La vía de la shell de Windows (SHOpenFolderAndSelectItems) abre la
-        // carpeta EXACTA con el archivo ya seleccionado.
-        if tauri_plugin_opener::reveal_item_in_dir(&p).is_ok() {
-            return Ok(());
-        }
-        #[cfg(windows)]
-        {
-            // Plan B: explorer. El argumento va CRUDO: si Rust lo entrecomilla
-            // entero (lo hace en cuanto la ruta tiene espacios), explorer no
-            // entiende «/select» y abre otra carpeta —era el fallo de antes—.
-            use std::os::windows::process::CommandExt;
-            let native = p.to_string_lossy().replace('/', "\\");
-            silent_command(std::path::Path::new("explorer"))
-                .raw_arg(format!("/select,\"{native}\""))
-                .spawn()
-                .map_err(|e| e.to_string())?;
-            return Ok(());
-        }
-        #[cfg(not(windows))]
-        {
-            return Err("No se pudo abrir la ubicación del archivo.".into());
-        }
+fn reveal_recording(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let file = std::path::PathBuf::from(&path);
+    if ordenes::suyo(&app, &file) && file.exists() {
+        // La shell de Windows abre la carpeta EXACTA con el archivo ya seleccionado. Si no puede, el
+        // Explorador; con el argumento CRUDO: entrecomillado entero no entiende «/select» y abre otra carpeta.
+        return shell::reveal(&file)
+            .or_else(|_| std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", path.replace('/', "\\"))).spawn().map(drop))
+            .map_err(|e| e.to_string());
     }
-    let dir = recordings_dir(&app_handle)?;
-    tauri_plugin_opener::open_path(dir.to_string_lossy().to_string(), None::<&str>)
-        .map_err(|e| e.to_string())
-}
-
-/// Borra el archivo en disco de una grabación eliminada en la app.
-#[tauri::command]
-fn delete_recording_file(app_handle: tauri::AppHandle, path: String) -> Result<(), String> {
-    let p = std::path::PathBuf::from(&path);
-    if !p.exists() {
-        return Ok(());
-    }
-    // La ruta viene guardada en el almacenamiento de la interfaz: borrarla "tal
-    // cual" permitía eliminar CUALQUIER archivo del usuario con solo alterar
-    // ese dato. Solo se borra lo que vive en la carpeta de grabaciones.
-    if !is_inside(&recordings_dir(&app_handle)?, &p) {
-        return Err("Ese archivo no es una grabación de Frame.".into());
-    }
-    std::fs::remove_file(&p).map_err(|e| e.to_string())
+    let dir = recordings(&app).into_iter().find(|dir| std::fs::create_dir_all(dir).is_ok()).ok_or("Sin carpeta de grabaciones.")?;
+    shell::reveal(&dir)
 }
 
 /// Desde la 1.6.1 Frame no descarga nada. Al actualizar encima, el
@@ -1864,14 +1388,7 @@ fn failure_folder(identifier: &str) -> std::path::PathBuf {
     std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, std::path::PathBuf::from).join(identifier)
 }
 
-/// Por qué se cayó Frame la última vez, si se cayó: la interfaz lo cuenta como cualquier otro error.
-#[tauri::command]
-fn last_failure(app: tauri::AppHandle) -> Option<String> {
-    comun::fallo::ultimo(&failure_folder(&app.config().identifier))
-}
-
 /// Antes, sin motor web o con los datos bloqueados, se pulsaba el icono y no pasaba nada.
-#[cfg(windows)]
 fn tell_it_cannot_open(what: &str) {
     use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
     use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONWARNING, MB_SETFOREGROUND};
@@ -1888,8 +1405,6 @@ fn tell_it_cannot_open(what: &str) {
     // SAFETY: textos terminados en cero que viven hasta que se cierra el recuadro.
     unsafe { MessageBoxW(std::ptr::null_mut(), wide(&format!("{text}\n\n{what}")).as_ptr(), wide("Frame").as_ptr(), MB_ICONWARNING | MB_SETFOREGROUND) };
 }
-#[cfg(not(windows))]
-fn tell_it_cannot_open(_: &str) {}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -1908,16 +1423,13 @@ pub fn run() {
     // Una sola Frame a la vez: dos se borran el trabajo entre sí. El primero de
     // todos: la segunda termina aquí, antes de abrir el motor web y de vaciar la
     // carpeta temporal de adjuntos.
-    #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| bring_to_front(app)));
     builder
-        .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
             set_ui_language,
             read_clipboard_text,
-            oauth_wait_callback,
-            oauth_cancel_wait,
+            ordenes::oauth_wait_callback,
+            ordenes::oauth_cancel_wait,
             open_auth_window,
             close_auth_window,
             comun::red::ordenes::web_page,
@@ -1929,7 +1441,9 @@ pub fn run() {
             google_embed_forget,
             clear_shared_google_session,
             youtube_embed_current_url,
-            open_local_file,
+            ordenes::open_link,
+            ordenes::open_local_file,
+            shell::show_notice,
             music_pick,
             music_read,
             music_import,
@@ -1956,28 +1470,28 @@ pub fn run() {
             media_controls::media_controls_set,
             media_controls::media_controls_clear,
             open_mini_timer,
-            steady_clock,
-            schedule_wake,
+            ordenes::steady_clock,
+            ordenes::schedule_wake,
             close_mini_timer,
             focus_main_window,
-            save_report_file,
-            save_file_copy,
-            save_file_in_folder,
-            library_files_there,
+            ordenes::save_report_file,
+            ordenes::save_file_copy,
+            ordenes::save_file_in_folder,
+            ordenes::library_files_there,
             schedule_peek,
             schedule_peek_enable,
             schedule_peek_resize,
             quit_app,
             cancel_quit,
             close_guard,
-            last_failure,
-            open_stored_file,
-            save_stored_copy,
+            ordenes::last_failure,
+            ordenes::open_stored_file,
+            ordenes::save_stored_copy,
             rescue_edited_notes,
-            save_recording,
-            rename_recording_file,
+            ordenes::save_recording,
+            ordenes::rename_recording_file,
             reveal_recording,
-            delete_recording_file
+            ordenes::delete_recording_file
         ])
         .setup(|app| {
             // Restos de las descargas de versiones anteriores, sin frenar el arranque.
@@ -1988,6 +1502,7 @@ pub fn run() {
             // aquí, y no desde tauri.conf.json, por los ajustes de su motor web.
             media_controls::declare_identity(&app.config().identifier);
             finish_forgetting_embeds(app.handle());
+            ordenes::preparar(ordenes::Sistema { descargas: downloads, grabaciones: recordings, abrir: open_file, enlace: open_link, vuelta_de_google: google_answered });
             comun::almacen::app::abrir(app.path().app_local_data_dir()?.join("datos"));
             let window = main_window::create(app)?;
 
@@ -2058,7 +1573,6 @@ pub fn run() {
 /// Icono pequeño de la barra de título (1.7.6): el mismo logo con margen, para
 /// que no se vea más grande que el texto «Frame». La barra de tareas sigue con
 /// el icono sin margen (`set_icon` pone los dos; este reemplaza solo el pequeño).
-#[cfg(windows)]
 fn set_titlebar_icon(hwnd: isize) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{CreateIcon, SendMessageW, ICON_SMALL, WM_SETICON};
     let Ok(image) = tauri::image::Image::from_bytes(include_bytes!("../icons/titlebar.png")) else { return };
@@ -2076,6 +1590,3 @@ fn set_titlebar_icon(hwnd: isize) {
         }
     }
 }
-
-#[cfg(not(windows))]
-fn set_titlebar_icon(_hwnd: isize) {}

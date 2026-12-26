@@ -1,5 +1,4 @@
-import { isTauri } from '@tauri-apps/api/core';
-import { openUrl } from '@tauri-apps/plugin-opener';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 
 // ============================================================
 // Un solo código para Windows y Android
@@ -35,6 +34,6 @@ export const IS_NATIVE = (() => {
 
 /** Abre una dirección fuera de Frame, en el navegador del sistema. */
 export async function openOutside(url: string): Promise<void> {
-  if (IS_NATIVE) await openUrl(url);
+  if (IS_NATIVE) await invoke('open_link', { url });
   else window.open(url, '_blank', 'noopener');
 }

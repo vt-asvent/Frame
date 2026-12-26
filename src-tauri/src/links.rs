@@ -8,10 +8,8 @@
 //! aquí se contesta por la persona al permiso que pide cada vez. Ya lo dio al elegirlos.
 
 /// La página de Frame, y ninguna otra.
-#[cfg(windows)]
 const PAGE: &str = "http://tauri.localhost/";
 
-#[cfg(windows)]
 pub fn listen(window: &tauri::WebviewWindow, own: &'static [&'static str]) {
     use tauri::Manager;
     use webview2_com::{take_pwstr, Microsoft::Web::WebView2::Win32::*, PermissionRequestedEventHandler, WebMessageReceivedEventHandler};
@@ -49,7 +47,6 @@ pub fn listen(window: &tauri::WebviewWindow, own: &'static [&'static str]) {
     });
 }
 
-#[cfg(windows)]
 unsafe fn link(app: &tauri::AppHandle, own: &[&str], args: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2WebMessageReceivedEventArgs) -> Option<()> {
     use webview2_com::{take_pwstr, Microsoft::Web::WebView2::Win32::*};
     use windows::core::{Interface, PWSTR};
