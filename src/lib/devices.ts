@@ -6,7 +6,7 @@ import { readCursor, sameInstant } from '@/lib/supabase/sync';
 import { wireWorking } from '@/lib/extensions/wire/relay';
 import { currentSyncIssues, subscribeSyncIssues, type SyncIssue } from '@/lib/sync-check';
 import { SYNC_DEEP_EVENT, SYNC_NOW_EVENT, getSyncStatus, subscribeSyncStatus } from '@/lib/sync-status';
-import { noteOther, onPeerMessage, sendPeerMessage } from '@/lib/sync-peers';
+import { hasOthers, noteOther, onPeerMessage, sendPeerMessage } from '@/lib/sync-peers';
 import { deviceId } from '@/lib/sync-delta';
 import { APP_VERSION } from '@/lib/version';
 
@@ -491,7 +491,8 @@ export function startDevices(uid: string): () => void {
     // En segundo plano Frame puede dejar de correr en cualquier momento: sin esperas.
     const now = Date.now();
     if (now < hiddenUntil) schedule(300, true);
-    else schedule(cardOpen || now < watchedUntil || now < eagerUntil ? WATCHED_CHANGE_MS : QUIET_CHANGE_MS);
+    // Con un solo equipo no hay a quién contárselo enseguida: basta el latido de fondo.
+    else if (cardOpen || hasOthers(uid)) schedule(cardOpen || now < watchedUntil || now < eagerUntil ? WATCHED_CHANGE_MS : QUIET_CHANGE_MS);
   };
 
   const refresh = () => {

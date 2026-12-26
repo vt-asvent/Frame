@@ -31,7 +31,7 @@ export function supportDocument({
 
 Este canal atiende **fallos de funcionamiento**, **dudas sobre el uso** de la Aplicación y **solicitudes relacionadas con tu cuenta y tus datos**.
 
-**Atajos dentro de Frame:** «Información y novedades» (en Ajustes) explica qué hace cada parte de Frame; las **dudas de uso** y las **propuestas de mejora** se envían por correo, igual que los reportes; y los fallos que rompen una pantalla **se reportan solos**, sin datos tuyos, para corregirlos en la siguiente versión.
+**Atajos dentro de Frame:** «Información y novedades» (en Ajustes) explica qué hace cada parte de Frame; las **dudas de uso** y las **propuestas de mejora** se envían por correo, igual que los reportes; y los fallos que rompen una pantalla **se reportan solos** —qué falló, en qué pantalla y el identificador de tu perfil; nunca lo que escribes o guardas—, para corregirlos en la siguiente versión.
 
 Frame la mantiene Asvent, un equipo reducido. Todos los mensajes se registran y se revisan. **No garantizamos una respuesta individual a cada mensaje**, y sí garantizamos que todo reporte que describa un fallo reproducible entra en la cola de trabajo.
 

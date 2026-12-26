@@ -35,6 +35,7 @@
 
 import vm from 'node:vm';
 import { crearDisco, entrar } from '../pruebas/disco.mjs';
+import { cupos } from './sincronizacion/cupos.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
@@ -2351,7 +2352,7 @@ async function onlyOne() {
   check(await until(() => !!find(phone, 'tasks', 's1'), 5_000), 'el equipo nuevo trae lo que hay');
   check((await until(() => bus.of(phone).length === 1, 2_000)) !== null, 'y abre canal en el acto: la nube la escribió otro');
   add(phone, 'tasks', { id: 's2', title: 'Desde el nuevo', courseId: 'c1' });
-  timing('el de siempre se entera del nuevo', await until(() => !!find(laptop, 'tasks', 's2'), 70_000));
+  timing('el de siempre se entera del nuevo', await until(() => !!find(laptop, 'tasks', 's2'), 130_000));
   check((await until(() => bus.of(laptop).length === 1, 2_000)) !== null, 'y desde entonces también tiene canal');
   add(phone, 'tasks', { id: 's3', title: 'Ya en vivo', courseId: 'c1' });
   const live = await until(() => !!find(laptop, 'tasks', 's3'), 5_000);
@@ -2360,9 +2361,9 @@ async function onlyOne() {
 }
 
 const started = Date.now();
-// --solo=uno|dos|tres|playlists|relojes|cruces|fallos|convivencia|anterior|futuro|imagenes|corazon|recuperacion|dispositivos|referencia corre solo ese grupo.
+// --solo=uno|dos|tres|playlists|relojes|cruces|fallos|convivencia|anterior|futuro|imagenes|corazon|recuperacion|dispositivos|cupos|referencia corre solo ese grupo.
 const only = process.argv.find((arg) => arg.startsWith('--solo='))?.slice('--solo='.length);
-const groups = { uno: onlyOne, dos: twoDevices, tres: threeDevices, playlists: playlistsAcross, relojes: clockSkew, cruces: crossed, fallos: onceBroken, convivencia: withOldVersion, anterior: withPrevious, futuro: futureKeys, imagenes: images, corazon: favorites, recuperacion: recovery, dispositivos: devicesAcross, grabaciones: recordingsAcross, referencia: oldPair };
+const groups = { uno: onlyOne, dos: twoDevices, tres: threeDevices, playlists: playlistsAcross, relojes: clockSkew, cruces: crossed, fallos: onceBroken, convivencia: withOldVersion, anterior: withPrevious, futuro: futureKeys, imagenes: images, corazon: favorites, recuperacion: recovery, dispositivos: devicesAcross, grabaciones: recordingsAcross, cupos: () => cupos({ device, cloud, bus, resetWorld, load, shutdown, check }), referencia: oldPair };
 for (const [name, run] of Object.entries(groups)) {
   if (only ? only === name : name !== 'referencia' || !process.argv.includes('--sin-referencia')) await run();
 }

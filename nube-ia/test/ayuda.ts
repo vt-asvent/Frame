@@ -243,13 +243,38 @@ export default { fetch: () => new Response('ia') };
 const enlaceDe = (f: Record<string, unknown>) =>
   DRIVE.sinMiniatura.has(String(f.id)) || f.mimeType === 'application/vnd.google-apps.folder' ? {} : { thumbnailLink: `https://lh3.googleusercontent.com/prueba/${f.id}/lectura-${DRIVE.listados}=s220` };
 
-export async function crearArnes(): Promise<Arnes> {
+/** El Worker de verdad, con un contador delante: filas leídas y escritas en la base, pedidos y viajes a los relés (GET /__gasto). Y
+ *  con ?almacen=no, el almacén de los relés se queda sin cupo, como cuando otro Worker de la cuenta lo agota. */
+const CONTADOR = `
+import real, { FrameRelay as Rele } from './index.js';
+let sinCupo = false;
+const almacen = (st) => new Proxy(st, { get: (t, k) => (typeof t[k] !== 'function' ? t[k] : async (...x) => { if (sinCupo) throw new Error('Exceeded allowed rows written in Durable Objects free tier.'); return t[k](...x); }) });
+export class FrameRelay extends Rele {
+  constructor(ctx, env) { super(ctx, env); Object.defineProperty(this, 'ctx', { value: new Proxy(ctx, { get: (t, k) => (k === 'storage' ? almacen(t.storage) : typeof t[k] === 'function' ? t[k].bind(t) : t[k]) }) }); }
+}
+const G = { pedidos: 0, leidas: 0, escritas: 0, relevo: 0 };
+const suma = (r) => { G.leidas += r?.meta?.rows_read ?? 0; G.escritas += r?.meta?.rows_written ?? 0; return r; };
+const orden = (s) => ({
+  real: s, bind: (...x) => orden(s.bind(...x)), run: async () => suma(await s.run()), all: async () => suma(await s.all()),
+  first: async (c) => { const f = suma(await s.all()).results[0] ?? null; return c && f ? f[c] ?? null : f; },
+});
+const base = (db) => ({ prepare: (q) => orden(db.prepare(q)), batch: async (l) => (await db.batch(l.map((x) => x.real))).map(suma) });
+const contada = (f, quien) => (...x) => { G.relevo++; return f.apply(quien, x); };
+const rele = (r) => new Proxy(r, { get: (t, k) => (k === 'get' || k === 'getByName' ? (...x) => new Proxy(t[k](...x), { get: (s, m) => (m === 'fetch' ? contada(s.fetch, s) : typeof s[m] === 'function' ? (...y) => { G.relevo++; return s[m](...y); } : s[m]) }) : typeof t[k] === 'function' ? t[k].bind(t) : t[k]) });
+const con = (env) => ({ ...env, DB: base(env.DB), RELAY: rele(env.RELAY) });
+export default {
+  fetch(req, env, ctx) { const u = new URL(req.url); if (u.pathname === '/__gasto') { if (u.searchParams.has('almacen')) sinCupo = u.searchParams.get('almacen') === 'no'; return Response.json(G); } G.pedidos++; return real.fetch(req, con(env), ctx); },
+  scheduled(e, env, ctx) { G.pedidos++; return real.scheduled(e, con(env), ctx); },
+};`;
+
+export async function crearArnes({ contar = false } = {}): Promise<Arnes> {
   const mf = new Miniflare({
     workers: [
       {
         name: 'frame-ia',
-        modules: true,
-        scriptPath: join(RAIZ, 'dist', 'index.js'),
+        ...(contar
+          ? { modulesRoot: '/', modules: [{ type: 'ESModule' as const, path: '/contador.js', contents: CONTADOR }, { type: 'ESModule' as const, path: '/index.js', contents: readFileSync(join(RAIZ, 'dist', 'index.js'), 'utf8') }] }
+          : { modules: true as const, scriptPath: join(RAIZ, 'dist', 'index.js') }),
         compatibilityDate: '2026-08-01',
         d1Databases: { DB: 'frame-ia-pruebas' },
         durableObjects: { RELAY: { className: 'FrameRelay', useSQLite: true } },

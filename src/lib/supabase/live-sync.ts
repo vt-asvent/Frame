@@ -73,8 +73,8 @@ const REMOTE_DELAY_MS = 150;
 const PROBE_MS = 30_000;
 /** Con el canal abierto la sonda es solo la red de seguridad (un aviso
  *  perdido tarda como mucho esto en notarse). */
-const PROBE_READY_MS = 60_000;
-const PROBE_READY_HIDDEN_MS = 5 * 60_000;
+const PROBE_READY_MS = 2 * 60_000;
+const PROBE_READY_HIDDEN_MS = 10 * 60_000;
 const PROBE_MAX_MS = 10 * 60_000;
 /** Avisos de fuera que se atienden al momento por minuto; el resto, al final. */
 const NUDGE_BURST = 20;

@@ -27,7 +27,7 @@ export function supportDocumentEn({
 
 This channel handles **malfunctions**, **questions about using** the Application and **requests related to your account and your data**.
 
-**Shortcuts inside Frame:** “Information and what’s new” (in Settings) explains what each part of Frame does; **usage questions** and **improvement proposals** are sent by email, just like reports; and failures that break a screen **are reported automatically**, without any of your data, so they can be fixed in the next version.
+**Shortcuts inside Frame:** “Information and what’s new” (in Settings) explains what each part of Frame does; **usage questions** and **improvement proposals** are sent by email, just like reports; and failures that break a screen **are reported automatically** —what failed, on which screen and your profile’s identifier; never what you write or save—, so they can be fixed in the next version.
 
 Frame is maintained by Asvent, a small team. Every message is logged and reviewed. **We don’t guarantee an individual reply to every message**, but we do guarantee that every report describing a reproducible failure enters the work queue.
 
