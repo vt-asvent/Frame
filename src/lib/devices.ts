@@ -7,7 +7,7 @@ import { wireWorking } from '@/lib/extensions/wire/relay';
 import { currentSyncIssues, subscribeSyncIssues, type SyncIssue } from '@/lib/sync-check';
 import { SYNC_DEEP_EVENT, SYNC_NOW_EVENT, getSyncStatus, subscribeSyncStatus } from '@/lib/sync-status';
 import { hasOthers, noteOther, onPeerMessage, sendPeerMessage } from '@/lib/sync-peers';
-import { deviceId } from '@/lib/sync-delta';
+import { deviceId } from '@/lib/sync-versions';
 import { APP_VERSION } from '@/lib/version';
 
 // ============================================================

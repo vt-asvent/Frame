@@ -1,12 +1,11 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { getSupabase } from '@/lib/supabase/client';
-import { CLOUD_APPLIED_EVENT, adoptRemoteWrite, forgetCursor, printOfLocal, pushToCloud, readCursor, writeCursor } from '@/lib/supabase/sync';
+import { CLOUD_APPLIED_EVENT, adoptRemoteWrite, beforeSync, forgetCursor, printOfLocal, pushToCloud, readCursor, writeCursor } from '@/lib/supabase/sync';
 import { SCOPED_KEYS, isApplyingRemote } from '@/lib/storage-snapshot';
 import {
   announcedFromSync,
   applyDelta,
   computeDelta,
-  deviceId,
   ensureSyncKey,
   openDelta,
   rememberAnnounced,
@@ -20,6 +19,7 @@ import { noteLocalEdits } from '@/lib/sync-merge';
 import { OTHERS_EVENT, deliverPeerMessage, hasOthers, noteOther, setPeerSender } from '@/lib/sync-peers';
 import { SYNC_DEEP_EVENT, markLiveChange } from '@/lib/sync-status';
 import { SYNC_NOW_EVENT } from '@/lib/sync-check';
+import { deviceId } from '@/lib/sync-versions';
 
 // ============================================================
 // Sincronización en vivo entre dispositivos (laptop ↔ celular ↔ tablet).
@@ -126,9 +126,6 @@ export function startLiveSync(uid: string): () => void {
     running = true;
     pendingSince = null;
     lastRunAt = Date.now();
-    // Lo pendiente de anunciar, antes: así la sincronización ve cuándo se hizo
-    // cada cambio y el otro dispositivo recibe la misma marca por el canal.
-    flushLocal();
     try {
       const result = await pushToCloud(uid);
       if (result.ok) {
@@ -140,7 +137,7 @@ export function startLiveSync(uid: string): () => void {
         const texts = announced?.texts;
         announced = announcedFromSync(uid);
         // Lo que se cambió mientras tanto y aún no se ha mirado parte de lo de antes.
-        for (const key of dirty) announced?.texts.set(key, texts?.get(key) ?? null);
+        for (const key of dirty) announced?.texts.set(key, texts?.get(key));
         ensureSyncKey(uid);
       }
       // Llegó algo de otro dispositivo: la interfaz viva relee el disco.
@@ -279,7 +276,7 @@ export function startLiveSync(uid: string): () => void {
     flushLocal(); // lo de aquí, anotado antes de que se mezcle con lo que llega
     const cursor = readCursor(uid);
     const wasSynced = cursor !== null && cursor.localPrint === printOfLocal(uid);
-    const applied = applyDelta(uid, changes);
+    const { applied, whole, exact } = applyDelta(uid, changes);
     if (applied.length === 0) {
       schedule(REMOTE_DELAY_MS);
       return;
@@ -287,11 +284,11 @@ export function startLiveSync(uid: string): () => void {
     if (announced) rememberAnnounced(uid, announced, applied);
     // Si aquí no había nada pendiente, lo aplicado no es un cambio propio que
     // haya que subir: lo sube quien lo hizo. Así los dos no escriben lo mismo.
-    if (wasSynced && cursor) writeCursor(uid, { ...cursor, localPrint: printOfLocal(uid) });
+    if (wasSynced && exact) writeCursor(uid, { ...cursor, localPrint: printOfLocal(uid) });
     markLiveChange();
     window.dispatchEvent(new Event(CLOUD_APPLIED_EVENT));
-    // Lo que no se aplicó (había un cambio propio pendiente) lo resuelve la fusión.
-    if (applied.length < changes.length) schedule(REMOTE_DELAY_MS);
+    // Lo que no se aplicó (se cruzó con lo de aquí) lo resuelve la fusión.
+    if (!whole || !exact) schedule(REMOTE_DELAY_MS);
   };
 
   // --- 2. Cambios locales: se vigila el propio almacenamiento ---
@@ -309,6 +306,9 @@ export function startLiveSync(uid: string): () => void {
     schedule(LOCAL_DEBOUNCE_MS, true);
   };
   const stopWatching = onKeyChanged(onLocalChange);
+  // Lo de aquí se anota antes de sincronizarlo: así la fusión ve cuándo se hizo
+  // cada cambio, y el otro dispositivo recibe la misma marca por el canal.
+  const stopNoting = beforeSync(flushLocal);
 
   // --- 3. El canal de la cuenta (Realtime Broadcast) ---
   const supabase = getSupabase();
@@ -480,6 +480,7 @@ export function startLiveSync(uid: string): () => void {
     stopAuth?.();
     releasePeers();
     stopWatching();
+    stopNoting();
     if (channel && supabase) void supabase.removeChannel(channel).catch(() => undefined);
   };
 }

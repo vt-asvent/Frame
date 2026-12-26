@@ -31,12 +31,21 @@ type Rule = Pick<Habit, 'days' | 'isArchived' | 'spans' | 'completedOn'>;
 /** Lo que rige ahora. */
 const ruleNow = (habit: Pick<Habit, 'days' | 'isArchived'>): Omit<HabitSpan, 'from'> => (habit.isArchived ? { off: true } : habit.days?.length ? { days: habit.days } : {});
 
-/** Lo que rigió. De los que se archivaron sin que constara cuándo (hasta la 2.0.4), hasta su última marca. */
+/**
+ * Lo que rigió, y desde cuándo. Si lo último no es lo que rige ahora, lo cambió una versión anterior a la 2.0.5, o dos equipos a la vez,
+ * y no consta el día: archivado, desde su última marca; recuperado, desde la primera que volvió a llevar.
+ */
 function spansOf(habit: Rule): HabitSpan[] {
-  if (habit.spans?.length) return habit.spans;
-  if (!habit.isArchived) return [{ from: '', ...ruleNow(habit) }];
-  const last = habit.completedOn.reduce((a, b) => (b > a ? b : a), '');
-  return last ? [{ from: '', ...ruleNow({ days: habit.days }) }, { from: localDayKey(Date.parse(`${last}T12:00:00`) + 86_400_000), off: true }] : [{ from: '', off: true }];
+  const now = ruleNow(habit);
+  const spans: HabitSpan[] = habit.spans?.length ? [...habit.spans].sort((a, b) => (a.from < b.from ? -1 : 1)) : [{ from: '', ...ruleNow({ days: habit.days }) }];
+  const last = spans[spans.length - 1];
+  if (!last.off === !now.off && String(last.days ?? '') === String(now.days ?? '')) return spans;
+  let { from } = last;
+  if (now.off) {
+    const mark = habit.completedOn.reduce((a, b) => (b > a ? b : a), '');
+    if (mark && mark >= from) from = localDayKey(Date.parse(`${mark}T12:00:00`) + 86_400_000);
+  } else if (last.off) from = habit.completedOn.reduce((a, b) => (b > from && b < a ? b : a), localDayKey(new Date()));
+  return [...spans.filter((span) => span.from < from), { from, ...now }];
 }
 
 /** ¿Le toca esta fecha? (Con el día y el de hoy ya sabidos, para los bucles largos.) */

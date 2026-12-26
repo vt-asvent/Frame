@@ -60,7 +60,7 @@ export async function abrirApp(datos = {}, { claves = {}, args = [], ancho, alto
     /** Lo que dice el DISCO, no la página. */
     enElDisco: (texto) => readdirSync(carpeta, { recursive: true, withFileTypes: true })
       .filter((e) => e.isFile() && e.name !== 'candado').some((e) => readFileSync(path.join(e.parentPath, e.name), 'utf8').includes(texto)),
-    listo: async () => { await p.hasta(`!!document.querySelector('header button, #terms')`); await espera(900); },
+    listo: async () => { await p.hasta(`!!document.querySelector('header button, #terms') || document.body.innerText.includes('Entrar como invitado')`).catch(() => { throw new Error(`Frame no abrió. ${p.errores.slice(0, 3).join('\n')}`); }); await espera(900); },
     /** El programa muere aquí y ahora (un corte, un cierre forzado) y se vuelve a abrir. */
     matarYabrir: async () => { programa.kill('SIGKILL'); await espera(250); await arrancar(); await p.ir(`http://127.0.0.1:${puerto}/`); await app.listo(); },
     /** A partir de ahora (o ya no) el disco no admite nada: `espacio` o `disco`. */

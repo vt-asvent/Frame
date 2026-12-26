@@ -11,7 +11,7 @@ import { imageRecord } from '@/data/images';
 import { agoMs, forgetDevice, getDevices, markDeviceUnlinked, repairAllDevices, setDevicesOpen, startDevices, stateOf } from '@/lib/devices';
 import { startSyncCheck } from '@/lib/sync-check';
 import { SYNC_NOW_EVENT, getSyncStatus } from '@/lib/sync-status';
-import { deviceId } from '@/lib/sync-delta';
+import { deviceId } from '@/lib/sync-versions';
 import { hearCloudTime } from '@/lib/cloud-clock';
 import type { Playlist, Song } from '@/types';
 import { expose } from './controles';

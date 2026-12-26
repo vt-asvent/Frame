@@ -54,6 +54,7 @@ const codigoDe = (app) => (app === 'windows' ? { frame: git(RAIZ, 'rev-parse', '
 function compilar(app) {
   const donde = raizDe(app);
   for (const repo of app === 'windows' ? [RAIZ] : [RAIZ, MOVIL]) exigir(!sinGuardar(repo), `Hay cambios sin guardar en ${path.basename(repo)}: el acta diría un código que no es.`);
+  const codigo = codigoDe(app);
   // La capa de Android vive en el repositorio privado, donde GitHub no la prueba: aquí. Lo que no necesita la interfaz, antes de compilarla.
   const probar = (cuales, servir) => execFileSync(process.execPath, ['pruebas/todas.mjs', ...cuales], { cwd: RAIZ, stdio: 'inherit', env: { ...process.env, SERVIR: servir } });
   if (app === 'android') probar(['Android', 'avisos-android', 'comprobar'], 'ninguno');
@@ -78,8 +79,9 @@ function compilar(app) {
     execFileSync('cargo', ['build', '--release', '--example', 'servir'], { cwd: comun, stdio: 'inherit' });
     probar(['pantalla/', '+(Android)'], path.join(comun, `target/release/examples/servir${process.platform === 'win32' ? '.exe' : ''}`));
   }
+  exigir(JSON.stringify(codigoDe(app)) === JSON.stringify(codigo), 'El código cambió mientras se compilaba: hay que compilar otra vez');
   const bytes = readFileSync(artefactoDe(app));
-  writeFileSync(actaDe(app), JSON.stringify({ version: versionDe(app), ...codigoDe(app), sha256: huella(bytes), peso: bytes.length, prueba: extra.length > 0 }, null, 1));
+  writeFileSync(actaDe(app), JSON.stringify({ version: versionDe(app), ...codigo, sha256: huella(bytes), peso: bytes.length, prueba: extra.length > 0 }, null, 1));
   di(`${path.basename(artefactoDe(app))} · ${bytes.length} bytes · ${huella(bytes)}`);
 }
 

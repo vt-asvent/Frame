@@ -388,8 +388,16 @@ export const waitingUsername = (uid: string): string | null => localStorage.getI
 
 export async function saveUsername(uid: string, username: string): Promise<void> {
   localStorage.setItem(waitingKey(uid), username);
+  await uploadUsername(uid);
+}
+
+/** El que esté esperando, si hay. Sin red, en cuanto vuelva; y si no, la próxima vez que se abra la sesión. */
+export async function uploadUsername(uid: string): Promise<void> {
+  const username = waitingUsername(uid);
+  if (!username) return;
   const { error } = await updateUsername(username).catch((e: unknown) => ({ error: String(e) }));
-  if (!error && waitingUsername(uid) === username) localStorage.removeItem(waitingKey(uid));
+  if (error) window.addEventListener('online', () => void uploadUsername(uid), { once: true });
+  else if (waitingUsername(uid) === username) localStorage.removeItem(waitingKey(uid));
 }
 
 export async function updateUsername(username: string): Promise<{ error: string | null }> {

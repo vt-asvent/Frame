@@ -30,7 +30,7 @@ import { useCovers } from '@/lib/covers';
 import { isRecorderBusy, subscribeRecorder } from '@/lib/recordings';
 import { nativeStore, onSaveFailure } from '@/lib/safe-storage';
 import { CLOUD_APPLIED_EVENT } from '@/lib/supabase/sync';
-import { noticeNewTerms } from '@/lib/terms-acceptance';
+import { hasAccepted, noticeNewTerms } from '@/lib/terms-acceptance';
 import { currentTimetableImageKey } from '@/lib/timetable';
 import { getUpdateState, recordUpdateLanding, setUpdateBusyGuard, subscribeUpdate } from '@/lib/updater';
 import { cn } from '@/lib/utils';
@@ -44,6 +44,7 @@ import type { UserProfile } from '@/types';
 // El recuadro de actualizar se usa de vez en cuando: se carga la primera vez que
 // se abre y se queda montado, para conservar su animación de cierre.
 const UpdateDialog = lazy(() => import('@/components/layout/UpdateDialog'));
+const TermsGate = lazy(() => import('@/components/auth/TermsConsent'));
 
 function UpdateOnDemand() {
   // Abierto, u obligatorio: se abre solo en cuanto se puede instalar.
@@ -263,6 +264,7 @@ export default function AppShell({ children, userProfile }: { children: ReactNod
   const { currentSong } = useCourse();
   useWatchers(userProfile);
   const hasAccount = !!userProfile && !userProfile.isGuest;
+  const [lacksTerms] = useState(() => !!userProfile && !hasAccepted(userProfile.id));
 
   return (
     // El color de fondo lo pone <body>: liso (1.6.8, Diego), salvo que la extensión Animaciones pinte detrás. En
@@ -305,6 +307,8 @@ export default function AppShell({ children, userProfile }: { children: ReactNod
 
       {/* Recuadro de actualización: lo abren el testigo junto al perfil y la campana. */}
       <UpdateOnDemand />
+      {/* En un equipo compartido, la casilla de los Términos la marcó otra persona. */}
+      {userProfile && lacksTerms && <Suspense fallback={null}><TermsGate uid={userProfile.id} /></Suspense>}
       {/* Verificador de sincronización: se abre desde la campana (1.6.8). */}
       {hasAccount && <SyncIssuesDialog />}
       {/* La nube cerró la sesión de este equipo: se reconecta sin salir (la campana, Dispositivos). */}

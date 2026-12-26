@@ -5,7 +5,8 @@
 // la otra. Sabiéndolo, casi nunca chocan: uno puso la fecha y el otro escribió
 // la descripción. Se decide campo por campo, y en un texto, párrafo por párrafo;
 // donde las dos tocaron lo mismo manda la más reciente, menos en los textos y
-// las listas, que se quedan con lo de las dos.
+// las listas, que se quedan con lo de las dos. Si no se sabe de dónde partían,
+// lo mismo sin quitar nada: puede volver algo borrado, y no se pierde lo escrito.
 // ============================================================
 
 type Fields = Record<string, unknown>;
@@ -46,34 +47,54 @@ function matching(a: string[], b: string[]): number[] {
   return to;
 }
 
-/** Un trozo que cambiaron las dos: línea por línea si se corresponden; si no, lo de las dos, primero lo de la que manda. */
-const both = (base: string[], win: string[], lose: string[]): string[] =>
-  base.length === win.length && base.length === lose.length
-    ? base.flatMap((line, i) => (win[i] === line ? lose[i] : lose[i] === line || lose[i] === win[i] ? win[i] : [win[i], lose[i]]))
-    : [...win, ...lose.filter((line) => !win.includes(line) && !base.includes(line))];
+/** Las dos seguidas, y lo que tienen en común una sola vez. */
+function both(win: string[], lose: string[]): string[] {
+  const to = matching(win, lose);
+  const out: string[] = [];
+  let from = 0;
+  win.forEach((line, i) => {
+    if (to[i] >= 0) {
+      out.push(...lose.slice(from, to[i]));
+      from = to[i] + 1;
+    }
+    out.push(line);
+  });
+  return [...out, ...lose.slice(from)];
+}
 
-/** Párrafo por párrafo. Donde las dos cambiaron lo mismo quedan los dos textos. */
-export function joinText(base: string, win: string, lose: string): string {
+/**
+ * Párrafo por párrafo. De los que había quedan los que nadie quitó ni reescribió; de lo nuevo, lo de las dos, en su sitio.
+ * Donde las dos cambiaron lo mismo quedan los dos textos.
+ */
+export function joinText(base: string | undefined, win: string, lose: string): string {
   if (win === lose || lose === base) return win;
   if (win === base) return lose;
-  const [b, w, l] = [base, win, lose].map((text) => text.split('\n'));
-  const [inWin, inLose] = [matching(b, w), matching(b, l)];
-  const out: string[] = [];
-  for (let i = 0, fromWin = 0, fromLose = 0; ; ) {
-    let k = i; // la siguiente línea que sigue en las dos
-    while (k < b.length && (inWin[k] < 0 || inLose[k] < 0)) k++;
-    const [tillWin, tillLose] = k < b.length ? [inWin[k], inLose[k]] : [w.length, l.length];
-    const [was, mine, theirs] = [b.slice(i, k), w.slice(fromWin, tillWin), l.slice(fromLose, tillLose)];
-    out.push(...(same(mine, was) ? theirs : same(theirs, was) || same(mine, theirs) ? mine : both(was, mine, theirs)));
-    if (k === b.length) return out.join('\n');
-    out.push(b[k]);
-    [i, fromWin, fromLose] = [k + 1, tillWin + 1, tillLose + 1];
-  }
+  const [w, l] = [win.split('\n'), lose.split('\n')];
+  if (base === undefined) return both(w, l).join('\n');
+  const b = base.split('\n');
+  /** Lo que puso una delante de cada párrafo de la base (y detrás del último), y cuáles le quedan. */
+  const side = (lines: string[]) => {
+    const kept = matching(b, lines);
+    const added: string[][] = Array.from({ length: b.length + 1 }, () => []);
+    let [from, gap] = [0, 0];
+    kept.forEach((at, i) => {
+      if (at < 0) return;
+      added[gap].push(...lines.slice(from, at));
+      [from, gap] = [at + 1, i + 1];
+    });
+    added[gap].push(...lines.slice(from));
+    return { kept, added };
+  };
+  const [ours, theirs] = [side(w), side(l)];
+  return b
+    .flatMap((line, i) => [...both(ours.added[i], theirs.added[i]), ...(ours.kept[i] >= 0 && theirs.kept[i] >= 0 ? [line] : [])])
+    .concat(both(ours.added[b.length], theirs.added[b.length]))
+    .join('\n');
 }
 
 const idOf = (item: unknown): string | null => {
   if (!isFields(item)) return null;
-  const id = item.id ?? item.month;
+  const id = item.id ?? item.month ?? item.from;
   return typeof id === 'string' || typeof id === 'number' ? String(id) : null;
 };
 
@@ -118,19 +139,22 @@ function joinFields(base: Fields, win: Fields, lose: Fields): Fields {
   return out;
 }
 
-const sum = (base: unknown, win: unknown, lose: unknown): number => Math.max(0, (Number(win) || 0) + (Number(lose) || 0) - (Number(base) || 0));
+/** Cada una sumó lo suyo. Sin saber desde cuánto, la que lleva más. */
+const count = (base: unknown, win: unknown, lose: unknown): number =>
+  base === undefined ? Math.max(Number(win) || 0, Number(lose) || 0) : Math.max(0, (Number(win) || 0) + (Number(lose) || 0) - (Number(base) || 0));
 
-/** `base`: de lo que partían las dos (undefined si no estaba). `win`: la más reciente. `field`: su nombre, que dice qué es. */
+/** `base`: de lo que partían las dos (undefined si no se sabe o no estaba). `win`: la más reciente. `field`: su nombre, que dice qué es. */
 export function join(base: unknown, win: unknown, lose: unknown, field = ''): unknown {
-  if (same(win, lose) || same(lose, base)) return win;
+  if (same(lose, base)) return win;
   if (same(win, base)) return lose;
   if (COUNTS.has(field)) {
-    if (!isFields(win) || !isFields(lose)) return sum(base, win, lose);
-    const from = isFields(base) ? base : {};
-    return Object.fromEntries([...new Set([...Object.keys(win), ...Object.keys(lose)])].map((key) => [key, sum(from[key], win[key], lose[key])]));
+    if (!isFields(win) || !isFields(lose)) return count(base, win, lose);
+    const from = (key: string) => (isFields(base) ? base[key] ?? 0 : undefined);
+    return Object.fromEntries([...new Set([...Object.keys(win), ...Object.keys(lose)])].map((key) => [key, count(from(key), win[key], lose[key])]));
   }
+  if (same(win, lose)) return win;
   if (Array.isArray(win) && Array.isArray(lose)) return joinList(Array.isArray(base) ? base : [], win, lose) ?? win;
   if (isFields(win) && isFields(lose)) return joinFields(isFields(base) ? base : {}, win, lose);
-  if (TEXTS.has(field) && typeof win === 'string' && typeof lose === 'string') return joinText(typeof base === 'string' ? base : '', win, lose);
+  if (TEXTS.has(field) && typeof win === 'string' && typeof lose === 'string') return joinText(typeof base === 'string' ? base : undefined, win, lose);
   return win;
 }

@@ -30,7 +30,7 @@ import {
   type PairingCode,
 } from '@/lib/extensions/ia/cloud';
 import { intlLocale, tr } from '@/lib/i18n';
-import { deviceId } from '@/lib/sync-delta';
+import { deviceId } from '@/lib/sync-versions';
 import { cn } from '@/lib/utils';
 import { useCloudOn } from './IaRuntime';
 

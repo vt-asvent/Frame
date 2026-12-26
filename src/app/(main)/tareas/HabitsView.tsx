@@ -397,7 +397,7 @@ export default function HabitsView({ weekOffset }: { weekOffset: number }) {
             {habitsToDisplay.map((habit, index) => {
               const startsGroup =
                 groupedByPhase && !showArchived && (index === 0 || habitsToDisplay[index - 1].phase !== habit.phase);
-              const PhaseIcon = PHASE_ICON[habit.phase ?? 'all'];
+              const PhaseIcon = PHASE_ICON[habit.phase ?? 'all'] ?? PHASE_ICON.all;
               return (
                 <Fragment key={habit.id}>
                   {startsGroup && (

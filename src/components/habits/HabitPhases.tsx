@@ -33,7 +33,7 @@ export function PhaseMenu({
   fullPhases?: HabitPhase[];
   className?: string;
 }) {
-  const Icon = PHASE_ICON[value ?? 'all'];
+  const Icon = PHASE_ICON[value ?? 'all'] ?? PHASE_ICON.all;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

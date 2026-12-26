@@ -14,7 +14,7 @@ const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const movil = path.resolve(raiz, '../Frame Movil');
 const conMovil = existsSync(path.join(movil, 'src')) && existsSync(path.join(movil, 'node_modules'));
 const TSC = path.join(raiz, 'node_modules/typescript/bin/tsc');
-const DE_PANTALLA = ['acceso', 'datos', 'mudanza', 'grabacion', 'musica', 'carga', 'almacen/pagina'];
+const DE_PANTALLA = ['acceso', 'raras', 'datos', 'mudanza', 'grabacion', 'musica', 'carga', 'almacen/pagina'];
 const APARTE = new Set(['app', ...DE_PANTALLA, 'navegador', 'modulo', 'disco', 'semilla-203', 'todas', 'avisos-android', 'programa']);
 const deCarpeta = (dir) => readdirSync(path.join(raiz, dir)).filter((f) => f.endsWith('.mjs')).map((f) => f.slice(0, -4));
 
@@ -23,7 +23,7 @@ for (const n of deCarpeta('pruebas')) if (!APARTE.has(n)) tareas.push([n, `prueb
 for (const n of deCarpeta('pruebas/modulos')) if (n !== 'entorno') tareas.push([`modulos/${n}`, `pruebas/modulos/${n}.mjs`]);
 for (const n of ['listas', 'relevo', 'wire', 'sesion', 'panel']) tareas.push([n, `scripts/probar-${n}.mjs`]);
 tareas.push(['relevo, controles', 'scripts/probar-relevo.mjs', '--controles']);
-for (const g of ['uno', 'dos', 'tres', 'playlists', 'relojes', 'cruces', 'fallos', 'convivencia', 'anterior', 'futuro', 'imagenes', 'corazon', 'recuperacion', 'dispositivos', 'grabaciones'])
+for (const g of ['uno', 'dos', 'tres', 'playlists', 'relojes', 'cruces', 'fallos', 'origen', 'convivencia', 'anterior', 'futuro', 'imagenes', 'corazon', 'recuperacion', 'dispositivos', 'grabaciones', 'azar', 'cupos'])
   tareas.push([`sincronización, ${g}`, 'scripts/probar-sincronizacion.mjs', `--solo=${g}`]);
 if (conMovil) {
   tareas.push(['tipos de Android', TSC, '--noEmit', '-p', path.join(movil, 'tsconfig.json')], ['avisos-android', 'pruebas/avisos-android.mjs', movil]);
@@ -39,7 +39,7 @@ if (existsSync(servir))
 
 const pide = process.argv.slice(2).filter((p) => !p.startsWith('+')), exige = process.argv.slice(2).filter((p) => p.startsWith('+')).map((p) => p.slice(1));
 // Las largas primero: así ninguna se queda sola al final.
-const LARGAS = /dispositivos|sesion|recuperacion|fallos|, dos|relevo, controles/;
+const LARGAS = /azar|cupos|sesion|relevo, controles/;
 const cola = tareas.filter(([n]) => (!pide.length || pide.some((p) => n.includes(p))) && exige.every((p) => n.includes(p))).sort((a, b) => LARGAS.test(b[0]) - LARGAS.test(a[0]));
 const total = cola.length, malas = [], empezo = Date.now();
 /** Las de la nube usan los mismos puertos, y cada navegador, medio giga: de una en una. */
@@ -48,7 +48,7 @@ const libre = { 'nube/': Promise.resolve(), 'pantalla/': Promise.resolve() };
 async function correr([nombre, ...orden]) {
   const lanzar = () => new Promise((fin) => {
     const t = Date.now();
-    const p = spawn(process.execPath, orden, { cwd: raiz, env: { ...process.env, ...(nombre.endsWith('(Android)') ? { CAPA: movil } : {}), ...(nombre.startsWith('pantalla/') ? { DIST: orden[1], SERVIR: servir } : {}) } });
+    const p = spawn(process.execPath, orden, { cwd: raiz, env: { ...process.env, ...(nombre.endsWith('(Android)') ? { CAPA: movil } : {}), ...(nombre.endsWith(', cupos') ? { PERSONAS: '40' } : {}), ...(nombre.startsWith('pantalla/') ? { DIST: orden[1], SERVIR: servir } : {}) } });
     let dice = '';
     p.stdout.on('data', (d) => (dice += d));
     p.stderr.on('data', (d) => (dice += d));

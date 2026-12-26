@@ -1,7 +1,8 @@
 import { cloudNow } from '@/lib/cloud-clock';
 import { joinHabit } from '@/lib/habit-days';
 import { SCOPED_KEYS, applyLocalData, readCloudForm, toCloudForm } from '@/lib/storage-snapshot';
-import { isCollection, noteRemoteChanges, pendingEdits, readMarks, recordId, recordPrint, syncedPrints } from '@/lib/sync-merge';
+import { byThing, isCollection, listsOf, noteRemoteChanges, recordId, recordPrint, syncedPrints, versionHere } from '@/lib/sync-merge';
+import { descends, deviceId, versionOf } from '@/lib/sync-versions';
 import type { Habit } from '@/types';
 
 // ============================================================
@@ -21,9 +22,9 @@ import type { Habit } from '@/types';
 // cuenta va como dato asociado: un mensaje de otra cuenta no se descifra. Lo
 // que no se descifra se ignora (y se hace una sincronización completa).
 //
-// PRUDENCIA. Un cambio que llega solo se aplica si este dispositivo NO tiene
-// pendiente un cambio propio del mismo registro; si lo tiene, decide la
-// fusión completa (por marca de tiempo), como siempre.
+// PRUDENCIA. Un cambio que llega solo se aplica si salió de lo que hay aquí
+// (sync-versions.ts): si quien lo hizo no había visto lo de este dispositivo,
+// ponerlo encima lo borraría. Ese cruce lo resuelve la fusión completa.
 // ============================================================
 
 export interface DeltaChange {
@@ -36,17 +37,17 @@ export interface DeltaChange {
   deleted?: boolean;
   /** Marca del cambio (ISO). */
   at: string;
-  /** Marca de la versión que se cambió (desde la 2.0.5): si es la de quien lo recibe, no es un cruce. */
-  over?: string;
-  /** Cómo estaba. Se queda aquí (noteLocalEdits). */
+  /** De qué versión sale (desde la 2.0.5). */
+  v?: string;
+  /** Cómo estaba; `null`, que no estaba. Se queda aquí (noteLocalEdits). */
   was?: unknown;
 }
 
-/** Lo que este dispositivo ya anunció: huella de cada registro y valor suelto, y el texto de cada clave en ese momento. */
+/** Lo que este dispositivo ya anunció: huella de cada registro y valor suelto, y el texto de cada clave en ese momento (sin ella, no se sabe). */
 export interface Announced {
   collections: Map<string, Map<string, string>>;
   scalars: Map<string, string>;
-  texts: Map<string, string | null>;
+  texts: Map<string, string | null | undefined>;
 }
 
 export interface SealedDelta {
@@ -68,25 +69,8 @@ const seenIvs = new Map<string, number>();
 const scoped = new Set<string>(SCOPED_KEYS);
 
 // ------------------------------------------------------------
-// Identidad del dispositivo y clave de la cuenta
+// Clave de la cuenta
 // ------------------------------------------------------------
-
-const DEVICE_KEY = 'frameDeviceId';
-let device: string | null = null;
-
-export function deviceId(): string {
-  if (device) return device;
-  try {
-    device = localStorage.getItem(DEVICE_KEY);
-    if (!device) {
-      device = crypto.randomUUID();
-      localStorage.setItem(DEVICE_KEY, device);
-    }
-  } catch {
-    device ??= crypto.randomUUID();
-  }
-  return device;
-}
 
 const keyStorage = (uid: string) => `syncKey_${uid}`;
 
@@ -150,21 +134,22 @@ export function announcedFromSync(uid: string): Announced | null {
   };
 }
 
-/** Cómo estaba algo antes de cambiar, en forma de nube. Solo se interpreta si hace falta. */
+/** Cómo estaba algo antes de cambiar, en forma de nube (null: no estaba; undefined: no se sabe). Solo se interpreta si hace falta. */
 function before(uid: string, key: string, text: string | null | undefined): (id?: string) => unknown {
   let read: unknown;
   let ready = false;
   return (id) => {
+    if (typeof text !== 'string') return text;
     if (!ready) {
       ready = true;
       try {
-        read = text ? toCloudForm(uid, key, JSON.parse(text)) : undefined;
+        read = toCloudForm(uid, key, JSON.parse(text));
       } catch {
         read = undefined;
       }
       if (Array.isArray(read) && isCollection(key)) read = new Map((read as Record<string, unknown>[]).map((record) => [recordId(record), record]));
     }
-    return id === undefined ? read : read instanceof Map ? read.get(id) : undefined;
+    return id === undefined ? read : read instanceof Map ? read.get(id) ?? null : undefined;
   };
 }
 
@@ -247,7 +232,8 @@ const isChange = (value: unknown): value is DeltaChange => {
     !!change &&
     typeof change.key === 'string' &&
     typeof change.at === 'string' &&
-    (change.id === undefined || typeof change.id === 'string')
+    (change.id === undefined || typeof change.id === 'string') &&
+    (change.v === undefined || typeof change.v === 'string')
   );
 };
 
@@ -280,78 +266,79 @@ export async function openDelta(uid: string, sealed: unknown): Promise<DeltaChan
 // Aplicar lo que llega
 // ------------------------------------------------------------
 
-/**
- * Aplica los cambios que este dispositivo no tenga pendientes por su cuenta.
- * Devuelve los aplicados (vacío si no aplicó nada).
- */
-export function applyDelta(uid: string, changes: DeltaChange[]): DeltaChange[] {
-  const base = syncedPrints(uid);
+/** Lo que quedó de un mensaje: lo aplicado; si fue todo; y si lo de aquí quedó justo como lo mandaron. */
+export interface Arrived {
+  applied: DeltaChange[];
+  whole: boolean;
+  exact: boolean;
+}
+
+/** Aplica los cambios que salieron de lo que hay aquí; los que no, o los que llegaron tarde, se quedan para la fusión completa. */
+export function applyDelta(uid: string, changes: DeltaChange[]): Arrived {
+  const out: Arrived = { applied: [], whole: true, exact: true };
   // Sin una primera sincronización no hay con qué comparar: que llegue por ella.
-  if (!base) return [];
-  const applied: DeltaChange[] = [];
-  const next: Record<string, unknown> = {};
-  const marks = readMarks(uid);
-  const edits = pendingEdits(uid);
-  /** Quien lo manda lo cambió sobre lo último de aquí, que ya le había llegado: no es un cruce. */
-  const follows = (mine: [string, string | null, ...unknown[]] | undefined, print: string | null, change: DeltaChange) => !!mine && mine[1] === print && change.over === mine[0];
+  if (!syncedPrints(uid)) return { ...out, whole: false };
+  const here = versionHere(uid);
+  const read = new Map<string, unknown>();
+  /** Lo que hay aquí en una clave; de una lista, una copia para cambiarla. undefined: no se puede leer. */
+  const valueOf = (key: string): unknown => {
+    if (!read.has(key)) {
+      const value = readCloudForm(uid, key);
+      read.set(key, !isCollection(key) ? value : value === undefined ? [] : Array.isArray(value) ? [...value] : undefined);
+    }
+    return read.get(key);
+  };
+  const touched = new Set<string>();
 
-  const byKey = new Map<string, DeltaChange[]>();
-  for (const change of changes) {
-    if (!scoped.has(change.key)) continue;
-    const list = byKey.get(change.key) ?? [];
-    list.push(change);
-    byKey.set(change.key, list);
-  }
-
-  for (const [key, list] of byKey) {
-    const current = readCloudForm(uid, key);
-    if (isCollection(key)) {
-      if (current !== undefined && !Array.isArray(current)) continue;
-      const rows = Array.isArray(current) ? [...(current as Record<string, unknown>[])] : [];
-      const prints = base.collections[key] ?? {};
-      let touched = false;
-      for (const change of list) {
-        if (change.id === undefined) continue;
-        const index = rows.findIndex((row) => recordId(row) === change.id);
-        const local = index >= 0 ? rows[index] : undefined;
-        // Cambio propio pendiente (editado o borrado aquí desde la última
-        // sincronización): no se toca; lo decide la fusión completa.
-        const print = local === undefined ? null : recordPrint(local);
-        if ((prints[change.id] ?? null) !== print && !follows(edits.c[key]?.[change.id], print, change)) continue;
-        // Llegó tarde: lo que hay aquí (o su borrado) es igual o más nuevo.
-        const mark = marks.collections?.[key]?.[change.id];
-        const known = mark?.d ?? mark?.u;
-        if (known && known >= change.at) continue;
-        if (change.deleted) {
-          if (index < 0) {
-            // El borrado llegó antes que su alta: se recuerda para no resucitarlo.
-            noteRemoteChanges(uid, [change]);
-            continue;
-          }
-          rows.splice(index, 1);
-        } else if (change.record && typeof change.record === 'object') {
-          if (index >= 0 && key === 'habits') rows[index] = joinHabit(change.record as unknown as Habit, rows[index] as unknown as Habit, change.at, known) as unknown as Record<string, unknown>;
-          else if (index >= 0) rows[index] = change.record as Record<string, unknown>;
-          else rows.push(change.record as Record<string, unknown>);
-        } else continue;
-        touched = true;
-        applied.push(change);
+  for (const group of byThing(changes.filter(({ key }) => scoped.has(key))).values()) {
+    const { key, id, v } = group[0];
+    if ((id === undefined) === isCollection(key)) continue;
+    const at = group.reduce((a, b) => (b.at > a ? b.at : a), '');
+    const lists = listsOf(key);
+    /** Dónde queda, y cómo. Sin él: se eliminó. */
+    const kept = group.find((change) => !change.deleted);
+    const mine = here(key, id);
+    const has = (list: string): unknown => (id === undefined ? valueOf(list) : (valueOf(list) as Record<string, unknown>[] | undefined)?.find((row) => recordId(row) === id));
+    const [theirs, holds] = [versionOf(at, v), lists.filter((list) => has(list) !== undefined)];
+    const isNext = theirs.sure
+      ? descends(theirs, mine.version) && !descends(mine.version, theirs)
+      : // De una versión anterior, o sin seguimiento: la hora, y nunca sobre un cambio de aquí.
+        !mine.pending && at > (mine.at ?? '') && (kept || holds.every((list) => group.some((change) => change.key === list)));
+    // Con un cambio de aquí sin anotar, o una lista ilegible, tampoco.
+    const isClean = lists.every((list) => (!isCollection(list) || valueOf(list)) && mine.print(list) === (holds.includes(list) ? recordPrint(has(list)) : null));
+    const isSound = !kept || (id === undefined ? kept.value !== undefined : !!kept.record && typeof kept.record === 'object');
+    if (!isNext || !isClean || !isSound) {
+      out.whole = false;
+      continue;
+    }
+    if (id === undefined) {
+      read.set(key, kept!.value);
+      touched.add(key);
+      out.applied.push(kept!);
+      continue;
+    }
+    for (const list of lists) {
+      const rows = valueOf(list) as Record<string, unknown>[];
+      const index = rows.findIndex((row) => recordId(row) === id);
+      if (list !== kept?.key) {
+        if (index < 0 && !group.some((change) => change.key === list)) continue;
+        // También si aún no estaba: el borrado llegó antes que su alta, y se recuerda para no resucitarlo.
+        if (index >= 0) rows.splice(index, 1);
+        out.applied.push({ key: list, id, deleted: true, at, v });
+      } else {
+        let record = kept.record as Record<string, unknown>;
+        if (index >= 0 && key === 'habits') record = joinHabit(record as unknown as Habit, rows[index] as unknown as Habit, at, mine.at) as unknown as Record<string, unknown>;
+        if (record !== kept.record && recordPrint(record) !== recordPrint(kept.record)) out.exact = false;
+        if (index >= 0) rows[index] = record;
+        else rows.push(record);
+        out.applied.push({ key: list, id, record: kept.record, at, v });
       }
-      if (touched) next[key] = rows;
-    } else {
-      const change = list[list.length - 1];
-      const synced = base.scalars[key];
-      const print = current === undefined ? null : recordPrint(current);
-      const pending = (synced ?? null) !== print && !follows(edits.s[key], print, change);
-      if (pending || change.value === undefined || (marks.scalars?.[key] ?? '') >= change.at) continue;
-      next[key] = change.value;
-      applied.push(change);
+      touched.add(list);
     }
   }
 
-  if (applied.length === 0) return [];
-  const outcome = applyLocalData(uid, next);
-  if (!outcome.ok) return [];
-  noteRemoteChanges(uid, applied);
-  return applied;
+  if (out.applied.length === 0) return out;
+  if (!applyLocalData(uid, Object.fromEntries([...touched].map((key) => [key, read.get(key)]))).ok) return { ...out, applied: [], whole: false };
+  noteRemoteChanges(uid, out.applied);
+  return out;
 }

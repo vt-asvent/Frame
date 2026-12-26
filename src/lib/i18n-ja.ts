@@ -3174,6 +3174,7 @@ const DICT: Record<string, string> = {
   "El catálogo de Frame no responde. Revisa tu conexión.": "Frameのカタログが応答しません。接続を確認してください。",
   "La versión {version} rige desde el {fecha}. Los lees al final de Ajustes, en «Términos de servicio».": "バージョン{version}は{fecha}から適用されます。「設定」の一番下の「利用規約」で読めます。",
   "Frame no encontró tus datos y prefirió no abrirse vacía. Siguen en su sitio: ciérrala y vuelve a abrirla.": "Frameはデータを見つけられなかったため、空のまま開くのをやめました。データは元の場所に残っています。一度閉じて、もう一度開いてください。",
+  "GitHub mandó la descarga a un sitio que no es suyo.": "GitHub のダウンロードが、GitHub 以外のサイトに転送されました。",
 };
 
 export default DICT;

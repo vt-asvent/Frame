@@ -295,7 +295,7 @@ export default function TaskComposer({
                   variant="outline"
                   size="icon"
                   title={difficulty ? tr('Dificultad: {difficulty}', { difficulty: difficultyLabel(difficulty) }) : tr('Dificultad')}
-                  className={cn('h-10 w-10 transition-colors', difficulty && DIFFICULTY_META[difficulty].badge)}
+                  className={cn('h-10 w-10 transition-colors', difficulty && DIFFICULTY_META[difficulty]?.badge)}
                 >
                   <DifficultyBars level={difficulty} />
                 </Button>

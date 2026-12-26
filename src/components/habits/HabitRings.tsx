@@ -253,7 +253,7 @@ function PhaseRings({
 export default function HabitRings({ habits, weekDates }: { habits: Habit[]; weekDates: Date[] }) {
   const byPhase = useMemo(() => {
     const groups: Record<HabitPhase, Habit[]> = { morning: [], afternoon: [], night: [] };
-    for (const habit of habits) if (habit.phase) groups[habit.phase].push(habit);
+    for (const habit of habits) if (habit.phase) groups[habit.phase]?.push(habit);
     for (const list of Object.values(groups)) list.sort((a, b) => (a.order || 0) - (b.order || 0));
     return groups;
   }, [habits]);

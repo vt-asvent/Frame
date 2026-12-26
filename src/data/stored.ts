@@ -1,5 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import { byOrder } from '@/data/order';
+import { shaped, type SHAPES } from '@/data/shape';
 import { onKeyChanged, onStored, safeRead, safeReadArray, safeWrite } from '@/lib/safe-storage';
 import { CLOUD_APPLIED_EVENT } from '@/lib/sync-merge';
 import type {
@@ -20,47 +21,54 @@ import type {
 /** Toda sesión vive en SEGUNDOS; `duration` queda como minutos derivados. Las antiguas (solo minutos) se completan. Sin
  *  hora de inicio no sirve para nada (todo se agrupa por día) y haría reventar al primero que la leyera: no se lee. */
 const completeSession = (s: StudySession): StudySession | null => {
-  if (typeof s.startTime !== 'string' || !s.startTime) return null;
-  const seconds = typeof s.durationSec === 'number' && Number.isFinite(s.durationSec) ? s.durationSec : (s.duration || 0) * 60;
-  const durationSec = Math.max(0, Math.round(seconds));
-  return s.durationSec === durationSec && s.duration === durationSec / 60 ? s : { ...s, durationSec, duration: durationSec / 60 };
+  if (!s.startTime) return null;
+  const durationSec = Math.max(0, Math.round(s.durationSec ?? (s.duration || 0) * 60));
+  return s.endTime && s.durationSec === durationSec && s.duration === durationSec / 60
+    ? s
+    : { ...s, endTime: s.endTime ?? new Date(Date.parse(s.startTime) + durationSec * 1000).toISOString(), durationSec, duration: durationSec / 60 };
 };
 
-/** Lo que le falta a un hábito de una versión vieja. */
-const completeHabit = (h: Habit, index: number): Habit =>
-  h.completedOn && h.isArchived !== undefined && h.order !== undefined
-    ? h
-    : { ...h, completedOn: h.completedOn ?? [], isArchived: h.isArchived ?? false, order: h.order ?? index };
+/** Los de una versión vieja no dicen su sitio. */
+const completeHabit = (h: Habit, index: number): Habit => (typeof h.order === 'number' ? h : { ...h, order: index });
 
 export const DEFAULT_STUDY_GOALS: StudyGoals = { monday: 240, tuesday: 90, wednesday: 240, thursday: 90, friday: 240, saturday: 120, sunday: 360 };
 const DEFAULT_STREAK_GOAL: StreakGoal = { mode: 'rendimiento', grade: 'A', minutes: 60 };
 
-const list = <T,>(complete?: (item: T, index: number) => T | null) => (key: string): T[] => {
-  const all = safeReadArray<T>(key);
-  return complete ? all.map(complete).filter((item): item is NonNullable<typeof item> => item !== null) as T[] : all;
-};
+/**
+ * De cada ficha completada al leerla, cómo está en el disco. Mientras nadie la edite se vuelve a escribir así: con otro texto, la
+ * sincronización la tomaría por un cambio de aquí, y le ganaría a uno de verdad de otro equipo.
+ */
+const onDisk = new WeakMap<object, unknown>();
+/** Las fichas de una lista, cada una con su forma (data/shape.ts); `complete`, lo que además hay que saber de las viejas. */
+const list = <T extends { id: string }>(name: keyof typeof SHAPES, complete?: (item: T, index: number) => T | null) => (key: string): T[] =>
+  safeReadArray<T>(key).flatMap((raw, index) => {
+    const known = shaped(name, raw);
+    const item = known && complete ? complete(known, index) : known;
+    if (item && item !== raw) onDisk.set(item, raw);
+    return item ?? [];
+  });
 const value = <T,>(fallback: T) => (key: string): T => safeRead(key, fallback);
 
 /** Todo lo de una persona que se guarda como una lista o un valor (`<nombre>_<id>`), y cómo se completa lo que venga viejo. */
 const READ = {
-  courses: list<Course>(),
-  tasks: list<Task>(),
-  notes: list<Note>(),
-  archivedTasks: list<ArchivedTask>(),
-  incompleteTasks: list<ArchivedTask>(),
-  archivedNotes: list<ArchivedNote>(),
-  localEvents: list<LocalCalendarEvent>(),
-  dayColors: list<CalendarDayColor>(),
-  recordings: list<Recording>(),
-  habits: list<Habit>(completeHabit),
-  studySessions: list<StudySession>(completeSession),
-  dailyPerformances: list<DailyPerformance>((p) => (p.id ? p : null)),
-  sessionNotes: list<SessionNote>(),
+  courses: list<Course>('courses'),
+  tasks: list<Task>('tasks'),
+  notes: list<Note>('notes'),
+  archivedTasks: list<ArchivedTask>('archivedTasks'),
+  incompleteTasks: list<ArchivedTask>('incompleteTasks'),
+  archivedNotes: list<ArchivedNote>('archivedNotes'),
+  localEvents: list<LocalCalendarEvent>('localEvents'),
+  dayColors: list<CalendarDayColor>('dayColors'),
+  recordings: list<Recording>('recordings'),
+  habits: list<Habit>('habits', completeHabit),
+  studySessions: list<StudySession>('studySessions', completeSession),
+  dailyPerformances: list<DailyPerformance>('dailyPerformances', (p) => (p.date ? p : { ...p, date: p.id })),
+  sessionNotes: list<SessionNote>('sessionNotes'),
   /** Las que dejó vacías una versión anterior ya no son nada (data/planner.ts). */
-  spaces: list<Space>((s) => (s.courseIds?.length ? s : null)),
-  playlists: (key: string) => byOrder(safeReadArray<Playlist>(key)),
+  spaces: list<Space>('spaces', (s) => (s.courseIds.length ? s : null)),
+  playlists: (key: string) => byOrder(list<Playlist>('playlists')(key)),
   /** Su música en este equipo. No viaja. */
-  songs: list<StoredSong>(),
+  songs: list<StoredSong>('songs'),
   studyGoals: value<StudyGoals>(DEFAULT_STUDY_GOALS),
   streakGoal: (key: string): StreakGoal => ({ ...DEFAULT_STREAK_GOAL, ...safeRead(key, DEFAULT_STREAK_GOAL) }),
   selectionMode: value<'rendimiento' | 'tiempo'>('rendimiento'),
@@ -102,7 +110,7 @@ export function edit<K extends StoredName>(uid: string, name: K, change: (now: S
   const now = stored(uid, name);
   const next = change(now);
   if (Object.is(next, now)) return true;
-  const saved = safeWrite(keyOf(uid, name), next);
+  const saved = safeWrite(keyOf(uid, name), Array.isArray(next) ? (next as object[]).map((item) => onDisk.get(item) ?? item) : next);
   // Lo recién escrito ya se tiene leído: no hace falta volver a interpretarlo.
   const key = keyOf(uid, name);
   if (saved && name !== 'playlists') read.set(key, { raw: localStorage.getItem(key), value: next });

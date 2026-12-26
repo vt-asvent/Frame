@@ -365,7 +365,8 @@ impl Drop for Creating {
     }
 }
 
-/// Lo que sigue viva una página que nadie mira ni oye. Cada una son cientos de megas; al volver se abre otra vez.
+/// Lo que sigue viva una página que nadie mira ni oye, sin nada a medio escribir. Cada una son cientos de megas; al volver se
+/// abre otra vez.
 const EMBED_REST: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
 fn close_when_forgotten(app: &tauri::AppHandle, slot: usize, since: std::time::Instant) {
@@ -374,11 +375,25 @@ fn close_when_forgotten(app: &tauri::AppHandle, slot: usize, since: std::time::I
         std::thread::sleep(EMBED_REST);
         let forgotten = EMBED_WANT.lock().is_ok_and(|wants| wants[slot].is_some_and(|want| !want.visible && want.since == since));
         let Some(webview) = app.get_webview(EMBED_LABELS[slot]).filter(|_| forgotten) else { return };
-        if !sounding(&webview) {
+        if !sounding(&webview) && !writing(&webview) {
             let _ = webview.close();
             return;
         }
     });
+}
+
+/// ¿Hay algo escrito sin enviar (una respuesta de Classroom, un correo)? Si no contesta, se da por hecho que sí.
+fn writing(webview: &tauri::Webview) -> bool {
+    const LOOK: &str = r#"(() => {
+  const here = (doc) => [...doc.querySelectorAll('textarea, [contenteditable]:not([contenteditable="false"])')].some((field) => (field.value ?? field.innerText ?? '').trim() !== '');
+  const all = (win) => { try { return here(win.document) || Array.from({ length: win.length }, (_, i) => win[i]).some(all); } catch { return false; } };
+  return all(window);
+})()"#;
+    let (tell, told) = std::sync::mpsc::channel();
+    let _ = webview.eval_with_callback(LOOK, move |said| {
+        let _ = tell.send(said != "false");
+    });
+    told.recv_timeout(std::time::Duration::from_secs(10)).unwrap_or(true)
 }
 
 /// ¿Suena algo en esa página? Si no contesta, se da por hecho que sí.

@@ -51,7 +51,7 @@ import { resetSyncStatus } from '@/lib/sync-status';
 import { startImageSync } from '@/lib/image-sync';
 import { clearSessionLost, markSessionLost } from '@/lib/connection-status';
 import { startSessionGuard } from '@/lib/supabase/session-guard';
-import { consumeIntentionalSignOut, waitingUsername } from '@/lib/supabase/auth';
+import { consumeIntentionalSignOut, uploadUsername, waitingUsername } from '@/lib/supabase/auth';
 import { startUpdaterLoop } from '@/lib/updater';
 import { mark } from '@/lib/boot-trace';
 import { IS_ANDROID } from '@/lib/platform';
@@ -430,6 +430,7 @@ function AppController({ children }: { children: React.ReactNode }) {
 
       localStorage.setItem('userProfile', JSON.stringify(finalProfile));
       void recordAcceptance(user);
+      void uploadUsername(user.id);
       // Solo los inicios de sesión de verdad, no cada arranque con sesión viva.
       if (fresh) trackEvent('account_signed_in', { provider: String(user.app_metadata?.provider ?? 'email') });
       if (linkedGuest) {

@@ -129,7 +129,7 @@ export function CompletedTaskCard({ task, studiedMinutes }: { task: ArchivedTask
 
         {advancedMode && task.difficulty && (
           <span
-            className={cn('flex items-center gap-1', DIFFICULTY_META[task.difficulty].text)}
+            className={cn('flex items-center gap-1', DIFFICULTY_META[task.difficulty]?.text)}
             title={tr('Dificultad: {difficulty}', { difficulty: difficultyLabel(task.difficulty) })}
           >
             <DifficultyBars level={task.difficulty} />
