@@ -18,19 +18,11 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["unstable", "image-png"] }
 tauri-plugin-opener = "2"
 tauri-plugin-notification = "2"
-tauri-plugin-updater = "2"
-tauri-plugin-process = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 comun = { path = "comun", features = ["app"] }
-# La misma versión que usa el actualizador: una sola copia en el binario.
-# `system-proxy`: el proxy configurado en Windows (colegios, empresas), 1.7.0.
-reqwest = { version = "0.13", default-features = false, features = ["json", "form", "rustls-no-provider", "system-proxy"] }
-# Proveedor criptográfico de rustls: el `ring` que el actualizador ya trae.
-rustls = { version = "0.23", default-features = false, features = ["ring"] }
 base64 = "0.22"
-# Firma de los programas que instalan las extensiones (1.9.0): la misma
-# biblioteca que ya trae el actualizador, sin peso extra.
+# La firma de la versión nueva y la de los programas que instalan las extensiones.
 minisign-verify = "0.2"
 # Explorador de archivos de Windows para «Importar» en Música.
 rfd = "0.15"
@@ -41,7 +33,7 @@ rfd = "0.15"
 tauri-plugin-single-instance = "=2.4.5"
 # «Pegar» del menú propio de los campos de texto: lee el portapapeles.
 # Security_Cryptography: DPAPI, para las llaves de las extensiones (1.7.3).
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_Security_Cryptography", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_Security_Cryptography", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Networking_WinHttp", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 # Controles multimedia de Windows (media_controls.rs) y el motor web ya abierto
 # (main_window.rs): la misma versión que trae Tauri, una sola copia en el binario.
 windows = { version = "0.61", features = ["Foundation", "Media", "Storage_Streams", "Wdk_System_Threading", "Win32_Foundation", "Win32_Storage_Packaging_Appx", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading", "Win32_System_WinRT", "Win32_UI_Shell"] }

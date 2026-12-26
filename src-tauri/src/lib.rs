@@ -5,10 +5,13 @@ mod extensions;
 mod links;
 mod main_window;
 mod media_controls;
+mod red;
+mod actualizar;
 pub mod ia_bridge;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
+use red::{Pedido, Respuesta};
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU8, Ordering};
 use tauri::{Emitter, Manager};
 
@@ -359,60 +362,30 @@ fn hexval(b: Option<&u8>) -> Option<u8> {
     }
 }
 
-/// Un solo cliente HTTP para todo el núcleo (1.7.0): con plazos (una conexión
-/// muda ya no deja la petición colgada para siempre), el proxy del sistema
-/// (colegios y empresas lo configuran en Windows; antes solo se leían las
-/// variables de entorno) y la versión real en el agente.
-fn http_client() -> &'static reqwest::Client {
-    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    CLIENT.get_or_init(|| closed_client(&TEXT_HOSTS))
-}
-
-/// Las descargas de GitHub: cada archivo de un release redirige al almacén donde está de verdad.
-fn download_client() -> &'static reqwest::Client {
-    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    CLIENT.get_or_init(|| closed_client(&["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]))
-}
-
-/// Un cliente que solo sigue una redirección si no sale de la lista.
-fn closed_client(hosts: &'static [&'static str]) -> reqwest::Client {
-    let policy = reqwest::redirect::Policy::custom(|attempt| {
-        if attempt.previous().len() >= 5 {
-            attempt.error("Demasiadas redirecciones.")
-        } else if attempt.url().scheme() == "https" && attempt.url().host_str().is_some_and(|host| hosts.contains(&host)) {
-            attempt.follow()
-        } else {
-            attempt.stop()
-        }
-    });
-    reqwest::Client::builder()
-        .connect_timeout(std::time::Duration::from_secs(10))
-        .timeout(std::time::Duration::from_secs(25))
-        .user_agent(concat!("Frame/", env!("CARGO_PKG_VERSION"), " (Asvent)"))
-        .redirect(policy)
-        .build()
-        .unwrap_or_else(|_| reqwest::Client::new())
-}
-
 /// Intercambio de tokens contra el endpoint de Google, hecho en el proceso
 /// nativo para evitar restricciones CORS del webview.
 #[tauri::command]
 async fn google_token_request(form: HashMap<String, String>) -> Result<serde_json::Value, String> {
-    let resp = http_client()
-        .post("https://oauth2.googleapis.com/token")
-        .form(&form)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+    red::en_segundo_plano(move || {
+        let cuerpo = form.iter().map(|(k, v)| format!("{}={}", formulario(k), formulario(v))).collect::<Vec<_>>().join("&");
+        let r = red::pedir(
+            &Pedido { cabeceras: "Content-Type: application/x-www-form-urlencoded".into(), cuerpo: Some(cuerpo.into_bytes()), ..Pedido::nuevo("https://oauth2.googleapis.com/token", &["oauth2.googleapis.com"]) },
+            &mut |_, _| (),
+        )?;
+        let json: serde_json::Value = serde_json::from_slice(&r.cuerpo).map_err(|e| e.to_string())?;
+        if !(200..300).contains(&r.estado) {
+            // El código y lo que lo explica: con «invalid_grant» se sabe que retiró el permiso, diga lo que diga el texto.
+            let said = |key: &str| json.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_string();
+            return Err(format!("{}: {}", said("error"), said("error_description")));
+        }
+        Ok(json)
+    })
+    .await
+}
 
-    let status = resp.status();
-    let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
-    if !status.is_success() {
-        // El código y lo que lo explica: con «invalid_grant» se sabe que retiró el permiso, diga lo que diga el texto.
-        let said = |key: &str| json.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_string();
-        return Err(format!("{}: {}", said("error"), said("error_description")));
-    }
-    Ok(json)
+/// Un valor de un formulario, como lo escribe un navegador.
+fn formulario(valor: &str) -> String {
+    valor.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
 /// Servicios a los que el núcleo nativo puede pedir texto: los de la
@@ -421,56 +394,29 @@ async fn google_token_request(form: HashMap<String, String>) -> Result<serde_jso
 /// aceptara cualquier dirección sería una puerta abierta.
 const TEXT_HOSTS: [&str; 4] = ["api.bigdatacloud.net", "photon.komoot.io", "nominatim.openstreetmap.org", "www.youtube.com"];
 
-fn checked_https(url: &str, hosts: &[&str]) -> Result<tauri::Url, String> {
-    let parsed: tauri::Url = url.trim().parse().map_err(|_| "Dirección no válida.".to_string())?;
-    let host_ok = parsed.host_str().map_or(false, |host| hosts.contains(&host));
-    if parsed.scheme() != "https" || !host_ok {
-        return Err("Servicio no permitido.".into());
-    }
-    Ok(parsed)
-}
-
 /// GET ejecutado en el proceso nativo (sin restricciones CORS del webview):
 /// devuelve el cuerpo como texto.
 #[tauri::command]
 async fn http_get_text(url: String) -> Result<String, String> {
-    let url = checked_https(&url, &TEXT_HOSTS)?;
-    let resp = http_client()
-        .get(url)
-        .header("Accept-Language", ui("es", "en"))
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    if !resp.status().is_success() {
-        return Err(format!("HTTP {}", resp.status()));
-    }
-    resp.text().await.map_err(|e| e.to_string())
+    red::en_segundo_plano(move || traer(&url, &TEXT_HOSTS).map(|r| String::from_utf8_lossy(&r.cuerpo).into_owned())).await
 }
 
 /// GET binario → data URL: las miniaturas de los vídeos de estudio.
 #[tauri::command]
 async fn http_get_data_url(url: String) -> Result<String, String> {
     use base64::Engine;
-    let url = checked_https(&url, &["i.ytimg.com"])?;
-    let resp = http_client()
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    if !resp.status().is_success() {
-        return Err(format!("HTTP {}", resp.status()));
-    }
-    let mime = resp
-        .headers()
-        .get("content-type")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("image/jpeg")
-        .split(';')
-        .next()
-        .unwrap_or("image/jpeg")
-        .to_string();
-    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
-    Ok(format!("data:{};base64,{}", mime, base64::engine::general_purpose::STANDARD.encode(&bytes)))
+    red::en_segundo_plano(move || {
+        let r = traer(&url, &["i.ytimg.com"])?;
+        let mime = Some(r.tipo.split(';').next().unwrap_or_default()).filter(|t| !t.is_empty()).unwrap_or("image/jpeg");
+        Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&r.cuerpo)))
+    })
+    .await
+}
+
+/// Lo que haya en una dirección de la lista, si contesta bien.
+fn traer(url: &str, sitios: &[&str]) -> Result<Respuesta, String> {
+    let r = red::pedir(&Pedido { cabeceras: format!("Accept-Language: {}", ui("es", "en")), ..Pedido::nuevo(url, sitios) }, &mut |_, _| ())?;
+    if (200..300).contains(&r.estado) { Ok(r) } else { Err(format!("HTTP {}", r.estado)) }
 }
 
 /// Playlists por enlace (1.9.2, Música → Añadir; lib/extensions/playlist-link.ts):
@@ -493,11 +439,6 @@ const PLAYLIST_HOSTS: [&str; 11] = [
 ];
 const PLAYLIST_MAX_BYTES: usize = 8 * 1024 * 1024;
 
-fn playlist_client() -> &'static reqwest::Client {
-    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    CLIENT.get_or_init(|| closed_client(&PLAYLIST_HOSTS))
-}
-
 #[derive(serde::Serialize)]
 struct PlaylistPage {
     /// Adonde llegó (o adonde apunta una redirección fuera de la lista).
@@ -508,36 +449,16 @@ struct PlaylistPage {
 
 #[tauri::command]
 async fn playlist_page(url: String, body: Option<String>) -> Result<PlaylistPage, String> {
-    let parsed = checked_https(&url, &PLAYLIST_HOSTS)?;
-    let client = playlist_client();
-    let request = match body {
-        Some(json) => {
-            if parsed.host_str() != Some("www.youtube.com") || parsed.path() != "/youtubei/v1/browse" || json.len() > 64 * 1024 {
-                return Err("Servicio no permitido.".into());
-            }
-            client.post(parsed).header("Content-Type", "application/json").body(json)
-        }
-        None => client.get(parsed),
-    };
-    let resp = request
-        .header("Accept-Language", ui("es", "en"))
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    let status = resp.status();
-    let landed = if status.is_redirection() {
-        resp.headers().get("location").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string()
-    } else {
-        resp.url().to_string()
-    };
-    if resp.content_length().map_or(false, |len| len as usize > PLAYLIST_MAX_BYTES) {
-        return Err("La página es demasiado grande.".into());
+    if body.as_ref().is_some_and(|json| !url.starts_with("https://www.youtube.com/youtubei/v1/browse?") || json.len() > 64 * 1024) {
+        return Err("Servicio no permitido.".into());
     }
-    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
-    if bytes.len() > PLAYLIST_MAX_BYTES {
-        return Err("La página es demasiado grande.".into());
-    }
-    Ok(PlaylistPage { url: landed, status: status.as_u16(), body: String::from_utf8_lossy(&bytes).into_owned() })
+    red::en_segundo_plano(move || {
+        let tipo = if body.is_some() { "Content-Type: application/json\r\n" } else { "" };
+        let cabeceras = format!("{tipo}Accept-Language: {}", ui("es", "en"));
+        let r = red::pedir(&Pedido { cabeceras, cuerpo: body.map(String::into_bytes), tope: PLAYLIST_MAX_BYTES, ..Pedido::nuevo(&url, &PLAYLIST_HOSTS) }, &mut |_, _| ())?;
+        Ok(PlaylistPage { url: r.url, status: r.estado, body: String::from_utf8_lossy(&r.cuerpo).into_owned() })
+    })
+    .await
 }
 
 /// Servicios de Google REALES incrustados en la interfaz (Gmail, YouTube,
@@ -2039,15 +1960,6 @@ fn remove_download_leftovers(app: &tauri::AppHandle) {
     }
 }
 
-/// rustls necesita un proveedor criptográfico antes del primer cliente HTTP
-/// (sin él, `reqwest::Client::new()` entra en pánico). Es el mismo `ring`
-/// que instala el actualizador; si ya hay uno, no se toca.
-fn install_tls_provider() {
-    if rustls::crypto::CryptoProvider::get_default().is_none() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-    }
-}
-
 /// Donde queda escrito por qué se cayó el programa: junto a sus datos.
 fn failure_folder(identifier: &str) -> std::path::PathBuf {
     std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, std::path::PathBuf::from).join(identifier)
@@ -2082,7 +1994,6 @@ fn tell_it_cannot_open(_: &str) {}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    install_tls_provider();
     // Las pruebas con el .exe usan otra identidad: otra carpeta de datos y otro
     // cerrojo. Así conviven con la Frame abierta de quien las lanza.
     let mut context: tauri::Context = tauri::generate_context!();
@@ -2103,8 +2014,6 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![
             set_ui_language,
             read_clipboard_text,
@@ -2116,6 +2025,9 @@ pub fn run() {
             http_get_text,
             http_get_data_url,
             playlist_page,
+            actualizar::update_find,
+            actualizar::update_download,
+            actualizar::update_install,
             google_embed_update,
             google_embed_close_all,
             google_embed_forget,

@@ -23,7 +23,7 @@ import { APP_VERSION } from '@/lib/version';
 import { isNewerVersion } from '@/lib/version-order';
 import { intlLocale, tr } from '@/lib/i18n';
 import {
-  downloadRelease, dropRelease, findRelease, installAllowed, installRelease, isTampered, TYPICAL, UPDATES_HERE, UPDATE_STEPS,
+  downloadRelease, findRelease, installAllowed, installRelease, isTampered, TYPICAL, UPDATES_HERE, UPDATE_STEPS,
   type Release, type UpdateStep,
 } from '@/lib/update-channel';
 
@@ -498,10 +498,9 @@ export async function startUpdateInstall(): Promise<void> {
   } catch (e) {
     console.warn('startUpdateInstall failed', e);
     forget(LANDING_KEY);
-    // Lo bajado o su asa ya pudo quedar gastado: el próximo intento consulta de nuevo.
+    // El próximo intento consulta y baja de nuevo.
     verified = false;
     release = null;
-    dropRelease();
     setState({ phase: 'available', progress: null, downloaded: 0, speed: null, stepStartedAt: null, error: isTampered(e) ? 'tampered' : FULL.test(String(e)) ? 'El dispositivo no tiene espacio libre.' : OFFLINE.test(String(e)) ? 'failed' : String((e as Error)?.message ?? e) });
   } finally {
     installing = false;

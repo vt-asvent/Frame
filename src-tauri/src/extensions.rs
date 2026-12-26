@@ -12,8 +12,9 @@
 //!   con DPAPI, atadas al usuario de Windows: copiadas a otro equipo o a otra
 //!   cuenta de Windows no sirven.
 
-use crate::{walk_music, PickedSource, MAX_PICKED, PICKED};
+use crate::{red, walk_music, PickedSource, MAX_PICKED, PICKED};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
 /// Mismo formato que en la app (`EXTENSION_ID` de manifest.ts).
@@ -247,7 +248,7 @@ const APP_KEYS: [&str; 1] = [
     "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ0Q0Q1MDI4NzIwRDYwNEMKUldSTVlBMXlLRkROMUVIMGlzYjVydUZIM1RubUdqRHNUT25DNVdpbFA0N3BrT2dTNmt4TFpqRUEK",
 ];
 /// Un instalador más grande que esto no es el de un motor.
-const MAX_INSTALLER: u64 = 400 * 1024 * 1024;
+const MAX_INSTALLER: usize = 400 * 1024 * 1024;
 
 /// `Carpeta/programa.exe` dentro de %LOCALAPPDATA% (sin «..» ni rutas absolutas).
 fn app_exe(exe: &str) -> Result<PathBuf, String> {
@@ -275,40 +276,13 @@ fn installed_exe(exe: &str) -> Result<Option<PathBuf>, String> {
     Ok(found)
 }
 
-/// Espera sin ocupar el hilo de la app (no hay tokio directo en este proyecto).
-async fn pause(secs: u64) {
-    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(std::time::Duration::from_secs(secs))).await;
-}
-
-/// GET con tres intentos (2.0.2): un corte de la red o un 5xx de GitHub no deja a nadie sin el programa.
-async fn get_retrying(client: &reqwest::Client, url: &str, timeout_secs: u64) -> Result<reqwest::Response, String> {
-    let mut last = String::new();
-    for attempt in 0..3u64 {
-        if attempt > 0 {
-            pause(3 * attempt).await;
-        }
-        match client.get(url).timeout(std::time::Duration::from_secs(timeout_secs)).send().await.and_then(|r| r.error_for_status()) {
-            // Una redirección que no se siguió: iba a un sitio que no es de GitHub.
-            Ok(response) if response.status().is_redirection() => return Err("GitHub mandó la descarga a un sitio que no es suyo.".into()),
-            Ok(response) => return Ok(response),
-            Err(error) => {
-                last = error.to_string();
-                // Un 4xx no se arregla reintentando.
-                if error.status().is_some_and(|status| status.is_client_error()) {
-                    break;
-                }
-            }
-        }
-    }
-    Err(last)
-}
-
-/// Del índice de versiones del programa: versión, enlace del instalador para Windows y su firma, ya comprobados.
-async fn installer_of(client: &reqwest::Client, updates: &str) -> Result<(String, String, String), String> {
+/// La última versión del programa: cuál es y su instalador para Windows, bajado y con la firma comprobada.
+fn installer_of(updates: &str) -> Result<(String, Vec<u8>), String> {
     if !github(updates) {
         return Err("El índice de versiones del programa no es de confianza.".into());
     }
-    let index: serde_json::Value = get_retrying(client, updates, 60).await?.json().await.map_err(|e| e.to_string())?;
+    let index = red::de_github(updates, 1 << 20, Duration::from_secs(60), &mut |_, _| ())?;
+    let index: serde_json::Value = serde_json::from_slice(&index).map_err(|e| e.to_string())?;
     let version = index["version"].as_str().unwrap_or_default().trim_start_matches('v').to_string();
     let platform = &index["platforms"]["windows-x86_64"];
     let (Some(url), Some(signature)) = (platform["url"].as_str(), platform["signature"].as_str()) else {
@@ -317,34 +291,11 @@ async fn installer_of(client: &reqwest::Client, updates: &str) -> Result<(String
     if !github(url) || version.is_empty() || !version.chars().all(|c| c.is_ascii_digit() || c == '.') {
         return Err("La versión publicada del programa no es de confianza.".into());
     }
-    Ok((version, url.to_string(), signature.to_string()))
-}
-
-/// Baja el instalador y comprueba su firma. La descarga entera se reintenta (2.0.2): un corte a
-/// mitad deja bytes que no pasan la firma.
-async fn verified_installer(client: &reqwest::Client, url: &str, signature: &str) -> Result<Vec<u8>, String> {
-    let mut last = String::new();
-    for attempt in 0..3u64 {
-        if attempt > 0 {
-            pause(5 * attempt).await;
-        }
-        let response = match get_retrying(client, url, 900).await {
-            Ok(response) => response,
-            Err(error) => {
-                last = error;
-                continue;
-            }
-        };
-        if response.content_length().is_some_and(|size| size > MAX_INSTALLER) {
-            return Err("El instalador del programa es demasiado grande.".into());
-        }
-        match response.bytes().await {
-            Ok(body) if body.len() as u64 <= MAX_INSTALLER && signed(&body, signature) => return Ok(body.into()),
-            Ok(_) => last = "La firma del instalador no es válida: no se instaló nada.".into(),
-            Err(error) => last = error.to_string(),
-        }
+    let bytes = red::de_github(url, MAX_INSTALLER, Duration::from_secs(900), &mut |_, _| ())?;
+    if !APP_KEYS.iter().any(|key| red::firmado(&bytes, signature, key)) {
+        return Err("La firma del instalador no es válida: no se instaló nada.".into());
     }
-    Err(last)
+    Ok((version, bytes))
 }
 
 /// «Descargar» de «+ Añadir» (2.0.2): el instalador oficial, bajado por Frame y con su firma
@@ -353,9 +304,7 @@ async fn verified_installer(client: &reqwest::Client, url: &str, signature: &str
 /// otra si la instalación en silencio no sale. Nunca un enlace crudo al navegador.
 #[tauri::command]
 pub async fn ext_app_download_installer(app: tauri::AppHandle, updates: String, name: String) -> Result<String, String> {
-    let client = crate::download_client();
-    let (version, url, signature) = installer_of(&client, &updates).await?;
-    let bytes = verified_installer(&client, &url, &signature).await?;
+    let (version, bytes) = red::en_segundo_plano(move || installer_of(&updates)).await?;
     let dir = app.path().download_dir().map_err(|e| e.to_string())?;
     let label: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == ' ' || *c == '-').take(40).collect();
     let label = if label.trim().is_empty() { "Programa".to_string() } else { label.trim().to_string() };
@@ -401,25 +350,6 @@ pub fn ext_app_launch(exe: String, args: Vec<String>) -> Result<bool, String> {
     Ok(true)
 }
 
-/// ¿El instalador viene firmado con una de las llaves aceptadas?
-fn signed(bytes: &[u8], signature: &str) -> bool {
-    use base64::Engine as _;
-    let text = |b64: &str| {
-        base64::engine::general_purpose::STANDARD
-            .decode(b64.trim())
-            .ok()
-            .and_then(|raw| String::from_utf8(raw).ok())
-    };
-    let Some(signature) = text(signature).and_then(|t| minisign_verify::Signature::decode(&t).ok()) else {
-        return false;
-    };
-    APP_KEYS.iter().any(|key| {
-        text(key)
-            .and_then(|t| minisign_verify::PublicKey::decode(&t).ok())
-            .is_some_and(|public| public.verify(bytes, &signature, true).is_ok())
-    })
-}
-
 /// Instala (o actualiza) el programa con su última versión publicada y lo
 /// abre. Devuelve la versión instalada. El instalador, en silencio, cierra el
 /// programa si estaba abierto: la app solo lo pide cuando no baja nada.
@@ -429,10 +359,7 @@ pub async fn ext_app_install(updates: String, exe: String, args: Vec<String>) ->
         return Err("store".into());
     }
     app_exe(&exe)?;
-    let client = crate::download_client();
-    let (version, url, signature) = installer_of(&client, &updates).await?;
-    let bytes = verified_installer(&client, &url, &signature).await?;
-
+    let (version, bytes) = red::en_segundo_plano(move || installer_of(&updates)).await?;
     let dir = std::env::temp_dir().join("frame-ext-app");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let installer = dir.join(format!("setup-{version}.exe"));
@@ -446,11 +373,11 @@ pub async fn ext_app_install(updates: String, exe: String, args: Vec<String>) ->
             if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
                 return if status.success() { Ok(()) } else { Err("El instalador no terminó bien.".into()) };
             }
-            if started.elapsed() > std::time::Duration::from_secs(300) {
+            if started.elapsed() > Duration::from_secs(300) {
                 let _ = child.kill();
                 return Err("El instalador no terminó a tiempo.".into());
             }
-            std::thread::sleep(std::time::Duration::from_millis(400));
+            std::thread::sleep(Duration::from_millis(400));
         }
     })
     .await

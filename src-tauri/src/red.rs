@@ -73,7 +73,7 @@ fn cabecera(peticion: &Asa, cual: u32) -> String {
 }
 
 /// Pide y espera. `van`: cuántos bytes han llegado y cuántos son, si se sabe.
-pub fn pedir(pedido: &Pedido, mut van: impl FnMut(usize, Option<usize>)) -> Result<Respuesta, String> {
+pub fn pedir(pedido: &Pedido, van: &mut dyn FnMut(usize, Option<usize>)) -> Result<Respuesta, String> {
     static SESION: OnceLock<Option<Asa>> = OnceLock::new();
     let sesion = SESION
         .get_or_init(|| {
@@ -94,7 +94,7 @@ pub fn pedir(pedido: &Pedido, mut van: impl FnMut(usize, Option<usize>)) -> Resu
         let peticion = unsafe {
             let conexion = Asa::nueva(WinHttpConnect(sesion.0, sitio_w.as_ptr(), 443, 0))?;
             let peticion = Asa::nueva(WinHttpOpenRequest(conexion.0, verbo.as_ptr(), ruta_w.as_ptr(), null(), null(), null(), WINHTTP_FLAG_SECURE))?;
-            for (opcion, valor) in [(WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_NEVER), (WINHTTP_OPTION_DECOMPRESSION, WINHTTP_DECOMPRESSION_FLAG_ALL)] {
+            for (opcion, valor) in [(WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_NEVER), (WINHTTP_OPTION_DECOMPRESSION, WINHTTP_DECOMPRESSION_FLAG_GZIP | WINHTTP_DECOMPRESSION_FLAG_DEFLATE)] {
                 WinHttpSetOption(peticion.0, opcion, (&raw const valor).cast(), 4);
             }
             let espera = pedido.plazo.as_millis().min(60_000) as i32;
@@ -144,6 +144,34 @@ pub fn pedir(pedido: &Pedido, mut van: impl FnMut(usize, Option<usize>)) -> Resu
         }
     }
     unreachable!()
+}
+
+/// GitHub y los almacenes a los que manda cada archivo de un release.
+pub const GITHUB: [&str; 3] = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"];
+
+/// Un archivo de GitHub, entero y con tres intentos: un corte de la red o un 5xx no deja a nadie sin él.
+pub fn de_github(url: &str, tope: usize, plazo: Duration, van: &mut dyn FnMut(usize, Option<usize>)) -> Result<Vec<u8>, String> {
+    let mut ultimo = String::new();
+    for intento in 0..3 {
+        std::thread::sleep(Duration::from_secs(3 * intento));
+        match pedir(&Pedido { tope, plazo, ..Pedido::nuevo(url, &GITHUB) }, van) {
+            Ok(r) if (200..300).contains(&r.estado) => return Ok(r.cuerpo),
+            // Lo mandó a un sitio que no es suyo, o no existe: repetir no lo arregla.
+            Ok(r) if r.estado < 500 => return Err(format!("HTTP {}", r.estado)),
+            Ok(r) => ultimo = format!("HTTP {}", r.estado),
+            Err(e) => ultimo = e,
+        }
+    }
+    Err(ultimo)
+}
+
+/// ¿Lo firmó quien tiene esta llave? (minisign, las dos en el formato del actualizador de Tauri)
+pub fn firmado(bytes: &[u8], firma: &str, llave: &str) -> bool {
+    use base64::Engine as _;
+    let texto = |b64: &str| String::from_utf8(base64::engine::general_purpose::STANDARD.decode(b64.trim()).ok()?).ok();
+    let firma = texto(firma).and_then(|t| minisign_verify::Signature::decode(&t).ok());
+    let llave = texto(llave).and_then(|t| minisign_verify::PublicKey::decode(&t).ok());
+    matches!((firma, llave), (Some(firma), Some(llave)) if llave.verify(bytes, &firma, true).is_ok())
 }
 
 /// Lo mismo, sin ocupar el hilo de la app.
