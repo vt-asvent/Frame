@@ -181,16 +181,18 @@ export default function IaRuntime() {
       ctx: () => ctxRef.current,
       settle,
       confirm: (what) =>
-        new Promise<boolean>((resolve) => {
+        new Promise<boolean>((resolve, reject) => {
           let done = false;
-          const finish = (ok: boolean) => {
+          /** `null`: nadie contestó, que no es lo mismo que decir que no. */
+          const finish = (ok: boolean | null) => {
             if (done) return;
             done = true;
             window.clearTimeout(timer);
             setPending(null);
-            resolve(ok);
+            if (ok === null) reject(new Error('nadie contestó a la confirmación en Frame, así que no se cambió nada. Pídelo otra vez cuando el usuario esté delante.'));
+            else resolve(ok);
           };
-          const timer = window.setTimeout(() => finish(false), Math.min(CONFIRM_MS, until - REPLY_MS - Date.now()));
+          const timer = window.setTimeout(() => finish(null), Math.min(CONFIRM_MS, until - REPLY_MS - Date.now()));
           setPending({ client, what, resolve: finish });
           void invoke('focus_main_window').catch(() => undefined);
         }),
