@@ -18,7 +18,9 @@ const mudado = () => p.hasta(`localStorage.getItem('filesMoved_${YO}') !== null`
 try {
   // Lo primero que se ve: la biblioteca, sin esperar a los audios. Y Frame muere en ese instante.
   await p.hasta(`(JSON.parse(localStorage.getItem('songs_${YO}') ?? '[]')).length > 0`, 15_000);
-  const antes = { s6: await huella(vieja('song_files', 's6', 'file')), g1: await huella(vieja('recording_files', 'g1', 'blob')) };
+  // En un equipo rápido ya se mudaron: entonces se miran donde están ahora.
+  const era = async (almacen, id, campo, ahora) => (await huella(vieja(almacen, id, campo))) ?? (await huella(nuevo(YO, ahora)));
+  const antes = { s6: await era('song_files', 's6', 'file', 'cancion/s6.wav'), g1: await era('recording_files', 'g1', 'blob', 'grabacion/g1.weba') };
   await app.matarYabrir();
   p.errores.length = 0; // los de no poder escribir mientras el programa estaba muerto
   await mudado();
@@ -30,7 +32,7 @@ try {
   mirar('la repetida se quita, y la playlist pasa a la que queda', (await app.lee('playlists'))[0].songIds.join(' ') === 's2 s1', JSON.stringify(await app.lee('playlists')));
   const a = await archivos();
   mirar('cada audio en su carpeta', ['s1.wav', 's2.wav', 's3.wav', 's4.wav', 's6.wav'].every((n) => a[YO].cancion[n]), JSON.stringify(a[YO].cancion));
-  mirar('un audio de 4 MB llega igual, byte a byte', antes.s6 !== null && (await huella(nuevo(YO, 'cancion/s6.wav'))) === antes.s6, `${antes.s6} · ${await huella(nuevo(YO, 'cancion/s6.wav'))}`);
+  mirar('un audio de 4 MB llega igual, byte a byte', antes.s6?.endsWith('·4016044') && (await huella(nuevo(YO, 'cancion/s6.wav'))) === antes.s6, `${antes.s6} · ${await huella(nuevo(YO, 'cancion/s6.wav'))}`);
   mirar('su portada y su letra', !!a[YO].portada?.['s1.png'] && !!a[YO].letra?.['s1.json'], JSON.stringify([a[YO].portada, a[YO].letra]));
   mirar('y la base suelta los audios que ya pasaron', (await huella(vieja('song_files', 's6', 'file'))) === null);
 

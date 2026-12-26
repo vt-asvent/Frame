@@ -368,6 +368,12 @@ fn http_client() -> &'static reqwest::Client {
     CLIENT.get_or_init(|| closed_client(&TEXT_HOSTS))
 }
 
+/// Las descargas de GitHub: cada archivo de un release redirige al almacén donde está de verdad.
+fn download_client() -> &'static reqwest::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| closed_client(&["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]))
+}
+
 /// Un cliente que solo sigue una redirección si no sale de la lista.
 fn closed_client(hosts: &'static [&'static str]) -> reqwest::Client {
     let policy = reqwest::redirect::Policy::custom(|attempt| {

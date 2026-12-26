@@ -288,6 +288,8 @@ async fn get_retrying(client: &reqwest::Client, url: &str, timeout_secs: u64) ->
             pause(3 * attempt).await;
         }
         match client.get(url).timeout(std::time::Duration::from_secs(timeout_secs)).send().await.and_then(|r| r.error_for_status()) {
+            // Una redirección que no se siguió: iba a un sitio que no es de GitHub.
+            Ok(response) if response.status().is_redirection() => return Err("GitHub mandó la descarga a un sitio que no es suyo.".into()),
             Ok(response) => return Ok(response),
             Err(error) => {
                 last = error.to_string();
@@ -351,7 +353,7 @@ async fn verified_installer(client: &reqwest::Client, url: &str, signature: &str
 /// otra si la instalación en silencio no sale. Nunca un enlace crudo al navegador.
 #[tauri::command]
 pub async fn ext_app_download_installer(app: tauri::AppHandle, updates: String, name: String) -> Result<String, String> {
-    let client = crate::http_client();
+    let client = crate::download_client();
     let (version, url, signature) = installer_of(&client, &updates).await?;
     let bytes = verified_installer(&client, &url, &signature).await?;
     let dir = app.path().download_dir().map_err(|e| e.to_string())?;
@@ -427,7 +429,7 @@ pub async fn ext_app_install(updates: String, exe: String, args: Vec<String>) ->
         return Err("store".into());
     }
     app_exe(&exe)?;
-    let client = crate::http_client();
+    let client = crate::download_client();
     let (version, url, signature) = installer_of(&client, &updates).await?;
     let bytes = verified_installer(&client, &url, &signature).await?;
 

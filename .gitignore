@@ -43,3 +43,6 @@ supabase/.temp/
 
 # Estado local de wrangler (nube-ia/)
 .wrangler/
+
+# El almacén, al compilar su servidor de pruebas
+src-tauri/comun/target/

@@ -485,7 +485,9 @@ fn lo_que_no_se_deja_leer_no_esta_vacio() {
     guarda(&a, json!({ ANA: [["tareas", "cuarenta"]] })).unwrap();
     drop(a);
     for archivo in ["foto", "diario"] {
-        let cogido = OpenOptions::new().read(true).share_mode(0).open(c.caja(ANA).join(archivo)).unwrap();
+        // El antivirus (en los equipos de GitHub, siempre) puede estar mirándolo: se espera a que lo suelte.
+        let ruta = c.caja(ANA).join(archivo);
+        let cogido = (0..100).find_map(|_| OpenOptions::new().read(true).share_mode(0).open(&ruta).map_err(|_| std::thread::sleep(Duration::from_millis(50))).ok()).expect("nadie lo suelta");
         let p = Puente::con_llave(Almacen::abrir(&c.0), "k".into());
         let todo = p.almacen().leer();
         assert_eq!((todo.sin_leer.as_slice(), todo.mapa.len()), ([ANA.to_string()].as_slice(), 1), "{archivo}");
