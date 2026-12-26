@@ -1,4 +1,5 @@
 import type { EngineClient } from '@/lib/extensions/yt-mp3';
+import { CREDIT, parseLrc } from '@/lib/lyrics';
 
 // ============================================================
 // Letra oficial de una canción que se va a descargar (1.8.1).
@@ -211,31 +212,7 @@ const durationOk = (ours: number, theirs: number) => !(ours > 0 && theirs > 0) |
 // ---------- LRC ----------
 
 /** Créditos que algunos catálogos meten como si fueran versos. */
-const CREDIT =
-  /^\s*(作词|作詞|作曲|编曲|編曲|词|詞|曲|制作人|製作人|监制|監製|混音|母带|和声|和聲|吉他|贝斯|鼓|录音|錄音|出品|发行|發行|op|sp|lyricist|composer|arranger|producer|lyrics by|music by|written by|letra|m[uú]sica|compositor)\s*[:：]/i;
 const PURE_MUSIC = /纯音乐|純音樂|请欣赏|請欣賞|没有填词/;
-
-/** «[01:23.45] texto» → líneas con su segundo. Admite varias marcas por línea y [offset:]. */
-function parseLrc(lrc: string): LyricLine[] {
-  const offsetTag = lrc.match(/\[offset:\s*([+-]?\d+)\s*\]/i);
-  const offset = offsetTag ? Number(offsetTag[1]) / 1000 : 0;
-  const lines: LyricLine[] = [];
-  for (const raw of lrc.split(/\r?\n/)) {
-    const stamps = [...raw.matchAll(/\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g)];
-    if (stamps.length === 0) continue;
-    const text = raw
-      .replace(/\[[^\]]*\]/g, '')
-      .replace(/<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>/g, '')
-      .trim();
-    if (CREDIT.test(text)) continue;
-    for (const stamp of stamps) {
-      const fraction = stamp[3] ? Number(`0.${stamp[3]}`) : 0;
-      const time = Number(stamp[1]) * 60 + Number(stamp[2]) + fraction - offset;
-      lines.push({ time: Math.max(0, time), text });
-    }
-  }
-  return lines.sort((a, b) => a.time - b.time);
-}
 
 /** Fuera la línea «Artista - Título» con que abren muchos LRC, y huecos repetidos. */
 function tidyLines(lines: LyricLine[], q: LyricsQuery): LyricLine[] {

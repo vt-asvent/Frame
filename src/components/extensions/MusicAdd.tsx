@@ -7,7 +7,8 @@ import { ExtensionIcon } from '@/components/extensions/ExtensionIcons';
 import { useCourse } from '@/context/CourseContext';
 import type { ExtensionManifest, MusicSourceContribution } from '@/lib/extensions/manifest';
 import { EngineClient, parseSongsCsv, safeFileName, songBytes, thumbnailUrl, youtubeId, type CsvSong } from '@/lib/extensions/yt-mp3';
-import { ensureEngine, useEngineStep } from '@/lib/extensions/engine-app';
+import { ensureEngine } from '@/lib/extensions/engine-app';
+import { useEngineStep } from '@/lib/extensions/engine-step';
 import EngineHelp from '@/components/extensions/EngineHelp';
 import {
   addCsvDownloads,

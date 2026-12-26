@@ -10,11 +10,11 @@ import { demoOn } from './source';
 // estándar) los sirve Frame en /pdfjs/ (vite.config.ts, `pdfjsAssets`).
 // ============================================================
 
-type PdfJs = typeof import('pdfjs-dist');
+type PdfJs = typeof import('./pdfjs');
 let loading: Promise<PdfJs> | null = null;
 
 function pdfjs(): Promise<PdfJs> {
-  loading ??= Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url')]).then(([lib, worker]) => {
+  loading ??= Promise.all([import('./pdfjs'), import('pdfjs-dist/build/pdf.worker.mjs?worker&url')]).then(([lib, worker]) => {
     lib.GlobalWorkerOptions.workerSrc = worker.default;
     return lib;
   });

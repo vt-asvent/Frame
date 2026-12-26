@@ -15,7 +15,7 @@ const movil = path.resolve(raiz, '../Frame Movil');
 const conMovil = existsSync(path.join(movil, 'src')) && existsSync(path.join(movil, 'node_modules'));
 const TSC = path.join(raiz, 'node_modules/typescript/bin/tsc');
 const DE_PANTALLA = ['acceso', 'raras', 'datos', 'mudanza', 'grabacion', 'musica', 'carga', 'almacen/pagina'];
-const APARTE = new Set(['app', ...DE_PANTALLA, 'navegador', 'modulo', 'disco', 'semilla-203', 'todas', 'avisos-android', 'programa']);
+const APARTE = new Set(['app', 'interfaz', ...DE_PANTALLA, 'navegador', 'modulo', 'disco', 'semilla-203', 'todas', 'avisos-android', 'programa']);
 const deCarpeta = (dir) => readdirSync(path.join(raiz, dir)).filter((f) => f.endsWith('.mjs')).map((f) => f.slice(0, -4));
 
 const tareas = [['tipos', TSC, '--noEmit'], ['tipos del panel', TSC, '--noEmit', '-p', 'metricas']];
@@ -31,6 +31,8 @@ if (conMovil) {
   for (const n of deCarpeta('pruebas/modulos')) if (n !== 'entorno') tareas.push([`modulos/${n} (Android)`, `pruebas/modulos/${n}.mjs`]);
 }
 if (process.env.FRAME_PG) for (const n of deCarpeta('pruebas/nube')) if (n !== 'local') tareas.push([`nube/${n}`, `pruebas/nube/${n}.mjs`]);
+
+for (const [app, dir] of [['', raiz], [' (Android)', movil]]) if (existsSync(path.join(dir, 'interfaz/interfaz.bin'))) tareas.push([`interfaz${app}`, 'pruebas/interfaz.mjs', dir]);
 
 const servir = process.env.SERVIR ?? path.join(raiz, 'src-tauri/comun/target/release/examples', `servir${process.platform === 'win32' ? '.exe' : ''}`);
 if (existsSync(servir))

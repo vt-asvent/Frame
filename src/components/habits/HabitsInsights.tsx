@@ -26,8 +26,8 @@ import {
 import { Card, CardContent } from '@/components/ui/card';
 import { EchoTileHeader } from '@/components/shared/EchoWord';
 import { Button } from '@/components/ui/button';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { PeriodHeader } from '@/components/habits/PeriodHeader';
 import { useCourse } from '@/context/CourseContext';
 import { cn } from '@/lib/utils';
 import HabitRings from '@/components/habits/HabitRings';
@@ -505,24 +505,14 @@ export default function HabitsInsights({ weekOffset = 0 }: { weekOffset?: number
 
   return (
     <section className="space-y-6">
-      {/* En un teléfono en vertical el selector baja bajo el título (1.1.8). */}
-      <div className="relative flex flex-col items-center justify-center gap-3 sm:flex-row">
-        <h3 className="text-xl font-semibold text-primary">{tr('Cumplimiento')}</h3>
-        <div className="sm:absolute sm:right-0">
-          <Tabs
-            value={scope}
-            onValueChange={(value) => {
-              setScope(value as Scope);
-              setOffset(0);
-            }}
-          >
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="week">{tr('Semana')}</TabsTrigger>
-              <TabsTrigger value="month">{tr('Mes')}</TabsTrigger>
-            </TabsList>
-          </Tabs>
-        </div>
-      </div>
+      <PeriodHeader
+        title={tr('Cumplimiento')}
+        scope={scope}
+        onScope={(next) => {
+          setScope(next);
+          setOffset(0);
+        }}
+      />
 
       <div className="flex items-center justify-center gap-2">
         <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setOffset((o) => o - 1)} title={tr('Periodo anterior')}>

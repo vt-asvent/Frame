@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { hslOf } from '@/lib/color';
 import { readExtFile, writeExtFile } from '@/lib/extensions/files';
 import { extKey, extRead, extWrite, onExtensionTeardown } from '@/lib/extensions/store';
 import type { AnimationBase, AppearanceContribution } from '@/lib/extensions/manifest';
@@ -267,24 +268,8 @@ export function placeCover(natW: number, natH: number, boxW: number, boxH: numbe
 
 /** «#RRGGBB» → «H S% L%» (como las variables de globals.css). */
 export function hexToHsl(hex: string): string | null {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m) return null;
-  const n = parseInt(m[1], 16);
-  const r = ((n >> 16) & 255) / 255;
-  const g = ((n >> 8) & 255) / 255;
-  const b = (n & 255) / 255;
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  const l = (max + min) / 2;
-  let h = 0;
-  let s = 0;
-  if (max !== min) {
-    const d = max - min;
-    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-    h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-    h *= 60;
-  }
-  return `${Math.round(h)} ${Math.round(s * 100)}% ${Math.round(l * 100)}%`;
+  const hsl = hslOf(hex);
+  return hsl && `${hsl[0]} ${hsl[1]}% ${hsl[2]}%`;
 }
 
 /** Luminancia relativa (WCAG) de un «#RRGGBB». */

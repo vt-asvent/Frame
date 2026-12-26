@@ -22,7 +22,7 @@ import { Button } from '@/components/ui/button';
 import NoteEditor from '@/components/temporizador/NoteEditor';
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
-import { SessionSubjectPicker } from '@/components/temporizador/SubjectPickCard';
+import { RegisterSession } from '@/components/temporizador/RegisterSession';
 import SessionNotesList, { SessionNotesHeading } from '@/components/temporizador/SessionNotesList';
 import EchoWord from '@/components/shared/EchoWord';
 import { useCourse } from '@/context/CourseContext';
@@ -326,55 +326,18 @@ export default function InterruptedSessionManager({ session, onDone }: Interrupt
               </Button>
             </div>
           ) : (
-            <>
-              {/* ÚNICO carril de scroll: cabecera y pie quedan fijos. */}
-              <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-                <SessionSubjectPicker
-                  subjectIds={selectedSubjectIds}
-                  taskIds={selectedTaskIds}
-                  onChange={({ subjectIds, taskIds }) => {
-                    setSelectedSubjectIds(subjectIds);
-                    setSelectedTaskIds(taskIds);
-                  }}
-                />
-              </div>
-
-              {/* ---------- Pie fijo ---------- */}
-              <div aria-hidden className="mx-6 h-px shrink-0 bg-border" />
-              <div className="flex shrink-0 items-center justify-between gap-3 px-6 py-3">
-                <Button
-                  type="button"
-                  variant="gris"
-                  size="sm"
-                  className="text-xs"
-                  onClick={() => setShowConfirmDiscard(true)}
-                >
-                  <Trash2 className="h-4 w-4" />
-                  {tr('Descartar')}
-                </Button>
-
-                <div className="flex items-center gap-3">
-                  {(needsFocus || needsSubject) && (
-                    <span className="text-right text-[10px] leading-tight text-amber-600 dark:text-amber-400">
-                      {needsFocus && needsSubject
-                        ? tr('Falta el enfoque y la asignatura')
-                        : needsFocus
-                          ? tr('Falta marcar tu enfoque')
-                          : tr('Falta marcar la asignatura')}
-                    </span>
-                  )}
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={handleSubmit}
-                    disabled={needsSubject || needsFocus}
-                    className="min-w-[9rem]"
-                  >
-                    {tr('Registrar sesión')}
-                  </Button>
-                </div>
-              </div>
-            </>
+            <RegisterSession
+              subjectIds={selectedSubjectIds}
+              taskIds={selectedTaskIds}
+              onChange={({ subjectIds, taskIds }) => {
+                setSelectedSubjectIds(subjectIds);
+                setSelectedTaskIds(taskIds);
+              }}
+              needsFocus={needsFocus}
+              needsSubject={needsSubject}
+              onDiscard={() => setShowConfirmDiscard(true)}
+              onSubmit={handleSubmit}
+            />
           )}
         </DialogContent>
       </Dialog>

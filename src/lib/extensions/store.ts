@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { extDatabase, extKey } from '@/lib/extensions/ext-data';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { officialById, type OfficialId } from './catalog';
 import type { ExtensionContributions, ExtensionManifest, PermissionId } from './manifest';
@@ -133,28 +134,7 @@ export function setExtensionOn(id: OfficialId, on: boolean): void {
 // Datos de cada extensión (con su prefijo)
 // ------------------------------------------------------------
 
-export const extKey = (id: string, name: string) => `frameExt:${id}:${name}`;
-
-export function extRead<T>(id: string, name: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(extKey(id, name));
-    return raw === null ? fallback : (JSON.parse(raw) as T);
-  } catch {
-    return fallback;
-  }
-}
-
-export function extWrite(id: string, name: string, value: unknown): void {
-  try {
-    if (value === undefined || value === null) localStorage.removeItem(extKey(id, name));
-    else localStorage.setItem(extKey(id, name), JSON.stringify(value));
-  } catch {
-    /* lleno o bloqueado: la extensión sigue sin recordar */
-  }
-}
-
-/** Nombre de la base IndexedDB propia de una extensión (si la necesita). */
-export const extDatabase = (id: string) => `frameExt:${id}`;
+export * from '@/lib/extensions/ext-data';
 
 /** Lo que una extensión oficial debe apagar antes de borrarse (bucles, conexiones). */
 const teardowns = new Map<string, (() => Promise<void> | void)[]>();
@@ -170,7 +150,7 @@ async function forget(id: string): Promise<void> {
     /* lo que no se pudo apagar se borra igual */
   }
   try {
-    const prefix = `frameExt:${id}:`;
+    const prefix = extKey(id, '');
     const doomed: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);

@@ -50,8 +50,7 @@ export const useMemo = <T>(make: () => T): T => make();
 export const useState = <T>(initial: T | (() => T)): [T, () => void] => [typeof initial === 'function' ? (initial as () => T)() : initial, () => undefined];
 
 // ---------- lib/extensions/engine-app ----------
-export const MIN_ENGINE = '1.0.0';
-export const versionBelow = () => false;
+export const MIN_ENGINE = [1, 0, 0];
 export const ensureEngine = async () => 'up';
 
 // ---------- data/files, data/move-files ----------

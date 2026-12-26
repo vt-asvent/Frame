@@ -7,10 +7,12 @@ publish = false
 
 [features]
 # Lo que lo une a una app de Tauri. Sin él, todo se prueba solo y en segundos.
-app = ["dep:tauri"]
+app = ["dep:tauri", "dep:brotli-decompressor"]
 
 [dependencies]
 base64 = "0.22"
+# La interfaz va comprimida en un paquete (interfaz.rs).
+brotli-decompressor = { version = "5", optional = true }
 serde_json = "1"
 tauri = { version = "2", optional = true, default-features = false }
 

@@ -168,6 +168,16 @@ const safeParse = (iso?: string | null): Date | null => {
   }
 };
 
+/** Cuánto se estudió de cada cosa. */
+type Share = Map<string, { minutes: number; sessions: number }>;
+function addShare(map: Share, name: string, minutes: number, sessions: number): void {
+  const entry = map.get(name) ?? { minutes: 0, sessions: 0 };
+  map.set(name, { minutes: entry.minutes + minutes, sessions: entry.sessions + sessions });
+}
+/** Con su parte del total, de más a menos. */
+const rowsOf = (map: Share, total: number): ReportRow[] =>
+  [...map].map(([name, { minutes, sessions }]) => ({ name, minutes, sessions, percent: share(minutes, total) })).sort((a, b) => b.minutes - a.minutes);
+
 export function buildReport(input: BuildInput): ReportData {
   const { scope, reference, studentName } = input;
   const { start, end } = reportRange(scope, reference);
@@ -249,25 +259,12 @@ export function buildReport(input: BuildInput): ReportData {
   // ---------- Reparto por asignatura ----------
   // Una sesión puede declarar varias asignaturas: su tiempo se reparte a
   // partes iguales, la misma regla con la que Frame reparte el avance.
-  const subjectMinutes = new Map<string, { minutes: number; sessions: number }>();
+  const subjectMinutes: Share = new Map();
   for (const s of periodSessions) {
     const names = s.subjects?.length ? s.subjects : [unassigned()];
-    const share = minutesOf(s) / names.length;
-    for (const name of names) {
-      const entry = subjectMinutes.get(name) ?? { minutes: 0, sessions: 0 };
-      entry.minutes += share;
-      entry.sessions += 1;
-      subjectMinutes.set(name, entry);
-    }
+    for (const name of names) addShare(subjectMinutes, name, minutesOf(s) / names.length, 1);
   }
-  const bySubject: ReportRow[] = [...subjectMinutes.entries()]
-    .map(([name, v]) => ({
-      name,
-      minutes: v.minutes,
-      sessions: v.sessions,
-      percent: totalMinutes > 0 ? (v.minutes / totalMinutes) * 100 : 0,
-    }))
-    .sort((a, b) => b.minutes - a.minutes);
+  const bySubject = rowsOf(subjectMinutes, totalMinutes);
 
   // ---------- Reparto por colección ----------
   const spaceOfCourseName = new Map<string, string>();
@@ -277,22 +274,9 @@ export function buildReport(input: BuildInput): ReportData {
       if (course) spaceOfCourseName.set(course.name, space.name);
     }
   }
-  const spaceMinutes = new Map<string, { minutes: number; sessions: number }>();
-  for (const row of bySubject) {
-    const spaceName = spaceOfCourseName.get(row.name) ?? looseSpace();
-    const entry = spaceMinutes.get(spaceName) ?? { minutes: 0, sessions: 0 };
-    entry.minutes += row.minutes;
-    entry.sessions += row.sessions;
-    spaceMinutes.set(spaceName, entry);
-  }
-  const bySpace: ReportRow[] = [...spaceMinutes.entries()]
-    .map(([name, v]) => ({
-      name,
-      minutes: v.minutes,
-      sessions: v.sessions,
-      percent: totalMinutes > 0 ? (v.minutes / totalMinutes) * 100 : 0,
-    }))
-    .sort((a, b) => b.minutes - a.minutes);
+  const spaceMinutes: Share = new Map();
+  for (const row of bySubject) addShare(spaceMinutes, spaceOfCourseName.get(row.name) ?? looseSpace(), row.minutes, row.sessions);
+  const bySpace = rowsOf(spaceMinutes, totalMinutes);
 
   // ---------- Tareas culminadas en el periodo ----------
   const minutesPerTask = new Map<string, number>();

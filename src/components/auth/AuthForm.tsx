@@ -34,10 +34,11 @@ import {
   signInWithGoogle,
   signInWithGoogleIdToken,
 } from '@/lib/supabase/auth';
-import { cancelGoogleAuth, googleSignIn, isGoogleConfigured, reopenGoogleAuth, type GoogleAuthStage } from '@/lib/google/auth';
+import { googleSignIn, isGoogleConfigured, type GoogleAuthStage } from '@/lib/google/auth';
 import { isTauri } from '@tauri-apps/api/core';
 import AuthShell, { PasswordInput, validateUsername } from '@/components/auth/AuthShell';
 import GoogleGlyph from '@/components/auth/GoogleGlyph';
+import { GoogleStage } from '@/components/auth/GoogleStage';
 import { TermsBox } from '@/components/auth/TermsConsent';
 import { EchoHeader } from '@/components/shared/EchoWord';
 import { enterWithTerms, showsTermsBox } from '@/lib/terms-acceptance';
@@ -292,31 +293,11 @@ export default function AuthForm({ linkGuest }: AuthFormProps) {
         {isLoading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <GoogleGlyph className="h-[18px] w-[18px]" />}
         {tr('Continuar con Google')}
       </Button>
-      {/* Qué está pasando mientras Google está en el navegador: sin esto, el
-          círculo girando no dice si hay que esperar o volver a intentarlo. */}
       {googleStage && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="space-y-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2.5 text-center"
-        >
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            {GOOGLE_STAGE_TEXT[googleStage]}
-            {googleStage === 'retrying' ? tr(' (intento {n})…', { n: googleAttempt + 1 }) : ''}
-          </p>
-          {googleStage !== 'finishing' && (
-            <div className="flex items-center justify-center gap-2">
-              {googleStage === 'browser' && (
-                <Button type="button" size="sm" variant="outline" className="h-9" onClick={reopenGoogleAuth}>
-                  {tr('Volver a abrir Google')}
-                </Button>
-              )}
-              <Button type="button" size="sm" variant="ghost" className="h-9" onClick={cancelGoogleAuth}>
-                {tr('Cancelar')}
-              </Button>
-            </div>
-          )}
-        </div>
+        <GoogleStage stage={googleStage}>
+          {GOOGLE_STAGE_TEXT[googleStage]}
+          {googleStage === 'retrying' ? tr(' (intento {n})…', { n: googleAttempt + 1 }) : ''}
+        </GoogleStage>
       )}
     </div>
   );

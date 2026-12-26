@@ -1,6 +1,6 @@
-import { useSyncExternalStore } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { catalogApp, loadCatalog } from '@/lib/extensions/remote-catalog';
+import { setStep, versionBelow, versionParts, type EngineHealth } from '@/lib/extensions/engine-step';
 import type { EngineClient, EngineStatus } from '@/lib/extensions/yt-mp3';
 import { tr } from '@/lib/i18n';
 
@@ -24,34 +24,6 @@ export const MIN_ENGINE = [1, 1, 0];
 const INSTALL_BACKOFF_MS = [60_000, 3 * 60_000, 10 * 60_000, 30 * 60_000];
 /** Abrir el programa no se repite más seguido que esto: uno que no arranca no debe multiplicarse. */
 const RELAUNCH_MS = 45_000;
-
-export type EngineHealth = 'up' | 'down' | 'outdated';
-type EngineStep = 'starting' | 'installing' | 'updating';
-
-const parse = (version: string) => version.split('.').map((part) => Number.parseInt(part, 10) || 0);
-
-export function versionBelow(version: string, minimum: number[]): boolean {
-  const parts = parse(version);
-  for (let i = 0; i < minimum.length; i++) {
-    if ((parts[i] ?? 0) !== minimum[i]) return (parts[i] ?? 0) < minimum[i];
-  }
-  return false;
-}
-
-// Lo que se está haciendo ahora (para que «+ Añadir» lo cuente).
-let step: EngineStep | null = null;
-const listeners = new Set<() => void>();
-const setStep = (next: EngineStep | null) => {
-  step = next;
-  listeners.forEach((listener) => listener());
-};
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-};
-export const useEngineStep = (): EngineStep | null => useSyncExternalStore(subscribe, () => step, () => step);
 
 const running = new Map<string, Promise<EngineHealth>>();
 const nextInstall = new Map<string, number>();
@@ -116,7 +88,7 @@ async function repair(sourceId: string, client: EngineClient): Promise<EngineHea
   const app = catalogApp(sourceId);
   if (!app) return health(status);
   // La mayor entre la que pide el catálogo y la del protocolo.
-  const wanted = app.minVersion && !versionBelow(app.minVersion, MIN_ENGINE) ? parse(app.minVersion) : MIN_ENGINE;
+  const wanted = app.minVersion && !versionBelow(app.minVersion, MIN_ENGINE) ? versionParts(app.minVersion) : MIN_ENGINE;
   const ready = () => {
     lastError.delete(sourceId);
     failures.delete(sourceId);

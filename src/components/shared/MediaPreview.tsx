@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { Maximize, Pause, Play } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
@@ -6,6 +6,18 @@ import { publishMedia } from '@/lib/now-playing/players';
 import { formatDuration } from '@/lib/recordings';
 import { tr } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
+
+/** Lo que un audio o un vídeo va contando de sí mismo. Los webm de la grabadora dicen durar infinito: manda lo que se midió al grabar. */
+export const mediaEvents = (playing: (on: boolean) => void, time: (at: number) => void, duration: (seconds: number) => void) => ({
+  onPlay: () => playing(true),
+  onPause: () => playing(false),
+  onEnded: () => playing(false),
+  onTimeUpdate: (e: SyntheticEvent<HTMLMediaElement>) => time(e.currentTarget.currentTime),
+  onLoadedMetadata: (e: SyntheticEvent<HTMLMediaElement>) => {
+    const d = e.currentTarget.duration;
+    if (Number.isFinite(d) && d > 0) duration(d);
+  },
+});
 
 /** Un audio o un vídeo con los controles de Frame (los del navegador hablan el idioma de Windows). Sale en los controles del sistema. */
 export default function MediaPreview({ src, title, video = false, autoPlay = false }: { src: string; title: string; video?: boolean; autoPlay?: boolean }) {
@@ -34,14 +46,7 @@ export default function MediaPreview({ src, title, video = false, autoPlay = fal
         autoPlay={autoPlay}
         onClick={toggle}
         className={video ? 'min-h-0 w-full flex-1 cursor-pointer bg-black object-contain' : undefined}
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)}
-        onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
-        onLoadedMetadata={(e) => {
-          const d = e.currentTarget.duration;
-          if (Number.isFinite(d) && d > 0) setDuration(d);
-        }}
+        {...mediaEvents(setPlaying, setTime, setDuration)}
       />
       <div className={cn('flex items-center gap-3', video ? 'w-full shrink-0' : 'min-w-0 flex-1')}>
         <Button size="icon" className="h-10 w-10 shrink-0 rounded-full" onClick={toggle} aria-label={playing ? tr('Pausar') : tr('Reproducir')}>

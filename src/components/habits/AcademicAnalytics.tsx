@@ -23,6 +23,7 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
+import { PeriodHeader } from '@/components/habits/PeriodHeader';
 import { useCourse } from '@/context/CourseContext';
 import { goalsByDay, studySince } from '@/data/goals';
 import { Button } from '@/components/ui/button';
@@ -30,7 +31,6 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { EchoTileHeader } from '@/components/shared/EchoWord';
 import { Progress } from '@/components/ui/progress';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { ComboChart, Donut, Ring } from '@/components/shared/Charts';
@@ -393,25 +393,14 @@ export default function AcademicAnalytics() {
 
   return (
     <section className="space-y-6">
-      {/* En un teléfono en vertical el selector baja bajo el título (1.1.8):
-          a la derecha se montaba sobre él. */}
-      <div className="relative flex flex-col items-center justify-center gap-3 sm:flex-row">
-        <h3 className="text-xl font-semibold text-primary">{tr('Progreso académico')}</h3>
-        <div className="sm:absolute sm:right-0">
-          <Tabs
-            value={scope}
-            onValueChange={(value) => {
-              setScope(value as PeriodScope);
-              setOffset(0);
-            }}
-          >
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="week">{tr('Semana')}</TabsTrigger>
-              <TabsTrigger value="month">{tr('Mes')}</TabsTrigger>
-            </TabsList>
-          </Tabs>
-        </div>
-      </div>
+      <PeriodHeader
+        title={tr('Progreso académico')}
+        scope={scope}
+        onScope={(next) => {
+          setScope(next);
+          setOffset(0);
+        }}
+      />
 
       <div className="flex items-center justify-center gap-2">
         <Button

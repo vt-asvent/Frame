@@ -22,6 +22,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import type { ArchivedTask, StudySession } from '@/types';
+import { Stat } from '@/components/shared/Stat';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -346,30 +347,10 @@ export default function CompletedTasksView() {
 
       {/* ---------- Resumen del mes: la cifra que pide la auxiliar ---------- */}
       <Card className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4">
-        <div>
-          <p className="text-[10px] text-muted-foreground">{tr('Tareas culminadas')}</p>
-          <p className="font-headline text-2xl font-bold tabular-nums text-primary">
-            {monthTasks.length}
-          </p>
-        </div>
-        <div>
-          <p className="text-[10px] text-muted-foreground">{tr('Tiempo dedicado')}</p>
-          <p className="font-headline text-2xl font-bold tabular-nums text-foreground">
-            {totals.minutes > 0 ? formatMinutes(Math.round(totals.minutes)) : '—'}
-          </p>
-        </div>
-        <div>
-          <p className="text-[10px] text-muted-foreground">{tr('Entregadas a tiempo')}</p>
-          <p className="font-headline text-2xl font-bold tabular-nums text-foreground">
-            {totals.withDeadline > 0 ? `${totals.onTime}/${totals.withDeadline}` : '—'}
-          </p>
-        </div>
-        <div>
-          <p className="text-[10px] text-muted-foreground">{tr('Semanas con entregas')}</p>
-          <p className="font-headline text-2xl font-bold tabular-nums text-foreground">
-            {weeks.length}
-          </p>
-        </div>
+        <Stat label={tr('Tareas culminadas')} main>{monthTasks.length}</Stat>
+        <Stat label={tr('Tiempo dedicado')}>{totals.minutes > 0 ? formatMinutes(Math.round(totals.minutes)) : '—'}</Stat>
+        <Stat label={tr('Entregadas a tiempo')}>{totals.withDeadline > 0 ? `${totals.onTime}/${totals.withDeadline}` : '—'}</Stat>
+        <Stat label={tr('Semanas con entregas')}>{weeks.length}</Stat>
       </Card>
 
       {/* ---------- Semanas del mes ---------- */}

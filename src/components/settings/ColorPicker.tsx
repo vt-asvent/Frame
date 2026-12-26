@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { customAccent, hexToHsl } from '@/lib/accent';
 import { tr } from '@/lib/i18n';
+import { clamp, hsvToRgb, rgbToHsv, type Hsv } from '@/lib/color';
 import { cn } from '@/lib/utils';
 
 // ============================================================
@@ -13,10 +14,6 @@ import { cn } from '@/lib/utils';
 // Frame aplicará de verdad.
 // ============================================================
 
-type Hsv = { h: number; s: number; v: number };
-
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-
 function hexToRgb(hex: string): [number, number, number] {
   const n = parseInt(hex.replace('#', ''), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
@@ -24,22 +21,6 @@ function hexToRgb(hex: string): [number, number, number] {
 
 function rgbToHex(r: number, g: number, b: number): string {
   return '#' + [r, g, b].map((c) => clamp(Math.round(c), 0, 255).toString(16).padStart(2, '0')).join('').toUpperCase();
-}
-
-function rgbToHsv(r: number, g: number, b: number): Hsv {
-  r /= 255; g /= 255; b /= 255;
-  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
-  let h = 0;
-  if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return { h: (h * 60 + 360) % 360, s: max ? d / max : 0, v: max };
-}
-
-function hsvToRgb({ h, s, v }: Hsv): [number, number, number] {
-  const f = (n: number) => {
-    const k = (n + h / 60) % 6;
-    return v - v * s * Math.max(0, Math.min(k, 4 - k, 1));
-  };
-  return [f(5) * 255, f(3) * 255, f(1) * 255];
 }
 
 const HEX = /^#?[0-9a-f]{6}$/i;

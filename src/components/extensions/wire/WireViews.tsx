@@ -17,6 +17,7 @@ import {
   Trash2,
   TriangleAlert,
 } from 'lucide-react';
+import { LeaveWireDialog } from '@/components/extensions/wire/LeaveWireDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -190,20 +191,7 @@ export function WirePanel() {
         </AlertDialogContent>
       </AlertDialog>
 
-      <AlertDialog open={leaving} onOpenChange={setLeaving}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{tr('¿Desconectar este equipo del relevo?')}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {tr('Este equipo deja de subir y bajar, y tus otros equipos dejan de esperarlo. Lo que ya llegó a Frame se queda, y lo que está en Drive sigue ahí para los demás.')}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{tr('Cancelar')}</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void disconnectWire()}>{tr('Desconectar')}</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <LeaveWireDialog open={leaving} onOpenChange={setLeaving} onLeave={() => void disconnectWire()} />
     </div>
   );
 }

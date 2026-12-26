@@ -79,6 +79,7 @@ import RichNoteView from '@/components/temporizador/RichNoteView';
 import { richNoteToLine } from '@/lib/rich-note';
 import { ExternalLink } from 'lucide-react';
 import { EchoHeader } from '@/components/shared/EchoWord';
+import { Stat } from '@/components/shared/Stat';
 
 
 import { dateLocale, errorText, tr } from '@/lib/i18n';
@@ -888,34 +889,12 @@ export default function CourseDetailsClient({ id }: { id: string }) {
     updateNote(noteId, updates);
   };
 
-  const handleTaskDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-
-    if (over && active.id !== over.id) {
-        const oldIndex = tasks.findIndex((t) => t.id === active.id);
-        const newIndex = tasks.findIndex((t) => t.id === over.id);
-        const reorderedCourseTasks = arrayMove(tasks, oldIndex, newIndex);
-
-        // Update local state for immediate UI feedback
-        setTasks(reorderedCourseTasks);
-
-        // Solo las de esta asignatura: las demás no cambian de sitio ni se reescriben.
-        updateTasksOrder(reorderedCourseTasks);
-    }
-  };
-
-  const handleNoteDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-
-    if (over && active.id !== over.id) {
-        const oldIndex = notes.findIndex((n) => n.id === active.id);
-        const newIndex = notes.findIndex((n) => n.id === over.id);
-        const reorderedCourseNotes = arrayMove(notes, oldIndex, newIndex);
-
-        setNotes(reorderedCourseNotes);
-
-        updateNotesOrder(reorderedCourseNotes);
-    }
+  /** Soltar una ficha en otro sitio: se ve al momento y se guarda. Solo las de esta asignatura: las demás no cambian de sitio ni se reescriben. */
+  const dropped = <T extends { id: string }>(list: T[], show: (list: T[]) => void, save: (list: T[]) => void) => ({ active, over }: DragEndEvent) => {
+    if (!over || active.id === over.id) return;
+    const moved = arrayMove(list, list.findIndex((it) => it.id === active.id), list.findIndex((it) => it.id === over.id));
+    show(moved);
+    save(moved);
   };
 
   const courseSessions = useMemo(() => {
@@ -1196,32 +1175,10 @@ export default function CourseDetailsClient({ id }: { id: string }) {
           {/* Resumen: las mismas cifras que pide un informe. */}
           {courseArchivedTasks.length > 0 && (
             <Card className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4">
-              <div>
-                <p className="text-[10px] text-muted-foreground">{tr('Tareas culminadas')}</p>
-                <p className="font-headline text-2xl font-bold tabular-nums text-primary">
-                  {archiveSummary.total}
-                </p>
-              </div>
-              <div>
-                <p className="text-[10px] text-muted-foreground">{tr('Tiempo dedicado')}</p>
-                <p className="font-headline text-2xl font-bold tabular-nums text-foreground">
-                  {archiveSummary.minutes > 0 ? formatMinutes(Math.round(archiveSummary.minutes)) : '—'}
-                </p>
-              </div>
-              <div>
-                <p className="text-[10px] text-muted-foreground">{tr('Entregadas a tiempo')}</p>
-                <p className="font-headline text-2xl font-bold tabular-nums text-foreground">
-                  {archiveSummary.withDeadline > 0
-                    ? `${archiveSummary.onTime}/${archiveSummary.withDeadline}`
-                    : '—'}
-                </p>
-              </div>
-              <div>
-                <p className="text-[10px] text-muted-foreground">{tr('Recursos archivados')}</p>
-                <p className="font-headline text-2xl font-bold tabular-nums text-foreground">
-                  {courseArchivedNotes.length}
-                </p>
-              </div>
+              <Stat label={tr('Tareas culminadas')} main>{archiveSummary.total}</Stat>
+              <Stat label={tr('Tiempo dedicado')}>{archiveSummary.minutes > 0 ? formatMinutes(Math.round(archiveSummary.minutes)) : '—'}</Stat>
+              <Stat label={tr('Entregadas a tiempo')}>{archiveSummary.withDeadline > 0 ? `${archiveSummary.onTime}/${archiveSummary.withDeadline}` : '—'}</Stat>
+              <Stat label={tr('Recursos archivados')}>{courseArchivedNotes.length}</Stat>
             </Card>
           )}
 
@@ -1485,7 +1442,7 @@ export default function CourseDetailsClient({ id }: { id: string }) {
               <DndContext accessibility={dndAccessibility()}
                 sensors={sensors}
                 collisionDetection={closestCenter}
-                onDragEnd={handleNoteDragEnd}
+                onDragEnd={dropped(notes, setNotes, updateNotesOrder)}
                 modifiers={[restrictToParentElement]}
               >
                 <SortableContext items={items} strategy={rectSortingStrategy}>
@@ -1527,7 +1484,7 @@ export default function CourseDetailsClient({ id }: { id: string }) {
             <DndContext accessibility={dndAccessibility()}
                 sensors={sensors}
                 collisionDetection={closestCenter}
-                onDragEnd={handleTaskDragEnd}
+                onDragEnd={dropped(tasks, setTasks, updateTasksOrder)}
                 modifiers={[restrictToParentElement]}
             >
                 <SortableContext items={tasks} strategy={rectSortingStrategy}>

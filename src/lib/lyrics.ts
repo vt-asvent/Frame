@@ -33,14 +33,14 @@ export interface SongLyrics {
 }
 
 /** Créditos que muchos LRC meten como si fueran versos («Letra: …»). */
-const CREDIT =
+export const CREDIT =
   /^\s*(作词|作詞|作曲|编曲|編曲|词|詞|曲|制作人|製作人|监制|監製|混音|母带|和声|和聲|吉他|贝斯|鼓|录音|錄音|出品|发行|發行|op|sp|lyricist|composer|arranger|producer|lyrics by|music by|written by|letra|m[uú]sica|compositor)\s*[:：]/i;
 
 /** Etiquetas de cabecera del formato LRC («[ar:Artista]», «[length:3:20]»…). */
 const LRC_TAG_LINE = /^\s*\[(ar|ti|al|au|by|re|ve|tool|offset|length|la|#)\s*:[^\]]*\]\s*$/i;
 
 /** Texto LRC («[01:23.45] verso») → líneas ordenadas por tiempo. */
-function parseLrc(lrc: string): LyricLine[] {
+export function parseLrc(lrc: string): LyricLine[] {
   const offsetTag = lrc.match(/\[offset:\s*([+-]?\d+)\s*\]/i);
   const offset = offsetTag ? Number(offsetTag[1]) / 1000 : 0;
   const lines: LyricLine[] = [];

@@ -1,6 +1,7 @@
 # Dependencias y builds
 node_modules/
 dist/
+interfaz/
 
 # Tauri (Rust)
 src-tauri/target/

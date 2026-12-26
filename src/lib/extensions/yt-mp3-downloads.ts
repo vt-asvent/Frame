@@ -16,7 +16,8 @@ import {
   type EngineVideo,
   type SongOrder,
 } from '@/lib/extensions/yt-mp3';
-import { MIN_ENGINE, ensureEngine, versionBelow } from '@/lib/extensions/engine-app';
+import { MIN_ENGINE, ensureEngine } from '@/lib/extensions/engine-app';
+import { versionBelow } from '@/lib/extensions/engine-step';
 import { cleanTitle, findSongLyrics, firstArtist } from '@/lib/extensions/yt-mp3-lyrics';
 import { findOfficialRelease, findSongVideo, songOfVideo, squareFromThumbnail } from '@/lib/extensions/yt-mp3-match';
 import { memorySource, planMusicImport, releaseMemorySource, storeImportedSongs } from '@/lib/music-import';

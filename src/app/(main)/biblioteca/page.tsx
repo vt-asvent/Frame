@@ -691,17 +691,19 @@ function groupsFor(tab: Tab, all: BibItem[], subject: BibSubject): Group[] {
   const items = all.filter((it) => it.apartado === tab);
   const push = (map: Map<string, BibItem[]>, key: string, it: BibItem) => map.set(key, [...(map.get(key) ?? []), it]);
 
-  if (tab === 'temas') {
-    const order = subject.conf.temas ?? [];
+  /** Por un nombre o varios: en el orden de la asignatura y, los que no están en él, por el alfabeto. */
+  const byName = (order: string[], namesOf: (it: BibItem) => string[]): Group[] => {
     const map = new Map<string, BibItem[]>();
-    for (const it of items) {
-      const temas = temasDe(it);
-      if (temas.length === 0) push(map, tr('Varios temas'), it);
-      for (const t of temas) push(map, t, it);
-    }
-    const rank = (t: string) => (order.includes(t) ? order.indexOf(t) : order.length);
+    for (const it of items) for (const name of namesOf(it)) push(map, name, it);
+    const rank = (name: string) => (order.includes(name) ? order.indexOf(name) : order.length);
     return [...map].sort((a, b) => rank(a[0]) - rank(b[0]) || compareText(a[0], b[0])).map(([title, list]) => ({ title, items: list.sort(byOrder) }));
-  }
+  };
+
+  if (tab === 'temas')
+    return byName(subject.conf.temas ?? [], (it) => {
+      const temas = temasDe(it);
+      return temas.length > 0 ? temas : [tr('Varios temas')];
+    });
 
   if (tab === 'examenes') {
     const old = items.filter((it) => programaDe(it, subject.conf) === 'anterior');
@@ -725,13 +727,7 @@ function groupsFor(tab: Tab, all: BibItem[], subject: BibSubject): Group[] {
     return groups;
   }
 
-  if (tab === 'trabajos') {
-    const order = subject.conf.componentes ?? [];
-    const map = new Map<string, BibItem[]>();
-    for (const it of items) push(map, it.props.componente || tr('Para tus trabajos'), it);
-    const rank = (t: string) => (order.includes(t) ? order.indexOf(t) : order.length);
-    return [...map].sort((a, b) => rank(a[0]) - rank(b[0]) || compareText(a[0], b[0])).map(([title, list]) => ({ title, items: list.sort(byOrder) }));
-  }
+  if (tab === 'trabajos') return byName(subject.conf.componentes ?? [], (it) => [it.props.componente || tr('Para tus trabajos')]);
 
   return [{ title: tr('Otros archivos'), items: items.sort(byTitle) }];
 }

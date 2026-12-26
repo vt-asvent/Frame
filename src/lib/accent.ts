@@ -15,6 +15,8 @@
 //   pintado: sin destello del color anterior.
 // ============================================================
 
+import { clamp, hslOf } from '@/lib/color';
+
 export type AccentId =
   | 'marino'
   | 'esmeralda'
@@ -104,23 +106,7 @@ const DEFAULT_CUSTOM_HEX = '#2C7BE5';
 
 // ---- Color propio: de un hex a sus tonos claro y oscuro ----
 
-export function hexToHsl(hex: string): [number, number, number] {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
-  const n = m ? parseInt(m[1], 16) : 0x2c7be5;
-  const r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
-  const max = Math.max(r, g, b), min = Math.min(r, g, b);
-  const l = (max + min) / 2;
-  let h = 0, sat = 0;
-  if (max !== min) {
-    const d = max - min;
-    sat = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-    h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-    h *= 60;
-  }
-  return [Math.round(h), Math.round(sat * 100), Math.round(l * 100)];
-}
-
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+export const hexToHsl = (hex: string): [number, number, number] => hslOf(hex) ?? hslOf(DEFAULT_CUSTOM_HEX)!;
 
 /** Contraste del blanco sobre un color (4,5 es lo que pide un texto). Un amarillo de la misma «luz» que un azul brilla cinco veces más. */
 function whiteOn(h: number, sat: number, light: number): number {

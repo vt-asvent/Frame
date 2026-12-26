@@ -2,12 +2,13 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { isTauri } from '@tauri-apps/api/core';
 import GoogleGlyph from '@/components/auth/GoogleGlyph';
+import { GoogleStage } from '@/components/auth/GoogleStage';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
 import { RECONNECT_EVENT } from '@/lib/connection-status';
-import { cancelGoogleAuth, googleSignIn, isGoogleConfigured, reopenGoogleAuth, type GoogleAuthStage } from '@/lib/google/auth';
+import { googleSignIn, isGoogleConfigured, type GoogleAuthStage } from '@/lib/google/auth';
 import { describeAuthError, signInMethodsOf, signInWithEmail, signInWithGoogleIdToken, signOut } from '@/lib/supabase/auth';
 import { sessionRestored } from '@/lib/supabase/session-guard';
 import { SYNC_NOW_EVENT } from '@/lib/sync-status';
@@ -138,21 +139,7 @@ export default function ReconnectDialog({ userProfile }: { userProfile: UserProf
             </Button>
           )}
           {stage && (
-            <div role="status" aria-live="polite" className="space-y-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2.5 text-center">
-              <p className="text-xs leading-relaxed text-muted-foreground">{STAGE_TEXT[stage]}</p>
-              {stage !== 'finishing' && (
-                <div className="flex items-center justify-center gap-2">
-                  {stage === 'browser' && (
-                    <Button type="button" size="sm" variant="outline" className="h-9" onClick={reopenGoogleAuth}>
-                      {tr('Volver a abrir Google')}
-                    </Button>
-                  )}
-                  <Button type="button" size="sm" variant="ghost" className="h-9" onClick={cancelGoogleAuth}>
-                    {tr('Cancelar')}
-                  </Button>
-                </div>
-              )}
-            </div>
+            <GoogleStage stage={stage}>{STAGE_TEXT[stage]}</GoogleStage>
           )}
           {canPassword && (
             <form onSubmit={withPassword} className="flex gap-2">

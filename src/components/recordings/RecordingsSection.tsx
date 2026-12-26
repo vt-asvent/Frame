@@ -54,6 +54,7 @@ import type { Recording, RecordingImportance, RecordingKind } from '@/types';
 import { IMPORTANCE_LABEL, IMPORTANCE_STYLE } from '@/lib/recordings';
 import { cn } from '@/lib/utils';
 import EchoWord from '@/components/shared/EchoWord';
+import { mediaEvents } from '@/components/shared/MediaPreview';
 
 
 import { dateLocale, errorText, tr } from '@/lib/i18n';
@@ -310,16 +311,7 @@ function RecordingDetailsDialog({
                 <audio
                   ref={audioRef}
                   src={audioUrl}
-                  onPlay={() => setIsPlaying(true)}
-                  onPause={() => setIsPlaying(false)}
-                  onEnded={() => setIsPlaying(false)}
-                  onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-                  onLoadedMetadata={(e) => {
-                    const d = e.currentTarget.duration;
-                    // Los webm del MediaRecorder reportan Infinity: se usa la
-                    // duración medida durante la grabación.
-                    if (Number.isFinite(d) && d > 0) setDuration(d);
-                  }}
+                  {...mediaEvents(setIsPlaying, setCurrentTime, setDuration)}
                 />
                 <Slider
                   value={[Math.min(currentTime, sliderMax)]}

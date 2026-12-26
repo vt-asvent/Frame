@@ -4,7 +4,9 @@ import type { UserConfig } from 'vite';
 import { capas } from './scripts/capa';
 import { idiomas } from './scripts/idiomas';
 import { mapasAparte } from './scripts/mapas';
+import { paquete } from './scripts/paquete';
 import { pdfjsAssets } from './scripts/pdfjs-assets';
+import { podaPdfjs } from './scripts/poda-pdfjs';
 
 /** Lo que cambia de una app a otra. El código, las librerías, las imágenes y las fuentes son los mismos. */
 export interface App {
@@ -20,7 +22,9 @@ export interface App {
 const BASE = path.resolve(__dirname, 'src');
 
 export const configuracion = ({ version, android, capa, motor }: App): UserConfig => ({
-  plugins: [capas(capa ? [capa, BASE] : [BASE]), idiomas(path.join(BASE, 'lib')), react(), pdfjsAssets(), mapasAparte(version)],
+  plugins: [capas(capa ? [capa, BASE] : [BASE]), idiomas(path.join(BASE, 'lib')), react(), podaPdfjs(), pdfjsAssets(android), mapasAparte(version), paquete()],
+  // El ayudante de pdf.js, que trabaja aparte de la pantalla.
+  worker: { format: 'es', plugins: () => [podaPdfjs()] },
   publicDir: path.resolve(__dirname, 'public'),
   define: {
     __APP_VERSION__: JSON.stringify(version),

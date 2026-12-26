@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { EchoHeader } from '@/components/shared/EchoWord';
+import { clamp, hsvToRgb, rgbToHsv, type Hsv } from '@/lib/color';
 import { cn } from '@/lib/utils';
 import { tr } from '@/lib/i18n';
 
@@ -17,38 +18,9 @@ import { tr } from '@/lib/i18n';
 // guardan los eventos del calendario. Sin dependencias.
 // ============================================================
 
-interface Hsva {
-  h: number; // 0..360
-  s: number; // 0..1
-  v: number; // 0..1
-  a: number; // 0..1
-}
+type Hsva = Hsv & { a: number }; // a: 0..1
 
-const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 const hex2 = (n: number) => clamp(Math.round(n), 0, 255).toString(16).padStart(2, '0').toUpperCase();
-
-function hsvToRgb({ h, s, v }: Hsva): [number, number, number] {
-  const f = (n: number) => {
-    const k = (n + h / 60) % 6;
-    return v - v * s * Math.max(0, Math.min(k, 4 - k, 1));
-  };
-  return [f(5) * 255, f(3) * 255, f(1) * 255];
-}
-
-function rgbToHsv(r: number, g: number, b: number): Omit<Hsva, 'a'> {
-  const rn = r / 255;
-  const gn = g / 255;
-  const bn = b / 255;
-  const max = Math.max(rn, gn, bn);
-  const d = max - Math.min(rn, gn, bn);
-  let h = 0;
-  if (d !== 0) {
-    if (max === rn) h = ((gn - bn) / d) % 6;
-    else if (max === gn) h = (bn - rn) / d + 2;
-    else h = (rn - gn) / d + 4;
-  }
-  return { h: (h * 60 + 360) % 360, s: max === 0 ? 0 : d / max, v: max };
-}
 
 /** «#RGB», «#RRGGBB» o «#RRGGBBAA» → HSVA; null si no es un color. */
 function parseHexColor(value: string): Hsva | null {

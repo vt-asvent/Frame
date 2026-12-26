@@ -120,6 +120,16 @@ interface WeekRow {
 
 const dayStamp = (d: Date): number => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
+/** Las tareas culminadas, con su momento y si llegaron a tiempo (`null`: no tenían plazo). Por día natural: culminar el mismo día del plazo es llegar a tiempo. */
+function* finished(snapshot: TelemetrySnapshot) {
+  for (const task of snapshot.archivedTasks ?? []) {
+    const done = new Date(task.archivedAt ?? '');
+    if (Number.isNaN(done.getTime())) continue;
+    const due = new Date(task.dueDate ?? '');
+    yield { task, done, onTime: Number.isNaN(due.getTime()) ? null : dayStamp(done) <= dayStamp(due) };
+  }
+}
+
 /**
  * Las últimas semanas del estudiante, recalculadas desde sus datos locales. Al
  * salir de lo guardado en el equipo (y no de lo que se fue enviando), el
@@ -161,20 +171,14 @@ function buildWeeks(snapshot: TelemetrySnapshot, currentWeek: string, weekTasksF
     }
   }
 
-  for (const task of snapshot.archivedTasks ?? []) {
-    const done = new Date(task.archivedAt ?? '');
-    if (Number.isNaN(done.getTime())) continue;
+  for (const { task, done, onTime } of finished(snapshot)) {
     const week = mondayOf(done);
     if (week < oldestWeek) continue;
     const row = rowOf(week);
     row.tasks += 1;
     if (task.priority === 'Alta') row.tasks_high += 1;
-    const due = task.dueDate ? new Date(task.dueDate) : null;
-    if (due && !Number.isNaN(due.getTime())) {
-      row.tasks_with_due += 1;
-      // Por día natural: culminar el mismo día del plazo es llegar a tiempo.
-      if (dayStamp(done) <= dayStamp(due)) row.tasks_on_time += 1;
-    }
+    if (onTime !== null) row.tasks_with_due += 1;
+    if (onTime) row.tasks_on_time += 1;
   }
 
   // Constancia de hábitos por semana: marcas hechas / marcas posibles.
@@ -271,19 +275,14 @@ function buildDays(snapshot: TelemetrySnapshot): DayRow[] {
     }
   }
 
-  for (const task of snapshot.archivedTasks ?? []) {
-    const done = new Date(task.archivedAt ?? '');
-    if (Number.isNaN(done.getTime())) continue;
+  for (const { task, onTime } of finished(snapshot)) {
     const day = localDateOf(task.archivedAt);
     if (!day || day < oldestKey) continue;
     const row = rowOf(day);
     row.t += 1;
     if (task.priority === 'Alta') row.th += 1;
-    const due = task.dueDate ? new Date(task.dueDate) : null;
-    if (due && !Number.isNaN(due.getTime())) {
-      row.td += 1;
-      if (dayStamp(done) <= dayStamp(due)) row.to += 1;
-    }
+    if (onTime !== null) row.td += 1;
+    if (onTime) row.to += 1;
   }
 
   // Hábitos: van en los días con fila o con alguna marca. Los que tocaban en los días vacíos de antes se suman al siguiente:

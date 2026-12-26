@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { LoaderCircle, TriangleAlert, WifiOff } from 'lucide-react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { Button } from '@/components/ui/button';
+import { useOnline } from '@/hooks/use-online';
 import { isCovered, onCovered } from '@/lib/covers';
 import { activeProfileId } from '@/lib/profile-scope';
 import { tr } from '@/lib/i18n';
@@ -26,21 +27,6 @@ import { tr } from '@/lib/i18n';
  */
 let lastSeq = 0;
 const nextSeq = (): number => (lastSeq = Math.max(lastSeq + 0.001, performance.timeOrigin + performance.now()));
-
-function useOnline(): boolean {
-  const [online, setOnline] = useState(() => navigator.onLine);
-  useEffect(() => {
-    const up = () => setOnline(true);
-    const down = () => setOnline(false);
-    window.addEventListener('online', up);
-    window.addEventListener('offline', down);
-    return () => {
-      window.removeEventListener('online', up);
-      window.removeEventListener('offline', down);
-    };
-  }, []);
-  return online;
-}
 
 const SERVICE_LABEL: Record<GoogleEmbedProps['kind'], string> = {
   gmail: 'Gmail',

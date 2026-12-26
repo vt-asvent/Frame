@@ -1,10 +1,9 @@
-import { useMemo, useState } from 'react';
-import { ArrowLeft, Check, Layers, ListChecks, Search } from 'lucide-react';
+import { useMemo } from 'react';
+import { ArrowLeft, Check, ListChecks } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useCourse } from '@/context/CourseContext';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { PickCard, groupImageKeys, useSubjectGroups } from '@/components/courses/SubjectPicker';
+import { PickCard, SpaceCard, SubjectSearch, grid, useSubjectSearch } from '@/components/courses/SubjectPicker';
 import type { Course, Task } from '@/types';
 import { tr } from '@/lib/i18n';
 
@@ -101,20 +100,10 @@ export function SessionSubjectPicker({
   title?: string;
   className?: string;
 }) {
-  const { courses, tasks } = useCourse();
-  const groups = useSubjectGroups();
-  const [search, setSearch] = useState('');
-  const [openGroup, setOpenGroup] = useState<string | null>(null);
-
+  const { tasks } = useCourse();
+  const { groups, search, setSearch, needle, searchResults, setOpenSpace, current: open, hasCourses } = useSubjectSearch();
   const single = groups.length === 1 ? groups[0] : null;
-  const current = single ?? groups.find((group) => group.id === openGroup) ?? null;
-  const hasCourses = (courses?.length ?? 0) > 0;
-
-  const needle = search.trim().toLowerCase();
-  const searchResults = useMemo(
-    () => (needle === '' ? [] : (courses ?? []).filter((course) => course.name.toLowerCase().includes(needle))),
-    [courses, needle]
-  );
+  const current = single ?? open;
 
   /** Tareas pendientes con tiempo estimado, por asignatura. */
   const advanceable = useMemo(() => {
@@ -165,7 +154,6 @@ export function SessionSubjectPicker({
     (course) => chosen.has(course.id) && (advanceable.get(course.id)?.length ?? 0) > 0
   );
   const showBack = needle === '' && current !== null && single === null;
-  const grid = 'grid grid-cols-2 items-start gap-2 sm:grid-cols-3';
 
   return (
     <div className={cn('space-y-3', className)}>
@@ -176,7 +164,7 @@ export function SessionSubjectPicker({
               size="icon"
               variant="ghost"
               className="h-6 w-6 shrink-0 text-muted-foreground hover:text-primary android:h-8 android:w-8"
-              onClick={() => setOpenGroup(null)}
+              onClick={() => setOpenSpace(null)}
               title={tr('Volver a las colecciones')}
               aria-label={tr('Volver a las colecciones')}
             >
@@ -190,17 +178,7 @@ export function SessionSubjectPicker({
             </span>
           )}
         </p>
-        {hasCourses && (
-          <div className="relative w-full sm:w-48">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder={tr('Buscar…')}
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              className="h-8 border-primary/60 bg-card pl-8 text-xs"
-            />
-          </div>
-        )}
+        {hasCourses && <SubjectSearch value={search} onChange={setSearch} />}
       </div>
 
       {!hasCourses ? (
@@ -210,26 +188,9 @@ export function SessionSubjectPicker({
       ) : visibleCourses === null ? (
         /* --- Paso 1: las colecciones --- */
         <div className={grid}>
-          {groups.map((group) => {
-            const marked = group.courses.filter((course) => chosen.has(course.id)).length;
-            return (
-              <div key={group.id} className="relative">
-                <PickCard
-                  title={group.name}
-                  imageKeys={groupImageKeys(group)}
-                  subtitle={
-                    marked > 0
-                      ? tr('{marked} de {length} marcadas', { marked, length: group.courses.length })
-                      : `${group.courses.length} ${group.courses.length === 1 ? tr('asignatura') : tr('asignaturas', { n: group.courses.length })}`
-                  }
-                  onSelect={() => setOpenGroup(group.id)}
-                />
-                <span className="pointer-events-none absolute left-2 top-2 flex h-5 w-5 items-center justify-center rounded-full bg-background/70 backdrop-blur">
-                  <Layers className={cn('h-3 w-3', marked > 0 ? 'text-primary' : 'text-muted-foreground')} />
-                </span>
-              </div>
-            );
-          })}
+          {groups.map((group) => (
+            <SpaceCard key={group.id} group={group} marked={group.courses.filter((course) => chosen.has(course.id)).length} onSelect={() => setOpenSpace(group.id)} />
+          ))}
         </div>
       ) : visibleCourses.length === 0 ? (
         <p className="rounded-lg border border-dashed py-6 text-center text-sm text-muted-foreground">

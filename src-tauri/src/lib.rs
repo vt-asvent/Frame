@@ -1426,6 +1426,7 @@ pub fn run() {
     // Las pruebas con el .exe usan otra identidad: otra carpeta de datos y otro
     // cerrojo. Así conviven con la Frame abierta de quien las lanza.
     let mut context: tauri::Context = tauri::generate_context!();
+    comun::interfaz::poner(&mut context, include_bytes!("../../interfaz/interfaz.bin"));
     if let Some(id) = std::env::var("FRAME_IDENTIDAD").ok().filter(|id| id.starts_with("com.frame.app.")) {
         context.config_mut().identifier = id;
     }
@@ -1526,9 +1527,6 @@ pub fn run() {
             // Tal como se cerró (1.7.3): tamaño, posición, maximizada o
             // pantalla completa. Nace oculta y aquí se muestra ya colocada.
             window_state::restore(&window);
-            if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/taskbar.png")) {
-                let _ = window.set_icon(icon);
-            }
             if let Ok(hwnd) = window.hwnd() {
                 set_titlebar_icon(hwnd.0 as isize);
             }
@@ -1585,21 +1583,15 @@ pub fn run() {
         });
 }
 
-/// Icono pequeño de la barra de título (1.7.6): el mismo logo con margen, para
-/// que no se vea más grande que el texto «Frame». La barra de tareas sigue con
-/// el icono sin margen (`set_icon` pone los dos; este reemplaza solo el pequeño).
+/// Icono pequeño de la barra de título (1.7.6): el mismo logo con margen, para que no se vea más grande que el texto
+/// «Frame». La barra de tareas sigue con el del programa, sin margen.
 fn set_titlebar_icon(hwnd: isize) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{CreateIcon, SendMessageW, ICON_SMALL, WM_SETICON};
-    let Ok(image) = tauri::image::Image::from_bytes(include_bytes!("../icons/titlebar.png")) else { return };
-    let (w, h) = (image.width() as i32, image.height() as i32);
-    // CreateIcon quiere BGRA; la máscara AND va vacía (manda el alfa).
-    let mut bgra = image.rgba().to_vec();
-    for px in bgra.chunks_exact_mut(4) {
-        px.swap(0, 2);
-    }
-    let mask = vec![0u8; ((w + 15) / 16 * 2 * h) as usize];
+    use windows_sys::Win32::UI::WindowsAndMessaging::{CreateIconFromResourceEx, SendMessageW, ICON_SMALL, LR_DEFAULTCOLOR, WM_SETICON};
+    // Windows lee un PNG tal cual, como los que lleva dentro cualquier icono.
+    let png = include_bytes!("../icons/titlebar.png");
+    // SAFETY: los bytes viven lo que el programa, y Windows los copia; 0x30000 es la única versión que hay de este formato.
     unsafe {
-        let icon = CreateIcon(std::ptr::null_mut(), w, h, 1, 32, mask.as_ptr(), bgra.as_ptr());
+        let icon = CreateIconFromResourceEx(png.as_ptr(), png.len() as u32, 1, 0x0003_0000, 64, 64, LR_DEFAULTCOLOR);
         if !icon.is_null() {
             SendMessageW(hwnd as _, WM_SETICON, ICON_SMALL as usize, icon as isize);
         }
