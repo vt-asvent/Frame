@@ -4,7 +4,7 @@
 // lib/music-import, data/files, data/move-files, lib/telemetry, lib/supabase/client y lib/nube.
 
 interface Probe {
-  /** Lo que contesta el núcleo nativo a `playlist_page`. */
+  /** Lo que contesta el núcleo nativo a `web_page`. */
   page: (url: string, body: string | null) => { url: string; status: number; body: string };
   /** Los archivos guardados (el índice de lo descargado). */
   images: Map<string, string>;
@@ -26,7 +26,10 @@ const probe = (globalThis as unknown as { __lista: Probe }).__lista;
 export const isTauri = () => true;
 
 export async function invoke<T>(command: string, args: { url: string; body?: string | null }): Promise<T> {
-  if (command === 'playlist_page') return probe.page(args.url, args.body ?? null) as T;
+  if (command === 'web_page') {
+    const { url, status, body } = probe.page(args.url, args.body ?? null);
+    return [url, status, body] as T;
+  }
   throw new Error(`comando sin simular: ${command}`);
 }
 

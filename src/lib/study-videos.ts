@@ -9,6 +9,8 @@
 // ============================================================
 
 import { imageUrl, saveImage } from '@/data/images';
+import { blobToDataUrl } from '@/lib/data-url';
+import { webPage } from '@/lib/web-page';
 import { activeProfileId } from '@/lib/active-profile';
 import { safeWrite } from '@/lib/safe-storage';
 import type { StudyVideo } from '@/types';
@@ -49,10 +51,7 @@ const inFlight = new Map<string, Promise<string | null>>();
 /**
  * Miniatura del vídeo, guardada en el equipo.
  *
- * Cargarla directamente desde i.ytimg.com fallaba en el motor web de Windows
- * (la tarjeta se quedaba sin portada aunque hubiera internet). Ahora la baja
- * el núcleo nativo, sin restricciones del navegador, y se guarda: la segunda
- * vez aparece al instante y también sin conexión.
+ * Se baja una vez y se guarda: después aparece al instante y también sin conexión.
  */
 export function cachedVideoThumbnail(id: string): Promise<string | null> {
   const running = inFlight.get(id);
@@ -61,12 +60,12 @@ export function cachedVideoThumbnail(id: string): Promise<string | null> {
     const who = activeProfileId();
     const stored = imageUrl(thumbKey(id), who);
     if (stored) return stored;
-    const { invoke, isTauri } = await import('@tauri-apps/api/core');
-    if (!isTauri()) return null;
     for (const size of ['mqdefault', 'hqdefault', 'default']) {
       try {
-        const dataUrl = await invoke<string>('http_get_data_url', { url: `https://i.ytimg.com/vi/${id}/${size}.jpg` });
-        if (dataUrl.startsWith('data:image/')) {
+        const resp = await fetch(`https://i.ytimg.com/vi/${id}/${size}.jpg`);
+        const picture = await resp.blob();
+        if (resp.ok && picture.type.startsWith('image/')) {
+          const dataUrl = await blobToDataUrl(picture);
           await saveImage(thumbKey(id), dataUrl, { who }).catch(() => undefined);
           return dataUrl;
         }
@@ -124,25 +123,18 @@ export interface YoutubeVideoInfo {
   duration: number;
 }
 
-/**
- * Ficha de un vídeo: título y canal salen del oEmbed público de YouTube; la
- * duración, de la propia página del vídeo (si no aparece, queda en 0).
- * Las peticiones van por el núcleo nativo (el motor web no puede: CORS).
- */
+/** Título y canal de un vídeo, de su ficha pública (oEmbed). */
+export async function youtubeCard(id: string): Promise<{ title: string; uploader: string }> {
+  const resp = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(videoWatchUrl(id))}`);
+  const { title, author_name } = (await resp.json()) as { title?: string; author_name?: string };
+  return { title: title?.trim() || tr('Vídeo de YouTube'), uploader: author_name?.trim() || '' };
+}
+
+/** Lo mismo y su duración, que solo dice la propia página del vídeo (si no aparece, queda en 0). */
 export async function readYoutubeVideo(id: string): Promise<YoutubeVideoInfo> {
-  const { invoke } = await import('@tauri-apps/api/core');
-  const watch = videoWatchUrl(id);
-  const oembed = JSON.parse(
-    await invoke<string>('http_get_text', { url: `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(watch)}` })
-  ) as { title?: string; author_name?: string };
-  let duration = 0;
-  try {
-    const page = await invoke<string>('http_get_text', { url: watch });
-    duration = Number(page.match(/"lengthSeconds":"(\d+)"/)?.[1] ?? 0) || 0;
-  } catch {
-    /* la duración es un extra */
-  }
-  return { id, title: oembed.title?.trim() || tr('Vídeo de YouTube'), uploader: oembed.author_name?.trim() || '', duration };
+  const card = await youtubeCard(id);
+  const page = await webPage(videoWatchUrl(id)).catch(() => null); // la duración es un extra
+  return { id, ...card, duration: Number(page?.body.match(/"lengthSeconds":"(\d+)"/)?.[1] ?? 0) || 0 };
 }
 
 /** Identificador de YouTube dentro de una URL de vídeo. */

@@ -3,15 +3,11 @@
 // Cadena de 3 proveedores gratuitos y SIN clave de API, con caché en
 // localStorage y fallback a coordenadas formateadas.
 //
-// Las peticiones salen por Rust (http_get_text) cuando la app corre en
-// Tauri: evita CORS,
-// filtros del WebView y el bloqueo por User-Agent de Nominatim, que
-// responde 403 a los User-Agent de navegador.
+// Los tres dejan que se los pida la propia página.
 //
 // Open-Meteo NO ofrece geocodificación inversa (su /v1/reverse responde
 // 404): su API de geocoding es sólo búsqueda por nombre.
 // ============================================================
-import { invoke, isTauri } from '@tauri-apps/api/core';
 import { decimalText, getLang } from '@/lib/i18n';
 
 export type GeoSource = 'bigdatacloud' | 'photon' | 'nominatim' | 'ip' | 'manual' | 'coords';
@@ -32,31 +28,10 @@ interface ResolvedPlaceName {
 
 const TIMEOUT_MS = 7000;
 
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([
-    promise,
-    new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('timeout')), ms);
-    }),
-  ]).finally(() => clearTimeout(timer));
-}
-
-/** GET JSON: por Rust dentro de Tauri (sin CORS), por fetch en el navegador. */
 async function getJson(url: string): Promise<any> {
-  if (isTauri()) {
-    const text = await withTimeout(invoke<string>('http_get_text', { url }), TIMEOUT_MS);
-    return JSON.parse(text);
-  }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  try {
-    const resp = await fetch(url, { signal: controller.signal });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    return await resp.json();
-  } finally {
-    clearTimeout(timer);
-  }
+  const resp = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  return resp.json();
 }
 
 function clean(value: unknown): string | undefined {
@@ -126,9 +101,8 @@ async function fromPhoton(lat: number, lon: number): Promise<ResolvedPlaceName |
   };
 }
 
-// ---------- Proveedor 3: Nominatim (sólo vía Rust: exige User-Agent identificable) ----------
+// ---------- Proveedor 3: Nominatim (datos OpenStreetMap) ----------
 async function fromNominatim(lat: number, lon: number): Promise<ResolvedPlaceName | null> {
-  if (!isTauri()) return null; // desde el WebView responde 403 Forbidden
   const params = new URLSearchParams({
     format: 'jsonv2',
     lat: String(lat),

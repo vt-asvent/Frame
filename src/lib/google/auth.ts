@@ -216,7 +216,7 @@ async function authorize({ scopes, prompt, loginHint, offline }: AuthorizeOption
     if (cb.state !== state) throw new Error(tr('Estado OAuth inválido (posible intento de suplantación).'));
     if (!cb.code) throw new Error(tr('Google no devolvió un código de autorización.'));
 
-    // 4. Intercambiar el código por tokens (en el proceso nativo).
+    // 4. Intercambiar el código por tokens.
     const form: Record<string, string> = {
       client_id: CLIENT_ID,
       code: cb.code,
@@ -226,11 +226,19 @@ async function authorize({ scopes, prompt, loginHint, offline }: AuthorizeOption
     };
     if (CLIENT_SECRET) form.client_secret = CLIENT_SECRET;
 
-    const json = await invoke<any>('google_token_request', { form });
+    const json = await requestTokens(form);
 
     return { accessToken: json.access_token, idToken: json.id_token, refreshToken: json.refresh_token, expiresIn: json.expires_in, scope: String(json.scope ?? '') };
   }
   throw new Error(lastError || tr('No se pudo iniciar la escucha OAuth local.'));
+}
+
+/** Un código o un permiso de renovación, por sus tokens. El error lleva el código de Google: con «invalid_grant» se sabe que retiró el permiso. */
+async function requestTokens(form: Record<string, string>): Promise<any> {
+  const resp = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', body: new URLSearchParams(form), cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(25_000) });
+  const json = await resp.json();
+  if (!resp.ok) throw new Error(`${json.error ?? ''}: ${json.error_description ?? ''}`);
+  return json;
 }
 
 /** Perfil de la cuenta dueña de un access token. */
@@ -291,7 +299,7 @@ export async function refreshGoogleAccess(refreshToken: string): Promise<{ acces
   if (!CLIENT_ID) throw new Error(tr('Falta VITE_GOOGLE_CLIENT_ID en el archivo .env.'));
   const form: Record<string, string> = { client_id: CLIENT_ID, refresh_token: refreshToken, grant_type: 'refresh_token' };
   if (CLIENT_SECRET) form.client_secret = CLIENT_SECRET;
-  const json = await invoke<any>('google_token_request', { form });
+  const json = await requestTokens(form);
   return { accessToken: json.access_token, expiresAt: Date.now() + (json.expires_in ?? 3600) * 1000 };
 }
 

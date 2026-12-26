@@ -1,5 +1,6 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { isTauri } from '@tauri-apps/api/core';
 import { getLang, tr } from '@/lib/i18n';
+import { webPage, youtubeData } from '@/lib/web-page';
 import { watchUrl, youtubeId, type CsvSong } from '@/lib/extensions/yt-mp3';
 
 // ============================================================
@@ -7,8 +8,7 @@ import { watchUrl, youtubeId, type CsvSong } from '@/lib/extensions/yt-mp3';
 // lista (o de un álbum, una canción o un vídeo) y sus canciones quedan como
 // si vinieran de un CSV, sin abrir el navegador ni exportar nada. Solo se lee
 // lo que el servicio enseña a cualquiera, sin cuenta ni llave de nadie, desde
-// el núcleo nativo (comando `playlist_page`, sin CORS y con una lista cerrada
-// de servicios):
+// el núcleo nativo (`webPage`, sin CORS y con una lista cerrada de servicios):
 //
 //   · Spotify: la página para insertar la lista en una web. Enseña hasta 100
 //     canciones; para las más largas, su CSV (Exportify). Leer más allá pide
@@ -170,7 +170,7 @@ function resolve(text: string): Target | string {
 
 async function page(url: string, body?: unknown): Promise<Page> {
   try {
-    return await invoke<Page>('playlist_page', { url, body: body === undefined ? null : JSON.stringify(body) });
+    return await webPage(url, body);
   } catch {
     return fail(tr('No se pudo leer la lista. Revisa la conexión e inténtalo de nuevo.'));
   }
@@ -448,13 +448,7 @@ async function youtube(list: string, video: string | undefined, limit: number): 
     return fail(tr('YouTube pide aceptar sus condiciones antes de enseñar la lista, y Frame no puede hacerlo por ti. Añade los vídeos desde YouTube, aquí arriba, o usa un CSV.'));
   }
   if (res.status === 404) return video ? youtubeVideo(video) : notFound();
-  const raw = res.body.match(/ytInitialData\s*=\s*(\{[\s\S]+?\});\s*<\/script>/)?.[1];
-  let data: Json = null;
-  try {
-    data = raw ? JSON.parse(raw) : null;
-  } catch {
-    /* abajo */
-  }
+  const data: Json = youtubeData(res.body);
   if (!data) return video ? youtubeVideo(video) : unreadable('youtube');
   let { videos, next } = videoList(data);
   if (videos.length === 0) {

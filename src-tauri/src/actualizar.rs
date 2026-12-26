@@ -1,10 +1,24 @@
 //! La versión nueva de Frame. `latest.json` dice cuál es; el instalador se baja, se comprueba que lo firmó Asvent y se lanza
 //! en silencio: Frame se cierra y él la vuelve a abrir. Las direcciones y la llave son las de `tauri.conf.json`.
 
-use crate::red;
+use comun::red;
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{ipc::Channel, AppHandle};
+
+/// ¿Lo firmó quien tiene esta llave? (minisign; las dos, como las escribe Tauri)
+pub fn firmado(bytes: &[u8], firma: &str, llave: &str) -> bool {
+    use base64::Engine as _;
+    let texto = |b64: &str| String::from_utf8(base64::engine::general_purpose::STANDARD.decode(b64.trim()).ok()?).ok();
+    let firma = texto(firma).and_then(|t| minisign_verify::Signature::decode(&t).ok());
+    let llave = texto(llave).and_then(|t| minisign_verify::PublicKey::decode(&t).ok());
+    matches!((firma, llave), (Some(firma), Some(llave)) if llave.verify(bytes, &firma, true).is_ok())
+}
+
+/// Lo que espera a la red, sin ocupar el hilo de la app.
+pub async fn aparte<T: Send + 'static>(hacer: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(hacer).await.map_err(|e| e.to_string())?
+}
 
 struct Nueva {
     version: String,
@@ -28,14 +42,16 @@ fn numeros(version: &str) -> Option<[u32; 3]> {
 #[tauri::command]
 pub async fn update_find(app: AppHandle) -> Result<Option<serde_json::Value>, String> {
     let direcciones = app.config().plugins.0["updater"]["endpoints"].clone();
-    red::en_segundo_plano(move || {
+    aparte(move || {
         let mut fallo = String::new();
         for url in direcciones.as_array().into_iter().flatten().filter_map(|u| u.as_str()) {
-            let indice = match red::pedir(&red::Pedido { plazo: Duration::from_secs(20), ..red::Pedido::nuevo(url, &red::GITHUB) }, &mut |_, _| ()) {
-                Ok(r) if r.estado == 200 => r.cuerpo,
-                Ok(r) => { fallo = format!("HTTP {}", r.estado); continue }
+            let mut indice = Vec::new();
+            let pedido = red::Pedido { url, sitios: &red::GITHUB, cabeceras: &[], cuerpo: None, tope: 1 << 20, plazo: Duration::from_secs(20) };
+            match red::pedir(&pedido, &mut |_, trozo, _| Ok(indice.extend_from_slice(trozo))) {
+                Ok((200, _)) => {}
+                Ok((estado, _)) => { fallo = format!("HTTP {estado}"); continue }
                 Err(e) => { fallo = e; continue }
-            };
+            }
             let Ok(indice) = serde_json::from_slice::<serde_json::Value>(&indice) else { fallo = "índice ilegible".into(); continue };
             let version = indice["version"].as_str().unwrap_or_default().trim_start_matches('v');
             let pieza = &indice["platforms"]["windows-x86_64"];
@@ -59,12 +75,12 @@ pub async fn update_find(app: AppHandle) -> Result<Option<serde_json::Value>, St
 
 /// Baja la que se encontró. Avisa de cuánto lleva y de cuánto es; si la firma no cuadra, no queda nada.
 #[tauri::command]
-pub async fn update_download(app: AppHandle, avance: Channel<(usize, Option<usize>)>) -> Result<(), String> {
+pub async fn update_download(app: AppHandle, avance: Channel<(u64, Option<u64>)>) -> Result<(), String> {
     let (url, firma) = nueva().as_ref().map(|n| (n.url.clone(), n.firma.clone())).ok_or("No hay versión que bajar")?;
     let llave = app.config().plugins.0["updater"]["pubkey"].as_str().unwrap_or_default().to_string();
-    red::en_segundo_plano(move || {
-        let bytes = red::de_github(&url, 200 << 20, Duration::from_secs(3600), &mut |van, total| drop(avance.send((van, total))))?;
-        if !red::firmado(&bytes, &firma, &llave) {
+    aparte(move || {
+        let bytes = red::a_la_memoria(&url, 200 << 20, Duration::from_secs(3600), &mut |van, total| drop(avance.send((van, total))))?;
+        if !firmado(&bytes, &firma, &llave) {
             return Err("signature".into());
         }
         match nueva().as_mut().filter(|n| n.url == url) {

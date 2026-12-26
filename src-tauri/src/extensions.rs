@@ -12,7 +12,9 @@
 //!   con DPAPI, atadas al usuario de Windows: copiadas a otro equipo o a otra
 //!   cuenta de Windows no sirven.
 
-use crate::{red, walk_music, PickedSource, MAX_PICKED, PICKED};
+use crate::actualizar::{aparte, firmado};
+use crate::{walk_music, PickedSource, MAX_PICKED, PICKED};
+use comun::red;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
@@ -248,7 +250,7 @@ const APP_KEYS: [&str; 1] = [
     "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ0Q0Q1MDI4NzIwRDYwNEMKUldSTVlBMXlLRkROMUVIMGlzYjVydUZIM1RubUdqRHNUT25DNVdpbFA0N3BrT2dTNmt4TFpqRUEK",
 ];
 /// Un instalador más grande que esto no es el de un motor.
-const MAX_INSTALLER: usize = 400 * 1024 * 1024;
+const MAX_INSTALLER: u64 = 400 * 1024 * 1024;
 
 /// `Carpeta/programa.exe` dentro de %LOCALAPPDATA% (sin «..» ni rutas absolutas).
 fn app_exe(exe: &str) -> Result<PathBuf, String> {
@@ -281,7 +283,7 @@ fn installer_of(updates: &str) -> Result<(String, Vec<u8>), String> {
     if !github(updates) {
         return Err("El índice de versiones del programa no es de confianza.".into());
     }
-    let index = red::de_github(updates, 1 << 20, Duration::from_secs(60), &mut |_, _| ())?;
+    let index = red::a_la_memoria(updates, 1 << 20, Duration::from_secs(60), &mut |_, _| ())?;
     let index: serde_json::Value = serde_json::from_slice(&index).map_err(|e| e.to_string())?;
     let version = index["version"].as_str().unwrap_or_default().trim_start_matches('v').to_string();
     let platform = &index["platforms"]["windows-x86_64"];
@@ -291,8 +293,8 @@ fn installer_of(updates: &str) -> Result<(String, Vec<u8>), String> {
     if !github(url) || version.is_empty() || !version.chars().all(|c| c.is_ascii_digit() || c == '.') {
         return Err("La versión publicada del programa no es de confianza.".into());
     }
-    let bytes = red::de_github(url, MAX_INSTALLER, Duration::from_secs(900), &mut |_, _| ())?;
-    if !APP_KEYS.iter().any(|key| red::firmado(&bytes, signature, key)) {
+    let bytes = red::a_la_memoria(url, MAX_INSTALLER, Duration::from_secs(900), &mut |_, _| ())?;
+    if !APP_KEYS.iter().any(|key| firmado(&bytes, signature, key)) {
         return Err("La firma del instalador no es válida: no se instaló nada.".into());
     }
     Ok((version, bytes))
@@ -304,7 +306,7 @@ fn installer_of(updates: &str) -> Result<(String, Vec<u8>), String> {
 /// otra si la instalación en silencio no sale. Nunca un enlace crudo al navegador.
 #[tauri::command]
 pub async fn ext_app_download_installer(app: tauri::AppHandle, updates: String, name: String) -> Result<String, String> {
-    let (version, bytes) = red::en_segundo_plano(move || installer_of(&updates)).await?;
+    let (version, bytes) = aparte(move || installer_of(&updates)).await?;
     let dir = app.path().download_dir().map_err(|e| e.to_string())?;
     let label: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == ' ' || *c == '-').take(40).collect();
     let label = if label.trim().is_empty() { "Programa".to_string() } else { label.trim().to_string() };
@@ -359,7 +361,7 @@ pub async fn ext_app_install(updates: String, exe: String, args: Vec<String>) ->
         return Err("store".into());
     }
     app_exe(&exe)?;
-    let (version, bytes) = red::en_segundo_plano(move || installer_of(&updates)).await?;
+    let (version, bytes) = aparte(move || installer_of(&updates)).await?;
     let dir = std::env::temp_dir().join("frame-ext-app");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let installer = dir.join(format!("setup-{version}.exe"));

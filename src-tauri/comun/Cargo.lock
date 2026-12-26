@@ -276,9 +276,11 @@ name = "comun"
 version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
+ "jni",
  "libc",
  "serde_json",
  "tauri",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

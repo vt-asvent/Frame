@@ -1,7 +1,7 @@
 [package]
 name = "comun"
 version = "1.0.0"
-description = "Lo que comparten Frame para Windows y para Android por debajo de la interfaz: dónde se guarda el trabajo de cada persona, y el reloj."
+description = "Lo que comparten Frame para Windows y para Android por debajo de la interfaz: dónde se guarda el trabajo de cada persona, cómo se pide algo por internet, y el reloj."
 edition = "2021"
 publish = false
 
@@ -20,3 +20,7 @@ libc = "0.2"
 # `get_webview`: hablarle a una página cuando su ventana lleva varias dentro. Frame para Windows ya lo activa.
 [target.'cfg(windows)'.dependencies]
 tauri = { version = "2", optional = true, default-features = false, features = ["unstable"] }
+windows-sys = { version = "0.61", features = ["Win32_Networking_WinHttp"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
