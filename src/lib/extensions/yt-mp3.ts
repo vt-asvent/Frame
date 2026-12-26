@@ -18,6 +18,12 @@
 //   /fetch  { url, method?, headers?, body?, binary? } → { status, text } | { status, mime, base64 } (servicios de letras y portadas)
 // ============================================================
 
+import { WHOLE_NAMES } from '@/lib/artist-names';
+import { talk, type EngineReply } from '@/lib/extensions/engine-talk';
+import { IS_ANDROID } from '@/lib/platform';
+
+export { EngineTimeout } from '@/lib/extensions/engine-timeout';
+
 export interface EngineVideo {
   id: string;
   url: string;
@@ -152,61 +158,29 @@ export const thumbnailUrl = (id: string) => `https://i.ytimg.com/vi/${id}/mqdefa
 // Cliente
 // ------------------------------------------------------------
 
-/**
- * El programa está, pero no contestó en su plazo (una búsqueda lenta, YouTube
- * que no responde). No es lo mismo que no estar: eso es un `TypeError` de `fetch`.
- */
-export class EngineTimeout extends Error {
-  constructor() {
-    super('timeout');
-    this.name = 'EngineTimeout';
+const textOf = (reply: EngineReply): string => new TextDecoder().decode(reply.bytes);
+/** Lo que dice al fallar; si no contestó JSON, vale el estado. */
+const problemOf = (reply: EngineReply): Error => {
+  let message = '';
+  try {
+    message = (JSON.parse(textOf(reply)) as { error?: string })?.error ?? '';
+  } catch {
+    /* sin JSON */
   }
-}
+  return new Error(message || `HTTP ${reply.status}`);
+};
 
 export class EngineClient {
   constructor(private readonly page: string) {}
 
-  private url(path: string): string {
-    return new URL(path, this.page).toString();
-  }
-
-  /**
-   * Pide algo al programa y lee la respuesta ENTERA dentro del plazo: si se
-   * queda a medias (el programa se colgó mientras contestaba), también corta.
-   */
-  private async post<T>(path: string, body: unknown, timeoutMs: number, read: (response: Response) => Promise<T>): Promise<T> {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  private async call<T>(path: string, body: unknown = {}, timeoutMs = 60_000): Promise<T> {
+    const reply = await talk(this.page, path, body, timeoutMs);
+    if (!reply.ok) throw problemOf(reply);
     try {
-      const response = await fetch(this.url(path), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        cache: 'no-store',
-        signal: controller.signal,
-      });
-      return await read(response);
-    } catch (error) {
-      if (controller.signal.aborted) throw new EngineTimeout();
-      throw error;
-    } finally {
-      window.clearTimeout(timer);
+      return JSON.parse(textOf(reply)) as T;
+    } catch {
+      return {} as T;
     }
-  }
-
-  private call<T>(path: string, body: unknown = {}, timeoutMs = 60_000): Promise<T> {
-    return this.post(path, body, timeoutMs, async (response) => {
-      // (Si el cuerpo no es JSON, vale el estado; si se cortó a medias, lo dice `post`.)
-      const text = await response.text();
-      let data = {} as T & { error?: string };
-      try {
-        data = JSON.parse(text) as T & { error?: string };
-      } catch {
-        /* sin JSON */
-      }
-      if (!response.ok) throw new Error(data?.error || `HTTP ${response.status}`);
-      return data;
-    });
   }
 
   /** ¿Está abierto y deja hablar a Frame? */
@@ -264,21 +238,14 @@ export class EngineClient {
   resume = (id: number) => this.call('/resume', { id }, 8000);
   cancel = (id: number) => this.call('/cancel', { id }, 8000);
 
-  /** El archivo terminado de un trabajo, tal cual. */
-  /** Frame ya guardó la canción. En Windows el programa conserva la suya: es la que la persona ve en su carpeta. */
-  forget = async (_id: number): Promise<void> => undefined;
-  /** `size` (lo que el programa dijo que pesa) solo lo usa Android, que pone tope a lo que recibe. */
-  file(id: number, _size?: number): Promise<ArrayBuffer> {
-    return this.post('/file', { id }, 120_000, async (response) => {
-      if (response.ok) return response.arrayBuffer();
-      let message = '';
-      try {
-        message = (JSON.parse(await response.text()) as { error?: string })?.error ?? '';
-      } catch {
-        /* sin JSON */
-      }
-      throw new Error(message || `HTTP ${response.status}`);
-    });
+  /** Frame ya guardó la canción. En Android la copia del programa sobra; en Windows es la que la persona ve en su carpeta. */
+  forget = (id: number): Promise<unknown> => (IS_ANDROID ? this.call('/forget', { id }, 8000) : Promise.resolve());
+
+  /** El archivo terminado de un trabajo, tal cual. `size`: lo que el programa dijo que pesa. */
+  async file(id: number, size?: number): Promise<ArrayBuffer> {
+    const reply = await talk(this.page, '/file', { id }, 120_000, size || null);
+    if (!reply.ok) throw problemOf(reply);
+    return reply.bytes;
   }
 
   /** Texto de un servicio de letras o portadas, a través del programa (sin CORS). */
@@ -394,22 +361,6 @@ const norm = (s: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 
-/** Artistas con coma en el nombre: no son una lista de artistas. */
-const COMMA_NAMES = [
-  'tyler, the creator',
-  'earth, wind & fire',
-  'earth, wind and fire',
-  'crosby, stills, nash & young',
-  'crosby, stills & nash',
-  'emerson, lake & palmer',
-  'blood, sweat & tears',
-  'peter, paul and mary',
-  'peter, paul & mary',
-  'dave dee, dozy, beaky, mick & tich',
-  'now, now',
-  'hey, violet',
-];
-
 /**
  * El primer artista de «A;B» o «A, B» (como los juntan Exportify y los demás),
  * sin partir un nombre que lleva coma («Tyler, The Creator»).
@@ -417,7 +368,7 @@ const COMMA_NAMES = [
 export function primaryArtist(text: string): string {
   const first = text.split(';')[0].trim();
   const low = first.toLowerCase();
-  const whole = COMMA_NAMES.find((name) => low.startsWith(name));
+  const whole = WHOLE_NAMES.find((name) => low.startsWith(name));
   return (whole ? first.slice(0, whole.length) : first.split(',')[0]).trim();
 }
 

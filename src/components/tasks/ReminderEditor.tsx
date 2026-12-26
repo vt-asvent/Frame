@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Bell, BellOff } from 'lucide-react';
 import { Switch } from '@/components/ui/switch';
 import { WheelColumn } from '@/components/ui/wheel-picker';
@@ -5,12 +6,14 @@ import { cn } from '@/lib/utils';
 import type { Task } from '@/types';
 import { listText, tr } from '@/lib/i18n';
 import { dayInitial } from '@/lib/day-names';
+import { ensureNotificationPermission } from '@/lib/notify';
+import { IS_ANDROID } from '@/lib/platform';
 
 // ============================================================
 // El recordatorio de UNA tarea (y, desde la 1.6.8, de un evento del
 // calendario: mismo botón y mismas funciones, pedido de Diego). Nace apagado:
 // recordar todo es no recordar nada. Al encenderlo se eligen los días de la
-// semana, la hora (con ruedas que se giran con la rueda del ratón) y, para lo
+// semana, la hora (con ruedas que se giran con la del ratón o con el dedo) y, para lo
 // muy importante, cada cuánto vuelve a aparecer ese día hasta que la tarea se
 // complete o el evento pase.
 // ============================================================
@@ -128,6 +131,12 @@ export default function ReminderEditor({
   // La rueda va de 5 en 5: una hora heredada como 18:32 se muestra como 18:30.
   const safeMinute = Number.isFinite(minute) ? Math.min(55, Math.round(minute / 5) * 5) : 0;
 
+  // El permiso para avisar se pide aquí, al encenderlo. Si el sistema dice que no, se sabe ahora y no el día del examen.
+  const [muted, setMuted] = useState(false);
+  useEffect(() => {
+    if (value.enabled) void ensureNotificationPermission().then((ok) => setMuted(!ok), () => undefined);
+  }, [value.enabled]);
+
   const toggleDay = (day: number) => {
     const days = value.days.includes(day) ? value.days.filter((d) => d !== day) : [...value.days, day];
     onChange({ ...value, days });
@@ -196,8 +205,12 @@ export default function ReminderEditor({
             <WheelColumn label={tr('Minutos')} values={MINUTES} value={safeMinute} format={two} onChange={(m) => onChange({ ...value, time: `${two(safeHour)}:${two(m)}` })} />
             <span className="ml-1 text-[10px] leading-tight text-muted-foreground">
               {tr('Gira la rueda')}
-              <br />
-              {tr('del ratón')}
+              {!IS_ANDROID && (
+                <>
+                  <br />
+                  {tr('del ratón')}
+                </>
+              )}
             </span>
           </div>
 
@@ -228,6 +241,7 @@ export default function ReminderEditor({
           <p className="rounded-md bg-secondary/60 px-2 py-1.5 text-[11px] leading-snug text-muted-foreground">
             {describeReminder(value)}{text.until}
           </p>
+          {muted && <p className="text-[11px] font-medium leading-snug text-destructive">{tr('No sonará: el sistema no deja que Frame avise. Enciende sus notificaciones en los ajustes.')}</p>}
         </>
       )}
     </div>

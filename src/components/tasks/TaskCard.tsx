@@ -1,5 +1,5 @@
 import { IS_ANDROID } from '@/lib/platform';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { memo, useState, useEffect, useMemo, useRef } from 'react';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import {
   Bell,
@@ -113,13 +113,7 @@ const chipGhost = 'text-muted-foreground/60 underline decoration-dashed underlin
 
 type PendingConfirm = 'complete' | 'incomplete' | 'delete' | 'retry' | 'purge' | null;
 
-export const TaskCard = ({
-  task,
-  showCourseName,
-  isHighlighted,
-  isDragDisabled = false,
-  variant = 'active',
-}: {
+interface TaskCardProps {
   task: Task;
   showCourseName?: boolean;
   isHighlighted?: boolean;
@@ -130,7 +124,43 @@ export const TaskCard = ({
    * «reintentar» y los cambios se guardan en su archivo, no en pendientes.
    */
   variant?: 'active' | 'incomplete';
-}) => {
+}
+
+const NO_DRAG = {};
+
+/** Lo que cambia cada vez que cambia la lista (dónde queda, si se arrastra), aparte de la tarjeta: quitar una tarea no vuelve a
+ *  pintar las demás. */
+export const TaskCard = (props: TaskCardProps) => {
+  const [isEditing, setIsEditing] = useState(false);
+  const fixed = isEditing || props.isDragDisabled === true;
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: props.task.id, disabled: fixed });
+  const drag = useMemo(() => (fixed ? NO_DRAG : { ...attributes, ...listeners }), [fixed, attributes, listeners]);
+  return <TaskBody {...props} isEditing={isEditing} setIsEditing={setIsEditing} cardRef={setNodeRef} drag={drag} isDragging={isDragging} move={CSS.Translate.toString(transform)} transition={transition} />;
+};
+
+const TaskBody = memo(function TaskBody({
+  task,
+  showCourseName,
+  isHighlighted,
+  isDragDisabled = false,
+  variant = 'active',
+  isEditing,
+  setIsEditing,
+  cardRef,
+  drag,
+  isDragging,
+  move,
+  transition,
+}: TaskCardProps & {
+  isEditing: boolean;
+  setIsEditing: (on: boolean) => void;
+  cardRef: (node: HTMLElement | null) => void;
+  /** Lo que hace de una zona el asa para arrastrar. */
+  drag: object;
+  isDragging: boolean;
+  move: string | undefined;
+  transition: string | undefined;
+}) {
   const {
     updateTask: updateActiveTask,
     deleteTask,
@@ -147,7 +177,6 @@ export const TaskCard = ({
   const [progress, setProgress] = useState(task.progress);
   const [confirm, setConfirm] = useState<PendingConfirm>(null);
 
-  const [isEditing, setIsEditing] = useState(false);
   const [editedName, setEditedName] = useState(task.name);
   const [editedDescription, setEditedDescription] = useState(task.description);
   const [editedDueDate, setEditedDueDate] = useState<Date | undefined>(
@@ -161,17 +190,6 @@ export const TaskCard = ({
   const [isCalendarOpen, setCalendarOpen] = useState(false);
   const nameTextareaRef = useRef<HTMLTextAreaElement>(null);
   const descriptionTextareaRef = useRef<HTMLTextAreaElement>(null);
-
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: task.id,
-    disabled: isEditing || isDragDisabled,
-  });
-
-  const style = {
-    transform: CSS.Translate.toString(transform),
-    transition,
-    zIndex: isDragging ? 10 : 'auto',
-  };
 
   const resetStateToTask = () => {
     setEditedName(task.name);
@@ -254,10 +272,6 @@ export const TaskCard = ({
   const due = shownDue ? describeDueDate(shownDue) : null;
   const shownReminder = isEditing ? editedReminder : reminderFromTask(task);
 
-  // El asa de arrastre es la cabecera cuando hay asignatura, y el título
-  // cuando no la hay: siempre existe una zona amplia de la que tirar.
-  const dragProps = !isDragDisabled && !isEditing ? { ...attributes, ...listeners } : {};
-
   const confirmCopy: Record<Exclude<PendingConfirm, null>, { title: string; text: string; action: string; run: () => void; danger?: boolean }> = {
     complete: {
       title: tr('¿Culminar la tarea?'),
@@ -295,8 +309,8 @@ export const TaskCard = ({
 
   return (
     <Card
-      ref={setNodeRef}
-      style={style}
+      ref={cardRef}
+      style={{ transform: move, transition, zIndex: isDragging ? 10 : 'auto' }}
       id={`task-card-${task.id}`}
       onKeyDown={isEditing ? handleEditKeys : undefined}
       className={cn(
@@ -329,7 +343,7 @@ export const TaskCard = ({
         {/* ---- Cabecera: asignatura y acciones ---- */}
         <div className="flex items-start justify-between gap-2">
           <div
-            {...(showCourseName ? dragProps : {})}
+            {/* El asa es la cabecera cuando hay asignatura, y el título cuando no: siempre hay una zona amplia de la que tirar. */ ...(showCourseName ? drag : {})}
             className={cn(
               'flex min-w-0 flex-1 items-center gap-1.5',
               showCourseName && !isDragDisabled && !isEditing && 'cursor-grab active:cursor-grabbing'
@@ -465,7 +479,7 @@ export const TaskCard = ({
           </div>
         ) : (
           <div
-            {...(!showCourseName ? dragProps : {})}
+            {...(!showCourseName ? drag : {})}
             className={cn(
               !showCourseName && !isDragDisabled && 'cursor-grab active:cursor-grabbing'
             )}
@@ -742,4 +756,4 @@ export const TaskCard = ({
       </AlertDialog>
     </Card>
   );
-};
+});

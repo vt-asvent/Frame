@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useCourse } from '@/context/CourseContext';
+import { useGrowing } from '@/hooks/use-growing';
 import { songTitle } from '@/lib/music-search';
 import { cn } from '@/lib/utils';
 import type { Song } from '@/types';
@@ -56,6 +57,7 @@ export default function SongPickerGrid({
         .some((field) => field.toLowerCase().includes(query))
     );
   }, [songs, search]);
+  const [shown, end] = useGrowing(filtered);
 
   return (
     <div className="space-y-3">
@@ -75,7 +77,7 @@ export default function SongPickerGrid({
       <ScrollArea className={cn('w-full rounded-md border', heightClass)}>
         {filtered.length > 0 ? (
           <div className="grid grid-cols-1 gap-2 p-2 sm:grid-cols-2">
-            {filtered.map((song) => {
+            {shown.map((song) => {
               const added = selectedIds.includes(song.id);
               const isSounding = currentSong?.id === song.id;
               // La escucha previa encola la BIBLIOTECA entera, no los
@@ -139,6 +141,7 @@ export default function SongPickerGrid({
                 </div>
               );
             })}
+            <span ref={end} />
           </div>
         ) : (
           <p className="p-8 text-center text-sm text-muted-foreground">

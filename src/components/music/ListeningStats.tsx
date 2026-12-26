@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useCourse } from '@/context/CourseContext';
 import { cn } from '@/lib/utils';
+import { useTodayKey } from '@/hooks/use-today';
 import { dateLocale, intlLocale, tr } from '@/lib/i18n';
 import {
   formatListened,
@@ -123,12 +124,13 @@ export function ListeningStatsDialog({ open, onOpenChange }: { open: boolean; on
   const owner = open ? userProfile?.id : null;
   const [period, setPeriod] = useState<ListeningPeriod>('semana');
   const [offset, setOffset] = useState(0);
-  const { from, to } = useMemo(() => periodRange(period, shift(period, new Date(), offset)), [period, offset]);
+  const today = useTodayKey(); // con Frame abierta de un domingo a un lunes, «esta semana» es otra
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const { from, to } = useMemo(() => periodRange(period, shift(period, new Date(), offset)), [period, offset, today]);
   const summary = useListening(owner, (o) => listeningBetween(o, from, to), [from.getTime(), to.getTime()]);
   const allTime = useListening(owner, listeningAllTime, []);
   const bars = useMemo(() => (summary ? barsOf(period, summary) : []), [period, summary]);
   const maxBar = Math.max(1, ...bars.map((b) => b.seconds));
-  const todayKey = format(new Date(), 'yyyy-MM-dd');
 
   const choose = (next: ListeningPeriod) => {
     setPeriod(next);
@@ -200,7 +202,7 @@ export function ListeningStatsDialog({ open, onOpenChange }: { open: boolean; on
             {bars.map((bar) => (
               <div key={bar.key} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1" title={`${bar.title} · ${formatListened(bar.seconds)}`}>
                 <div
-                  className={cn('w-full max-w-[2.5rem] rounded-t-sm transition-[height] duration-300', bar.key === todayKey ? 'bg-primary' : 'bg-primary/55')}
+                  className={cn('w-full max-w-[2.5rem] rounded-t-sm transition-[height] duration-300', today.startsWith(bar.key) ? 'bg-primary' : 'bg-primary/55')}
                   style={{ height: bar.seconds > 0 ? `${Math.max(3, (bar.seconds / maxBar) * 100)}%` : '2px', opacity: bar.seconds > 0 ? 1 : 0.35 }}
                 />
               </div>

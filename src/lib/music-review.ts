@@ -2,7 +2,7 @@ import { probeAudio } from '@/lib/audio-probe';
 import { readAudioTags } from '@/lib/audio-tags';
 import { shrinkCover } from '@/lib/cover-shrink';
 import { betterLyrics, importLyrics, lyricsFromLines, lyricsFromText, storedLyrics } from '@/lib/lyrics';
-import { songAudio } from '@/lib/music-store';
+import { hasSongAudio, songAudio } from '@/lib/music-store';
 import { UNKNOWN_ARTIST } from '@/lib/enum-labels';
 import { foldName, isJunkTag, resolveSongName } from '@/lib/song-names';
 import type { Song } from '@/types';
@@ -20,8 +20,8 @@ import type { Song } from '@/types';
 
 export async function reviewStoredSong(song: Song, knownArtists: ReadonlySet<string>): Promise<Partial<Song>> {
   const file = await songAudio(song);
-  // Sin archivo no hay nada que medir: 0 = «no se pudo», para no volver a intentarlo.
-  if (!file) return { duration: 0 };
+  // Sin archivo no hay nada que medir: 0 = «no se pudo», para no volver a intentarlo. Si está pero ahora no se deja leer, otro día.
+  if (!file) return hasSongAudio(song) ? {} : { duration: 0 };
 
   // readAudioTags nunca lanza: un archivo raro devuelve etiquetas vacías.
   const [probe, tags] = await Promise.all([probeAudio(file), readAudioTags(file)]);

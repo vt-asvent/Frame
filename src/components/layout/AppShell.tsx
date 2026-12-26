@@ -21,6 +21,7 @@ import { useCourse } from '@/context/CourseContext';
 import { useKeepAwake } from '@/hooks/use-keep-awake';
 import { noteSaveFailure, useToast } from '@/hooks/use-toast';
 import { reportError } from '@/lib/error-report';
+import { useEscape } from '@/hooks/use-escape';
 import { tr } from '@/lib/i18n';
 import { hasFile, onFiles } from '@/data/files';
 import { IS_ANDROID } from '@/lib/platform';
@@ -156,6 +157,7 @@ function NavPanel({ userProfile }: { userProfile: UserProfile | null }) {
   /** El ratón roza el borde: asoma el botón que lo abre. */
   const [near, setNear] = useState(false);
   useCovers(open || near);
+  useEscape(open, () => setOpen(false));
   // En Android la abre el botón de la cabecera (no hay ratón que rozar un borde),
   // y se cierra al girar a horizontal: ahí la barra vuelve a estar fija y el
   // panel taparía la app sin motivo.
@@ -202,10 +204,10 @@ function NavPanel({ userProfile }: { userProfile: UserProfile | null }) {
         style={
           IS_ANDROID
             ? {
-                width: 'calc(300px + env(safe-area-inset-left, 0px))',
+                width: 'calc(300px + var(--safe-left, 0px))',
                 paddingTop: 'var(--safe-top, 0px)',
                 paddingBottom: 'var(--safe-bottom, 0px)',
-                paddingLeft: 'env(safe-area-inset-left, 0px)',
+                paddingLeft: 'var(--safe-left, 0px)',
               }
             : undefined
         }

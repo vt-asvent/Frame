@@ -181,7 +181,8 @@ export function titleMatches(ours: string, theirs: string): boolean {
   if (!a || !b) return false;
   if (a === b) return true;
   const [short, long] = a.length <= b.length ? [a, b] : [b, a];
-  if (long.includes(short) && short.length / long.length >= 0.5) return true;
+  // Por palabras enteras: «Love» está en «Love Me», no en «Lovely».
+  if (` ${long} `.includes(` ${short} `) && short.length / long.length >= 0.5) return true;
   const tokensA = new Set(a.split(' '));
   const tokensB = new Set(b.split(' '));
   let shared = 0;
@@ -195,18 +196,14 @@ export function artistMatches(ours: string, theirs: string): boolean {
   const other = artistNames(theirs);
   if (other.length === 0) return false;
   const flat = (value: string) => value.replace(/\s+/g, '');
+  /** Todas las palabras de uno están en el otro. Un nombre de una sola («Weeknd»), si es larga y solo le sobra otra («The Weeknd»):
+   *  «Sia» no es «Anastasia», ni «Queen», «Queens of the Stone Age». */
   const within = (a: string, b: string) => {
     const tokens = a.split(' ');
-    const pool = new Set(b.split(' '));
-    return tokens.length >= 2 && tokens.every((token) => pool.has(token));
+    const pool = b.split(' ');
+    return tokens.every((token) => pool.includes(token)) && (tokens.length >= 2 || (a.length >= 4 && pool.length <= 2));
   };
-  return mine.some((a) =>
-    other.some((b) => {
-      const x = flat(a);
-      const y = flat(b);
-      return x === y || (x.length >= 3 && y.includes(x)) || (y.length >= 3 && x.includes(y)) || within(a, b) || within(b, a);
-    })
-  );
+  return mine.some((a) => other.some((b) => flat(a) === flat(b) || within(a, b) || within(b, a)));
 }
 
 const durationOk = (ours: number, theirs: number) => !(ours > 0 && theirs > 0) || Math.abs(ours - theirs) <= TOLERANCE;

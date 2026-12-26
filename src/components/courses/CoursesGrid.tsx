@@ -353,7 +353,10 @@ export default function CoursesGrid() {
               onBlur={commitRename}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') commitRename();
-                if (e.key === 'Escape') setRenaming(false);
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setRenaming(false);
+                }
               }}
               autoFocus
               className="h-8 max-w-xs border-primary text-lg font-bold text-primary"

@@ -99,8 +99,18 @@ const SEPARATOR = /\s+[-–—~]+\s+|\s*[–—]\s*|\s+-{2,}\s+/;
  * Un número sin cero delante y sin signo detrás («7 Rings», «99 Problems») es
  * parte del título y no se toca.
  */
-export const TRACK_PREFIX =
+const TRACK_PREFIX =
   /^\s*(?:(?:cd|disc|disco)\s*\d{1,2}\s*[-_.]?\s*)?(?:(?:track|pista)\s*\d{1,3}\s*[-_.):]?\s*|\d{1,2}\s*[-_.]\s*\d{1,3}(?:\s*[-_.)]\s*|\s+)|0\d{1,2}(?:\s*[-_.)]\s*|\s+)|\d{1,3}\s*(?:[-_.)]|\s-\s)\s*)(?=\S)/i;
+
+/**
+ * Un nombre sin su número de pista. Pero el número es el título si no queda ninguna letra («24-7», «1-800-273-8255»), si es
+ * de tres cifras y lleva guion («505 - Arctic Monkeys») o si lo que sigue es un artista de la biblioteca («22 - Taylor Swift»).
+ */
+export function withoutTrack(name: string, known?: ReadonlySet<string>): string {
+  const rest = name.replace(TRACK_PREFIX, '').trim();
+  const lone = /^\s*([1-9]\d{0,2})\s+[-–—]\s+\S/.exec(name);
+  return !/\p{L}/u.test(rest) || (lone && (lone[1].length === 3 || isKnown(rest, known))) ? name.trim() : rest;
+}
 
 function tidy(value: string): string {
   return value
@@ -167,6 +177,8 @@ function splitPair(text: string, known?: ReadonlySet<string>): SongName | null {
 
   const first = parts[0];
   const rest = parts.slice(1).join(' - ');
+  // «505 - Arctic Monkeys», «1979 - Smashing Pumpkins»: nadie se llama con un número suelto.
+  if (parts.length === 2 && /^\d+$/.test(first) && /\p{L}/u.test(rest)) return { artist: rest, title: first };
   const last = parts[parts.length - 1];
   const head = parts.slice(0, -1).join(' - ');
 
@@ -178,13 +190,13 @@ function splitPair(text: string, known?: ReadonlySet<string>): SongName | null {
 /** Nombre presentable sacado solo del nombre del archivo. */
 function guessFromFileName(fileName: string, knownArtists?: ReadonlySet<string>): SongName {
   const base = readableBase(fileName);
-  const withoutNumber = base.replace(TRACK_PREFIX, '').trim() || base;
+  const withoutNumber = withoutTrack(base, knownArtists);
   // «Canción | Artista» o «Canción | Letra»: lo de detrás de la barra casi nunca es el título.
   const [main] = withoutNumber.split(/\s+\|\s+/);
   const text = cleanTitle(main || withoutNumber);
   const pair = splitPair(text, knownArtists);
   if (pair?.artist && pair.title) {
-    return { artist: cleanArtist(pair.artist), title: cleanTitle(pair.title.replace(TRACK_PREFIX, '')) };
+    return { artist: cleanArtist(pair.artist), title: cleanTitle(withoutTrack(pair.title)) };
   }
   return { title: text || base || fileName };
 }

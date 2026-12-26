@@ -1,3 +1,4 @@
+import '@/app/globals.css';
 import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
@@ -12,7 +13,6 @@ import { nativeStore } from '@/lib/safe-storage';
 import { startPlatform } from '@/lib/start';
 import WaitingForData from '@/components/layout/WaitingForData';
 import TextFieldMenu, { openTextFieldMenu, textFieldAt } from '@/components/layout/TextFieldMenu';
-import '@/app/globals.css';
 
 // Cada ventana carga SOLO lo suyo: la flotante de Estudio y el vistazo al
 // horario no necesitan la app entera (ni la nube, ni las interfaces), y la

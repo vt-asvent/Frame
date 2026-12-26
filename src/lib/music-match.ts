@@ -1,4 +1,4 @@
-import { foldName, TRACK_PREFIX } from './song-names.ts';
+import { foldName, withoutTrack } from './song-names.ts';
 
 // ============================================================
 // Cada canción con su letra y su portada, estén donde estén (1.7.0).
@@ -78,8 +78,8 @@ export function matchKeys(fileName: string): { strong: string[]; weak: string[] 
     if (key && !strong.includes(key) && !weak.includes(key)) list.push(key);
   };
   add(strong, base);
-  const noNumber = base.replace(/^\s*\d{2,4}\s+-\s+/, '').replace(TRACK_PREFIX, '').trim();
-  if (noNumber) add(strong, noNumber);
+  const noNumber = withoutTrack(base.replace(/^\s*0\d{3}\s+-\s+/, ''));
+  add(strong, noNumber);
   const parts = noNumber.split(SEPARATOR).map((part) => part.trim()).filter(Boolean);
   if (parts.length >= 2) {
     add(weak, parts.slice(1).join(' - '));
@@ -144,9 +144,11 @@ function indexByKey<F extends MatchFile>(files: F[]): KeyIndex<F> {
  * El compañero de una canción: para cada clave (de la más exacta a la más
  * laxa), el candidato más cercano. Si hay empate de cercanía entre archivos
  * distintos, no se elige ninguno; un candidato lejano solo vale si es el único
- * con esa clave en todo lo elegido.
+ * con esa clave en todo lo elegido. Y al revés: si no está en su misma carpeta y
+ * otra canción que se llama igual le queda igual de cerca, no es de ninguna (cinco
+ * «Intro» y un «Intro.lrc» suelto).
  */
-function bestMatch<F extends MatchFile>(audio: MatchFile, index: KeyIndex<F>, kind: Kind): F | undefined {
+function bestMatch<F extends MatchFile>(audio: MatchFile, index: KeyIndex<F>, kind: Kind, songs: KeyIndex<F>): F | undefined {
   const audioDir = dirName(audio.rel);
   const pattern = kind === 'lyrics' ? LYRICS_FOLDER : COVERS_FOLDER;
   const keys = matchKeys(audio.name);
@@ -175,13 +177,15 @@ function bestMatch<F extends MatchFile>(audio: MatchFile, index: KeyIndex<F>, ki
     }
     if (!best || tie) continue;
     if (bestScore === 0 && candidates.length > 1) continue;
+    const at = dirName(best.rel);
+    if (bestScore < 1000 && songs.strong.get(key)?.some((other) => other.rel !== audio.rel && nearness(dirName(other.rel), at, pattern) >= bestScore)) continue;
     return best;
   }
   return undefined;
 }
 
 /** La mejor portada de cada carpeta, por su nombre o por ser la única imagen suelta. */
-function folderCoverIndex<F extends MatchFile>(images: F[], songCovers: Set<string>): Map<string, F> {
+function folderCoverIndex<F extends MatchFile>(images: F[], songCovers: Set<string>): { named: Map<string, F>; lone: Map<string, F> } {
   const best = new Map<string, { file: F; rank: number }>();
   const loose = new Map<string, F[]>();
   for (const file of images) {
@@ -195,11 +199,11 @@ function folderCoverIndex<F extends MatchFile>(images: F[], songCovers: Set<stri
       loose.set(dir, [...(loose.get(dir) ?? []), file]);
     }
   }
-  const result = new Map<string, F>();
-  for (const [dir, { file }] of best) result.set(dir, file);
-  // Una carpeta con una sola imagen suelta: casi siempre, la del álbum.
-  for (const [dir, list] of loose) if (!result.has(dir) && list.length === 1) result.set(dir, list[0]);
-  return result;
+  return {
+    named: new Map([...best].map(([dir, { file }]) => [dir, file])),
+    // Una carpeta con una sola imagen suelta: casi siempre, la del álbum. Solo la suya: una foto en la raíz no es de todos.
+    lone: new Map([...loose].filter(([, list]) => list.length === 1).map(([dir, list]) => [dir, list[0]])),
+  };
 }
 
 export interface Companions<F> {
@@ -221,6 +225,7 @@ export function companionFinder<F extends MatchFile>(files: F[]): (audio: F) => 
   const txts = files.filter((file) => /\.txt$/i.test(file.name));
   const images = files.filter((file) => IMAGE_EXTENSIONS.test(file.name));
   const audios = files.filter((file) => AUDIO_EXTENSIONS.test(file.name));
+  const audioIndex = indexByKey(audios);
   const lrcIndex = indexByKey(lrcs);
   const txtIndex = indexByKey(txts);
   const imageIndex = indexByKey(images.filter((file) => !FOLDER_COVERS.some((pattern) => pattern.test(baseName(file.name)))));
@@ -228,9 +233,9 @@ export function companionFinder<F extends MatchFile>(files: F[]): (audio: F) => 
   // Primero las portadas de cada canción: las que lo son no cuentan como
   // «imagen suelta» al buscar la de la carpeta.
   const songCover = new Map<string, F | undefined>();
-  for (const audio of audios) songCover.set(audio.rel, bestMatch(audio, imageIndex, 'cover'));
+  for (const audio of audios) songCover.set(audio.rel, bestMatch(audio, imageIndex, 'cover', audioIndex));
   const songCovers = new Set([...songCover.values()].filter((file): file is F => !!file).map((file) => file.rel));
-  const folderCovers = folderCoverIndex(images, songCovers);
+  const { named, lone } = folderCoverIndex(images, songCovers);
 
   // Carpetas de portadas de cada carpeta («Álbum/Portadas»), para heredar su portada.
   const coverFolders = new Map<string, string[]>();
@@ -243,14 +248,15 @@ export function companionFinder<F extends MatchFile>(files: F[]): (audio: F) => 
 
   const folderCoverOf = (audioDir: string): F | undefined => {
     let parts = segments(audioDir);
+    const suya = parts.length;
     // La de su carpeta; si no, la de su carpeta de portadas; si no, la de las
     // carpetas superiores (un álbum en CD1/ y CD2/ comparte la del álbum).
     for (;;) {
       const dir = parts.join('/').toLowerCase();
-      const own = folderCovers.get(dir);
+      const own = named.get(dir) ?? (parts.length === suya ? lone.get(dir) : undefined);
       if (own) return own;
       for (const sub of coverFolders.get(dir) ?? []) {
-        const inner = folderCovers.get(sub);
+        const inner = named.get(sub) ?? lone.get(sub);
         if (inner) return inner;
       }
       if (parts.length === 0) return undefined;
@@ -259,9 +265,9 @@ export function companionFinder<F extends MatchFile>(files: F[]): (audio: F) => 
   };
 
   return (audio) => ({
-    lrc: bestMatch(audio, lrcIndex, 'lyrics'),
-    txt: bestMatch(audio, txtIndex, 'lyrics'),
-    cover: songCover.get(audio.rel) ?? bestMatch(audio, imageIndex, 'cover'),
+    lrc: bestMatch(audio, lrcIndex, 'lyrics', audioIndex),
+    txt: bestMatch(audio, txtIndex, 'lyrics', audioIndex),
+    cover: songCover.get(audio.rel) ?? bestMatch(audio, imageIndex, 'cover', audioIndex),
     folderCover: folderCoverOf(dirName(audio.rel)),
   });
 }

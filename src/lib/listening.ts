@@ -4,6 +4,7 @@ import type { Song } from '@/types';
 import { formatHoursMinutes } from '@/lib/duration';
 import { intlLocale, tr } from '@/lib/i18n';
 import { dropFile, filesHere, readFile, saveFile } from '@/data/files';
+import { WHOLE_NAMES } from '@/lib/artist-names';
 import { UNKNOWN_ARTIST } from '@/lib/enum-labels';
 import { songTitle } from '@/lib/music-search';
 import { safeRead, safeRemove, safeWrite, together } from '@/lib/safe-storage';
@@ -67,14 +68,23 @@ export const dayKeyOf = (date: Date): string => format(date, 'yyyy-MM-dd');
 // Artistas
 // ------------------------------------------------------------
 
-const ARTIST_SPLIT = /\s*(?:;|\/|,|\s+(?:feat\.?|ft\.?|featuring)\s+|\s+x\s+)\s*/;
+/** (La coma de «10,000 Maniacs» es de un número.) */
+const ARTIST_SPLIT = /\s*(?:;|\/|,(?!\d{3}\b)|\s+(?:feat\.?|ft\.?|featuring)\s+|\s+x\s+)\s*/;
 
 /** Los artistas de una canción por su nombre: «A, B feat. C» son tres. */
 export function splitArtists(raw: string | null | undefined): string[] {
-  const value = (raw ?? '').trim();
+  let value = (raw ?? '').trim();
   if (!value || value === UNKNOWN_ARTIST) return [];
+  // Los que llevan coma o barra en su propio nombre se apartan antes de partir.
+  const whole: string[] = [];
+  for (const name of WHOLE_NAMES) {
+    const at = value.toLowerCase().indexOf(name);
+    if (at < 0) continue;
+    whole.push(value.slice(at, at + name.length));
+    value = `${value.slice(0, at)};${value.slice(at + name.length)}`;
+  }
   const parts = value.split(ARTIST_SPLIT).map((p) => p.trim()).filter(Boolean);
-  const out: string[] = [];
+  const out: string[] = whole;
   for (const part of parts) {
     // «Tyler, The Creator»: lo que empieza por «The» tras una coma es del mismo nombre.
     if (out.length && /^the\s/i.test(part) && value.includes(`, ${part}`)) out[out.length - 1] += `, ${part}`;
@@ -300,6 +310,8 @@ function credit(listen: Listen, seconds: number, plays: number): void {
   }
 }
 
+const TAKEN_KEY = 'frameEscuchaTanda';
+
 /** Umbral de una reproducción: 30 s, o la mitad de una canción de menos de un minuto. */
 export const playThreshold = (duration: number): number => (duration > 0 && duration < 60 ? Math.max(1, duration / 2) : PLAY_SECONDS);
 
@@ -335,6 +347,13 @@ export const listening = {
       lastFlush = Date.now();
       void flushListening();
     }
+  },
+
+  /** Android entrega lo que sonó sin la página por tandas, y repite la que no se le confirmó. ¿Es nueva? Queda apuntada. */
+  taking(batch: string): boolean {
+    if (safeRead<string>(TAKEN_KEY, '') === batch) return false;
+    safeWrite(TAKEN_KEY, batch);
+    return true;
   },
 
   /**

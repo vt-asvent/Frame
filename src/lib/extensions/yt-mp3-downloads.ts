@@ -432,7 +432,8 @@ function rememberDownloaded(wanted: WantedSong, songId: string) {
  * Para preguntar muchas veces por la misma biblioteca (el resumen de una lista
  * de mil canciones): ¿ya está esta canción? Primero, lo que ya se descargó
  * para ese mismo pedido; si no, por título y primer artista, y duración
- * (±3 s) si se sabe.
+ * (±3 s). Sin saber cuánto duran, el título entero: tener «Hello (Live)» no es
+ * tener «Hello».
  */
 export function libraryMatcher(songs: Song[]): (wanted: WantedSong) => Song | undefined {
   const byId = new Map(songs.map((song) => [song.id, song]));
@@ -452,7 +453,7 @@ export function libraryMatcher(songs: Song[]): (wanted: WantedSong) => Song | un
     const title = songKey(wanted.title);
     const artist = artistKey(wanted.artist);
     if (!title || (!artist && !wanted.duration)) return undefined;
-    return byTitle.get(title)?.find((song) => (!artist || artistKey(song.artist) === artist) && sameLength(song.duration, wanted.duration));
+    return byTitle.get(title)?.find((song) => (!artist || artistKey(song.artist) === artist) && (song.duration && wanted.duration ? sameLength(song.duration, wanted.duration) : foldName(song.title) === foldName(wanted.title)));
   };
 }
 
@@ -1375,6 +1376,9 @@ async function importItem(client: EngineClient, item: DownloadItem) {
     let bytes: ArrayBuffer;
     try {
       bytes = await client.file(item.job, item.finalBytes);
+      // El programa se reinició y ese número es ahora de otra: se vuelve a pedir, no se importa la que no es.
+      // (Lo que dice que pesa cuenta también la letra, unos pocos KB.)
+      if (item.finalBytes && (bytes.byteLength > item.finalBytes || item.finalBytes - bytes.byteLength > 500_000)) throw new Error('otro archivo');
     } catch (error) {
       if (isNetworkError(error) || error instanceof EngineTimeout) {
         // El programa no está o se quedó a medias: se vuelve a pedir el archivo cuando conteste.

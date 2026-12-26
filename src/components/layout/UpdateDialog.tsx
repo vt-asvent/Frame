@@ -34,7 +34,7 @@ import { tamperedText } from '@/lib/update-channel';
 import { APP_VERSION } from '@/lib/version';
 import { cn } from '@/lib/utils';
 import { useConnectionState } from '@/lib/connection-status';
-import { listText, tr } from '@/lib/i18n';
+import { errorText, listText, tr } from '@/lib/i18n';
 
 // ============================================================
 // Recuadro de actualización (desde la 1.6.2).
@@ -282,7 +282,7 @@ export default function UpdateDialog() {
               {busyMessage(isTimerActive, isPlaying, recording, phase === 'downloading' || phase === 'verifying')}
             </Notice>
           )}
-          {error && !started && <Notice>{error === 'tampered' ? tamperedText() : tr('No se pudo actualizar. Revisa tu conexión e inténtalo de nuevo.')}</Notice>}
+          {error && !started && <Notice>{error === 'tampered' ? tamperedText() : error === 'failed' ? tr('No se pudo actualizar. Revisa tu conexión e inténtalo de nuevo.') : tr('No se pudo actualizar: {error}', { error: errorText(error) })}</Notice>}
         </div>
 
         <div className="mx-6 border-t border-border/70" />

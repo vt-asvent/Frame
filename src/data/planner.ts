@@ -500,20 +500,22 @@ export function plannerFor(uid: string) {
       });
     },
 
-    updatePlaylist(id: string, updates: Partial<Playlist>): void {
+    /** `false`: ese nombre ya es de otra, o no se pudo guardar (el aviso ya salió). */
+    updatePlaylist(id: string, updates: Partial<Playlist>): boolean {
       const name = updates.name?.trim();
       if (name && all('playlists').some((p) => p.id !== id && same(p.name, name))) {
         taken(tr('Nombre duplicado'), tr('Ya existe otra playlist con este nombre.'));
-        return;
+        return false;
       }
       const before = all('playlists').find((p) => p.id === id)?.songIds ?? [];
-      if (!edit(uid, 'playlists', change<Playlist>(id, name ? { ...updates, name } : updates))) return;
+      if (!edit(uid, 'playlists', change<Playlist>(id, name ? { ...updates, name } : updates))) return false;
       const kept = updates.songIds && new Set(updates.songIds);
       const removed = kept ? before.filter((song) => !kept.has(song)) : [];
-      if (removed.length === 0 || (updates.songIds?.length ?? 0) >= before.length) return;
+      if (removed.length === 0 || (updates.songIds?.length ?? 0) >= before.length) return true;
       offerUndo(tr('Canción eliminada'), undoKeys(), {
         undo: back(() => edit(uid, 'playlists', (list) => list.map((p) => (p.id === id ? { ...p, songIds: restoreIds(p.songIds, before, removed) } : p))), () => tr('Canción restaurada a la playlist.')),
       });
+      return true;
     },
 
     /** El orden va en cada playlist: solo así viaja. Se reescriben las que cambian de sitio, y ninguna más. */

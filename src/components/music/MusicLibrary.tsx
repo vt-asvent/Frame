@@ -361,7 +361,7 @@ export default function MusicLibrary() {
           <AlertDialogHeader>
             <AlertDialogTitle>{tr('¿Estás absolutamente seguro?')}</AlertDialogTitle>
             <AlertDialogDescription>
-              {tr('Esta acción no se puede deshacer. Esto eliminará permanentemente la canción «{song}» de tu biblioteca.', { song: songToDelete ? songTitle(songToDelete) : '' })}
+              {tr(IS_ANDROID ? '«{song}» se borra de tu biblioteca en este dispositivo y sale de tus playlists. Puedes deshacerlo durante unos segundos.' : '«{song}» se borra de tu biblioteca en este equipo y sale de tus playlists. Puedes deshacerlo con Ctrl+Z durante unos segundos.', { song: songToDelete ? songTitle(songToDelete) : '' })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

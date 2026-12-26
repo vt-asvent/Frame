@@ -5,7 +5,9 @@ import { Button } from '@/components/ui/button';
 import { useCourse } from '@/context/CourseContext';
 import type { StudyGoals, UserProfile, WeekGoals } from '@/types';
 import { useToast } from '@/hooks/use-toast';
-import { cn } from '@/lib/utils';
+import { cn, IS_PHONE } from '@/lib/utils';
+import { IS_ANDROID } from '@/lib/platform';
+import { dayShort } from '@/lib/day-names';
 import {
   User,
   Pencil,
@@ -21,10 +23,8 @@ import {
   LoaderCircle,
   ChevronDown,
   Languages,
-  Puzzle,
   Info,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
 import { accountCode } from '@/lib/account-code';
 import RealNameRow from '@/components/settings/RealNameRow';
 import { getThemePreference, setThemePreference, type ThemePreference } from '@/lib/theme';
@@ -40,7 +40,8 @@ import { Dialog, DialogTrigger, DialogContent, DialogDescription, DialogHeader, 
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import AvatarCropper from '@/components/auth/AvatarCropper';
 import AccountMenu from '@/components/settings/AccountCard';
-import { useContributions, useExtensionOn, useInstalledExtensions } from '@/lib/extensions/store';
+import { ExtensionsButton } from '@/components/settings/ExtensionsEntry';
+import { useContributions, useExtensionOn } from '@/lib/extensions/store';
 import { ANIMACIONES, effectiveLook, useLook } from '@/lib/extensions/animaciones';
 import ProfileStats from '@/components/settings/ProfileStats';
 import ReportCenter from '@/components/settings/ReportCenter';
@@ -241,13 +242,13 @@ function AccentSelector() {
 function AdvancedModeCard() {
   const { advancedMode, setAdvancedMode } = useCourse();
   return (
-    <div className="flex items-center justify-between gap-4 rounded-lg border border-border/60 bg-card px-4 py-3">
+    <div className="flex items-center justify-between gap-4 rounded-lg border border-border/60 bg-card px-4 py-3 phone:max-sm:gap-2 phone:max-sm:px-3">
       <div className="min-w-0">
         <label htmlFor="advanced-mode" className="cursor-pointer text-sm font-semibold text-foreground">
           {tr('Modo Avanzado')}
         </label>
-        {/* Una línea (1.8.0, Diego): el detalle está en «Qué cambia con el modo Avanzado». */}
-        <p className="mt-0.5 truncate text-xs text-muted-foreground">
+        {/* Una línea (1.8.0, Diego): el detalle está en «Qué cambia con el modo Avanzado». En un teléfono de pie no cabe. */}
+        <p className="mt-0.5 truncate text-xs text-muted-foreground phone:max-sm:hidden">
           {tr('Notas, informes, metas y más detalle en las tareas. Apagarlo no borra nada.')}
         </p>
       </div>
@@ -283,7 +284,7 @@ function AdvancedCompareButton() {
         type="button"
         variant="ghost"
         size="icon"
-        className="h-8 w-8 text-muted-foreground hover:text-primary"
+        className="h-8 w-8 text-muted-foreground hover:text-primary android:h-10 android:w-10"
         onClick={() => setOpen(true)}
         title={tr('Qué cambia con el modo Avanzado')}
         aria-label={tr('Qué cambia con el modo Avanzado')}
@@ -350,8 +351,6 @@ export default function SettingsPage() {
     updateStreakGoal,
     advancedMode,
   } = useCourse();
-  const navigate = useNavigate();
-  const extensionsOn = useInstalledExtensions().filter((e) => e.enabled).length;
 
   const [localGoals, setLocalGoals] = useState<StudyGoals>(studyGoals);
   const { toast } = useToast();
@@ -576,8 +575,127 @@ export default function SettingsPage() {
   }, [userProfile, lang]);
 
 
+  const identity = (
+    <div className={cn('flex min-w-0 items-center gap-4', !IS_ANDROID && 'min-[1400px]:shrink-0 2xl:gap-5')}>
+      <div
+        className={cn(
+          'flex h-28 w-28 items-center justify-center overflow-hidden rounded-full bg-secondary',
+              IS_ANDROID ? 'shrink-0 min-[1200px]:h-24 min-[1200px]:w-24' : 'min-[1400px]:h-24 min-[1400px]:w-24 2xl:h-28 2xl:w-28',
+          isEditingProfile && 'cursor-pointer animate-pulse-border-infinite border-2 border-primary'
+        )}
+        onClick={() => {
+          if (isEditingProfile) handleAvatarClick();
+        }}
+        onMouseDown={(e) => {
+          if (isEditingProfile) e.preventDefault();
+        }}
+      >
+        {profileAvatar ? (
+          <Image src={profileAvatar} alt={tr('Foto de perfil')} width={112} height={112} className="h-full w-full object-cover" />
+        ) : (
+          <User className="h-14 w-14 text-primary" />
+        )}
+      </div>
+
+      <div className="min-w-0 space-y-1">
+        <div className="group flex items-center gap-2">
+          {isEditingProfile ? (
+            <Input
+              value={editedUsername}
+              onChange={(e) => setEditedUsername(e.target.value)}
+              onBlur={handleSaveProfile}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  handleCancelEditProfile();
+                }
+              }}
+              placeholder={tr('Nombre de usuario')}
+              className="h-9 w-48 font-headline text-xl font-bold"
+              maxLength={12}
+              autoFocus
+            />
+          ) : (
+            <>
+              <h1 className="truncate font-headline text-xl font-bold text-foreground">
+                {usernameLabel(userProfile?.username)}
+              </h1>
+              <Button
+                onClick={handleStartEditingProfile}
+                size="icon"
+                variant="ghost"
+                className="h-7 w-7 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
+                title={tr('Cambiar el nombre')}
+              >
+                <Pencil className="h-4 w-4" />
+              </Button>
+            </>
+          )}
+        </div>
+
+        <RealNameRow userProfile={userProfile} />
+        <p className="text-xs text-muted-foreground">
+          {userProfile?.isGuest ? tr(IS_ANDROID ? 'Sesión local · solo en este dispositivo' : 'Sesión local · solo en este equipo') : (userProfile?.email ?? tr('Cuenta sincronizada'))}
+        </p>
+        {/* Identificador de la cuenta. Toda cuenta tiene uno, también
+            las de correo y Google, que antes salían sin él (ver
+            account-code.ts). Se copia con un toque. */}
+        {accountCode(userProfile?.id) && (
+          <button
+            type="button"
+            onClick={() => {
+              const code = accountCode(userProfile?.id);
+              if (!code) return;
+              void navigator.clipboard?.writeText(code).then(
+                () => toast({ title: tr('ID copiado'), description: code }),
+                () => undefined
+              );
+            }}
+            className="group/id flex items-center gap-1.5 rounded px-1 -mx-1 font-mono text-[11px] tabular-nums text-muted-foreground/80 transition-colors hover:bg-primary/10 hover:text-primary"
+            title={tr('Copiar el ID de tu cuenta')}
+          >
+            {tr('ID')}{' '}{accountCode(userProfile?.id)}
+            <Copy className="h-3 w-3 opacity-0 transition-opacity group-hover/id:opacity-100" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+  /** Antigüedad de la cuenta. */
+  const since = (
+    <div className={cn('flex shrink-0 items-center', !IS_ANDROID && 'min-[1400px]:flex-1')}>
+      <div className="flex flex-col justify-center gap-1 rounded-lg border border-border/60 bg-gradient-to-b from-primary/[0.07] to-transparent px-4 py-3">
+        <span className="flex items-center gap-1.5 text-[10px] font-semibold text-muted-foreground">
+          <CalendarDays className="h-3.5 w-3.5 shrink-0 text-primary" />
+          {tr('Miembro desde')}
+        </span>
+        <span className="whitespace-nowrap font-headline text-base font-bold text-foreground">
+          {userProfile?.createdAt
+            ? format(parseISO(userProfile.createdAt), tr('d \'de\' MMMM, yyyy'), { locale: dateLocale() })
+            : '—'}
+        </span>
+        <span className="text-[10px] text-muted-foreground">
+          {userProfile?.createdAt
+            ? (() => {
+                const days = Math.max(1, differenceInCalendarDays(new Date(), parseISO(userProfile.createdAt)));
+                return days === 1 ? tr('1 día con Frame') : tr('{days} días con Frame', { days });
+              })()
+            : tr('sin fecha registrada')}
+        </span>
+      </div>
+    </div>
+  );
+  /** La rueda abre un menú pequeño a su lado (AccountCard), no un recuadro. */
+  const account = (
+    <div className="flex flex-col items-center gap-2">
+      <p className="text-xs font-bold text-muted-foreground">{tr('Cuenta')}</p>
+      <AccountMenu userProfile={userProfile} />
+    </div>
+  );
+
   return (
-    <div className="space-y-6 px-6 pb-6 pt-2 md:px-8 md:pb-8 md:pt-4">
+    <div className="space-y-6 px-6 pb-6 pt-2 phone:px-4 md:px-8 md:pb-8 md:pt-4">
          <input
           type="file"
           ref={avatarInputRef}
@@ -586,173 +704,54 @@ export default function SettingsPage() {
           accept="image/*"
         />
 
-        {/* ------------------------------------------------------------------
-            Cabecera del perfil.
-
-            Antes esto eran tres piezas sueltas flotando en la misma fila: el
-            avatar, un "Miembro desde" solo en mitad del vacío y una rueda
-            huérfana encima del selector de tema. Ahora es UN panel con tres
-            zonas de peso decreciente —identidad, expediente y ajustes— y la
-            rueda vive dentro de la zona de ajustes, con su etiqueta, en vez
-            de colgar de una esquina.
-
-            1.6.8 (Diego): con Frame en media pantalla, dos filas y no cuatro.
-            Arriba la identidad con «Miembro desde» a su derecha; abajo el
-            idioma, la divisoria y el tema con la cuenta. En una pantalla ancha
-            (xl) los dos grupos se disuelven (`contents`) y todo va en una fila.
-            ------------------------------------------------------------------ */}
+        {/* Cabecera del perfil: un panel con tres zonas de peso decreciente, identidad, expediente y ajustes. */}
         <div className="rounded-xl border border-border/70 bg-card/40 p-5">
-          {/* En una fila solo si cabe (1.9.2): con la barra lateral, el perfil, el idioma, el tema,
-              el color y la cuenta piden unos 1340 px de ventana. Entre 1280 y eso se desbordaban a
-              lo ancho y «Cuenta» quedaba fuera de la pantalla (pantallas de 1280 px, o Windows al 150 %). */}
-          <div className="flex flex-col gap-5 min-[1400px]:flex-row min-[1400px]:items-center">
-           <div className="flex flex-wrap items-center justify-between gap-4 min-[1400px]:contents">
-            {/* --- Identidad --- */}
-            <div className="flex min-w-0 items-center gap-4 min-[1400px]:shrink-0 2xl:gap-5">
-              <div
-                className={cn(
-                  'flex h-28 w-28 items-center justify-center overflow-hidden rounded-full bg-secondary min-[1400px]:h-24 min-[1400px]:w-24 2xl:h-28 2xl:w-28',
-                  isEditingProfile && 'cursor-pointer animate-pulse-border-infinite border-2 border-primary'
-                )}
-                onClick={() => {
-                  if (isEditingProfile) handleAvatarClick();
-                }}
-                onMouseDown={(e) => {
-                  if (isEditingProfile) e.preventDefault();
-                }}
-              >
-                {profileAvatar ? (
-                  <Image src={profileAvatar} alt={tr('Foto de perfil')} width={112} height={112} className="h-full w-full object-cover" />
-                ) : (
-                  <User className="h-14 w-14 text-primary" />
-                )}
-              </div>
-
-              <div className="min-w-0 space-y-1">
-                <div className="group flex items-center gap-2">
-                  {isEditingProfile ? (
-                    <Input
-                      value={editedUsername}
-                      onChange={(e) => setEditedUsername(e.target.value)}
-                      onBlur={handleSaveProfile}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-                        if (e.key === 'Escape') handleCancelEditProfile();
-                      }}
-                      placeholder={tr('Nombre de usuario')}
-                      className="h-9 w-48 font-headline text-xl font-bold"
-                      maxLength={12}
-                      autoFocus
-                    />
-                  ) : (
-                    <>
-                      <h1 className="truncate font-headline text-xl font-bold text-foreground">
-                        {usernameLabel(userProfile?.username)}
-                      </h1>
-                      <Button
-                        onClick={handleStartEditingProfile}
-                        size="icon"
-                        variant="ghost"
-                        className="h-7 w-7 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
-                        title={tr('Cambiar el nombre')}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                    </>
-                  )}
+          {IS_ANDROID ? (
+            // 2.0.1 (Diego): arriba la identidad; debajo, una fila que se parte si no cabe: «Miembro desde», el color con la
+            // cuenta, y el idioma con el tema. En una tablet en horizontal se disuelve y todo va en una fila.
+            <div className="flex flex-col gap-5 min-[1200px]:flex-row min-[1200px]:items-center min-[1200px]:justify-between min-[1200px]:gap-6">
+              {identity}
+              <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-4 min-[1200px]:contents">
+                {since}
+                <div className="contents min-[1200px]:flex min-[1200px]:shrink-0 min-[1200px]:flex-col min-[1200px]:items-center min-[1200px]:gap-4">
+                  <div className="flex shrink-0 items-start gap-5">
+                    <AccentSelector />
+                    {account}
+                  </div>
+                  <div className="flex shrink-0 items-start gap-5">
+                    <LanguageSelector />
+                    <ThemeSelector />
+                  </div>
                 </div>
-
-                <RealNameRow userProfile={userProfile} />
-                <p className="text-xs text-muted-foreground">
-                  {userProfile?.isGuest ? tr('Sesión local · solo en este equipo') : (userProfile?.email ?? tr('Cuenta sincronizada'))}
-                </p>
-                {/* Identificador de la cuenta. Toda cuenta tiene uno, también
-                    las de correo y Google, que antes salían sin él (ver
-                    account-code.ts). Se copia con un toque. */}
-                {accountCode(userProfile?.id) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const code = accountCode(userProfile?.id);
-                      if (!code) return;
-                      void navigator.clipboard?.writeText(code).then(
-                        () => toast({ title: tr('ID copiado'), description: code }),
-                        () => undefined
-                      );
-                    }}
-                    className="group/id flex items-center gap-1.5 rounded px-1 -mx-1 font-mono text-[11px] tabular-nums text-muted-foreground/80 transition-colors hover:bg-primary/10 hover:text-primary"
-                    title={tr('Copiar el ID de tu cuenta')}
-                  >
-                    {tr('ID')}{' '}{accountCode(userProfile?.id)}
-                    <Copy className="h-3 w-3 opacity-0 transition-opacity group-hover/id:opacity-100" />
-                  </button>
-                )}
               </div>
             </div>
-
-            {/* --- Antigüedad de la cuenta --- */}
-            <div className="flex shrink-0 items-center min-[1400px]:flex-1">
-              <div className="flex flex-col justify-center gap-1 rounded-lg border border-border/60 bg-gradient-to-b from-primary/[0.07] to-transparent px-4 py-3">
-                <span className="flex items-center gap-1.5 text-[10px] font-semibold text-muted-foreground">
-                  <CalendarDays className="h-3.5 w-3.5 shrink-0 text-primary" />
-                  {tr('Miembro desde')}
-                </span>
-                <span className="whitespace-nowrap font-headline text-base font-bold text-foreground">
-                  {userProfile?.createdAt
-                    ? format(parseISO(userProfile.createdAt), tr('d \'de\' MMMM, yyyy'), { locale: dateLocale() })
-                    : '—'}
-                </span>
-                <span className="text-[10px] text-muted-foreground">
-                  {userProfile?.createdAt
-                    ? (() => {
-                        const days = Math.max(1, differenceInCalendarDays(new Date(), parseISO(userProfile.createdAt)));
-                        return days === 1 ? tr('1 día con Frame') : tr('{days} días con Frame', { days });
-                      })()
-                    : tr('sin fecha registrada')}
-                </span>
+          ) : (
+            // 1.6.8 (Diego): con Frame en media pantalla, dos filas y no cuatro. En una fila solo si cabe (1.9.2): con la barra
+            // lateral piden unos 1340 px de ventana; entre 1280 y eso, «Cuenta» quedaba fuera de la pantalla.
+            <div className="flex flex-col gap-5 min-[1400px]:flex-row min-[1400px]:items-center">
+              <div className="flex flex-wrap items-center justify-between gap-4 min-[1400px]:contents">
+                {identity}
+                {since}
+              </div>
+              <div className="flex flex-wrap items-start justify-center gap-5 min-[1400px]:contents">
+                <div className="flex shrink-0 items-start">
+                  <LanguageSelector />
+                </div>
+                <div className="flex shrink-0 items-start gap-5 border-l border-border/60 pl-5">
+                  <ThemeSelector />
+                  <AccentSelector />
+                  {account}
+                </div>
               </div>
             </div>
-
-           </div>
-
-           <div className="flex flex-wrap items-start justify-center gap-5 min-[1400px]:contents">
-            {/* --- Idioma, a la izquierda de la divisoria (1.6.7). --- */}
-            <div className="flex shrink-0 items-start">
-              <LanguageSelector />
-            </div>
-
-            {/* --- Ajustes: tema y cuenta, juntos y etiquetados. La rueda abre
-                un menú pequeño a su lado (AccountCard), no un recuadro. --- */}
-            <div className="flex shrink-0 items-start gap-5 border-l border-border/60 pl-5">
-              <ThemeSelector />
-              <AccentSelector />
-              <div className="flex flex-col items-center gap-2">
-                <p className="text-xs font-bold text-muted-foreground">{tr('Cuenta')}</p>
-                <AccountMenu userProfile={userProfile} />
-              </div>
-            </div>
-           </div>
-          </div>
+          )}
         </div>
         
         {/* Modo Avanzado (mitad izquierda) y Extensiones (mitad derecha), 1.7.6.
             La sección de extensiones está en /extensiones. */}
-        <div className="grid grid-cols-1 gap-4 pt-6 md:grid-cols-2">
+        <div className={cn('grid gap-4 pt-6 md:grid-cols-2', IS_ANDROID ? 'grid-cols-2 gap-3 md:gap-4' : 'grid-cols-1')}>
           <AdvancedModeCard />
-          <button
-            type="button"
-            onClick={() => navigate('/extensiones')}
-            className="flex w-full items-center gap-3 rounded-lg border border-border/60 bg-card px-4 py-3 text-left transition-colors hover:bg-muted/40"
-          >
-            <Puzzle className="h-5 w-5 shrink-0 text-primary" />
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-semibold text-foreground">{tr('Extensiones')}</span>
-              <span className="block text-xs text-muted-foreground">
-                {extensionsOn === 1 ? tr('1 activa') : extensionsOn > 1 ? tr('{count} activas', { count: extensionsOn }) : tr('Añade funciones a Frame')}
-              </span>
-            </span>
-            <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-          </button>
+          <ExtensionsButton userProfile={userProfile} />
         </div>
 
         {/* Metas diarias (minutos) y escala AD/A/B/C: modo Avanzado. Las
@@ -787,7 +786,15 @@ export default function SettingsPage() {
                   index < daysOfWeek.length - 1 && "md:border-r"
                 )}>
                     <div className="w-full text-center text-xs font-semibold text-foreground p-2 bg-muted/50 border-b">
-                        {label}
+                        {/* En un teléfono de pie no caben los nombres enteros (1.1.8). */}
+                        {IS_PHONE ? (
+                          <>
+                            <span className="sm:hidden">{dayShort(index)}</span>
+                            <span className="hidden sm:inline">{label}</span>
+                          </>
+                        ) : (
+                          label
+                        )}
                     </div>
                     <div className="p-3 w-full flex items-center justify-center bg-background">
                         <Input
@@ -906,7 +913,7 @@ export default function SettingsPage() {
         </div>
 
         <p className="pt-12 text-xs text-center text-muted-foreground">
-          Frame{' '}{APP_VERSION}{' '}{tr('· Tus datos viven en este equipo · © 2026 Asvent')}
+          Frame{' '}{APP_VERSION}{' '}{tr(IS_ANDROID ? '· Tus datos viven en este dispositivo · © 2026 Asvent' : '· Tus datos viven en este equipo · © 2026 Asvent')}
         </p>
 
         {/* ------------------------------------------------------------------

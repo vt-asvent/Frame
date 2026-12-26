@@ -68,7 +68,19 @@ export default function SongCard({
       )}
       <div className="flex items-center">
         {handle}
-        <div onClick={click} {...select.pressProps(song.id)} className="min-w-0 flex-grow cursor-pointer">
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label={select.active ? songTitle(song) : tr('Reproducir {song}', { song: songTitle(song) })}
+          onKeyDown={(event) => {
+            if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+            event.preventDefault();
+            event.currentTarget.click();
+          }}
+          onClick={click}
+          {...select.pressProps(song.id)}
+          className="min-w-0 flex-grow cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
           <CardContent className={cn('flex items-center gap-4 p-4', handle && 'pl-0')}>
             <div className="relative flex h-16 w-16 shrink-0 items-center justify-center rounded-md bg-accent">
               {song.picture ? (

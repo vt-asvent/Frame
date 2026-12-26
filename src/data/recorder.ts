@@ -254,7 +254,7 @@ export async function openRecording(uid: string, recording: Recording, how: 'ope
     if (!recording.filePath) throw new Error('El archivo ya no está en el disco.');
     await invoke(how, { path: recording.filePath });
   } catch (error) {
-    if (!String(error).includes('ya no está en el disco') || !fileOf('grabacion', recording.id, uid)) throw error;
+    if (!/ya no está en el (disco|dispositivo)/.test(String(error)) || !fileOf('grabacion', recording.id, uid)) throw error;
     const copy = await copyOut(uid, recording.id, recording.name);
     edit(uid, 'recordings', (list) => list.map((r) => (r.id === recording.id ? { ...r, ...copy } : r)));
     await invoke(how, { path: copy.filePath });

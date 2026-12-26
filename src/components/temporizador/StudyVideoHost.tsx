@@ -9,6 +9,7 @@ import {
 import { publishYouTube } from '@/lib/now-playing/players';
 import { cachedVideoThumbnail } from '@/lib/study-videos';
 import { cn } from '@/lib/utils';
+import { useEscape } from '@/hooks/use-escape';
 import { tr } from '@/lib/i18n';
 
 // ============================================================
@@ -121,15 +122,7 @@ export default function StudyVideoHost() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [video?.id]);
 
-  // Esc sale del modo ampliado.
-  useEffect(() => {
-    if (!theater) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setStudyVideoTheater(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [theater]);
+  useEscape(theater, () => setStudyVideoTheater(false));
 
   if (!video) return null;
 

@@ -19,6 +19,8 @@ function makeQueue(plan = () => ({})) {
   const need = () => {
     if (engine.down) throw new context.TypeError('Failed to fetch');
   };
+  /** El archivo terminado. Lo que el programa dice que pesa cuenta también la letra, unos bytes más. */
+  const contenido = (job) => new TextEncoder().encode(JSON.stringify({ title: job.order.title, artist: job.order.artist, duration: plan(job.order.title).videoSeconds ?? 200 })).buffer;
   const step = (job) => {
     if (job.status !== 'queued' && job.status !== 'running') return;
     job.age += 1;
@@ -59,13 +61,14 @@ function makeQueue(plan = () => ({})) {
       engine.jobs.set(engine.seq, { id: engine.seq, order, status: 'queued', age: 0, progress: 0, downloaded: 0, total: 1_000_000, outcome: how.permanent ? 'permanent' : attempt <= (how.fails ?? 0) ? 'fail' : 'ok' });
       return engine.seq;
     },
+
     jobs: async (ids) => {
       need();
       return ids.flatMap((id) => {
         const job = engine.jobs.get(id);
         if (!job) return [];
         step(job);
-        return [{ id, title: job.order.title, status: job.status, progress: job.progress, downloaded: job.downloaded, total: job.total, speed: 100_000, size: job.status === 'done' ? 8_000_000 : null, file: job.status === 'done' ? `C:\\Musica\\${job.order.artist} - ${job.order.title}.mp3` : null, error: job.error ?? null }];
+        return [{ id, title: job.order.title, status: job.status, progress: job.progress, downloaded: job.downloaded, total: job.total, speed: 100_000, size: job.status === 'done' ? contenido(job).byteLength + 900 : null, file: job.status === 'done' ? `C:\\Musica\\${job.order.artist} - ${job.order.title}.mp3` : null, error: job.error ?? null }];
       });
     },
     pause: async (id) => {
@@ -88,7 +91,7 @@ function makeQueue(plan = () => ({})) {
       need();
       const job = engine.jobs.get(id);
       if (!job) throw new context.Error('ya no está');
-      return new TextEncoder().encode(JSON.stringify({ title: job.order.title, artist: job.order.artist, duration: plan(job.order.title).videoSeconds ?? 200 })).buffer;
+      return engine.reinicio?.(id) ?? contenido(job);
     },
     text: async () => {
       throw new context.Error('HTTP 404');
@@ -166,6 +169,16 @@ export async function queue() {
     await t.seconds(20);
     check('la misma canción pedida por otra lista no se baja dos veces', [other, t.engine.orders.filter((o) => o.title === 'Uno').length], [{ added: 1, repeated: 0 }, 1]);
     check('y queda en las dos playlists', [t.playlists.get('Lista').includes(t.library.find((s) => s.title === 'Uno').id), t.playlists.get('Favoritas')], [true, [t.library.find((s) => s.title === 'Uno').id]]);
+  }
+
+  section('Cola: el programa se reinicia y sus números son ahora de otras');
+  {
+    const t = makeQueue();
+    // Entre que terminó y que Frame la recoge, el 1 pasa a ser una canción ajena, mucho mayor.
+    t.engine.reinicio = (id) => (id === 1 ? new ArrayBuffer(5_000_000) : null);
+    t.q.addCsvDownloads('fuente', [t.song('Uno')], 'Lista');
+    await t.seconds(12);
+    check('no se importa la que no es: se vuelve a pedir la suya', [t.states(), t.library.map((s) => s.title), t.engine.orders.length], [['done'], ['Uno'], 2]);
   }
 
   section('Cola: fallos');

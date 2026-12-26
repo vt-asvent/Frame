@@ -4,18 +4,14 @@ import { useRouter, useSearchParams } from '@/lib/navigation';
 import {
   DndContext,
   closestCenter,
-  KeyboardSensor,
-  PointerSensor,
-  useSensor,
-  useSensors,
   DragEndEvent,
 } from '@dnd-kit/core';
+import { useDragSensors } from '@/hooks/use-drag-sensors';
 import { dndAccessibility } from '@/lib/dnd-a11y';
 import { restrictToParentElement } from '@dnd-kit/modifiers';
 import {
   arrayMove,
   SortableContext,
-  sortableKeyboardCoordinates,
   rectSortingStrategy,
   useSortable,
 } from '@dnd-kit/sortable';
@@ -291,6 +287,7 @@ const SortableNoteCard = ({
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
+      e.preventDefault();
       onCancel();
     }
   };
@@ -715,12 +712,7 @@ export default function CourseDetailsClient({ id }: { id: string }) {
   const [showArchived, setShowArchived] = useState(false);
 
 
-  const sensors = useSensors(
-    useSensor(PointerSensor),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    })
-  );
+  const sensors = useDragSensors();
 
   useEffect(() => {
     const foundCourse = courses.find(c => c.id === id);

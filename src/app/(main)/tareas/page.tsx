@@ -15,18 +15,14 @@ import TaskFilters, {
 import {
   DndContext,
   closestCenter,
-  KeyboardSensor,
-  PointerSensor,
-  useSensor,
-  useSensors,
   DragEndEvent,
 } from '@dnd-kit/core';
+import { useDragSensors } from '@/hooks/use-drag-sensors';
 import { dndAccessibility } from '@/lib/dnd-a11y';
 import { restrictToParentElement } from '@dnd-kit/modifiers';
 import {
   arrayMove,
   SortableContext,
-  sortableKeyboardCoordinates,
   rectSortingStrategy,
 } from '@dnd-kit/sortable';
 import { Button } from '@/components/ui/button';
@@ -81,12 +77,7 @@ function AllTasksView({
     }
   }, [highlightTaskId, tasksState]);
 
-  const sensors = useSensors(
-    useSensor(PointerSensor),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    })
-  );
+  const sensors = useDragSensors();
 
   const handleDragEnd = (event: DragEndEvent) => {
     if (filters.byProximity) return;

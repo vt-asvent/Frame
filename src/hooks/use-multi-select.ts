@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { useEscape } from '@/hooks/use-escape';
 
 // ============================================================
 // Varias tarjetas a la vez (2.0.2, Diego): en Música, en cada playlist y en
@@ -70,14 +71,7 @@ export function useMultiSelect(order: readonly string[]): MultiSelect {
 
   const selectAll = useCallback(() => setSelected(new Set(order)), [order]);
 
-  useEffect(() => {
-    if (!active) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') clear();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [active, clear]);
+  useEscape(active, clear);
 
   const cancelPress = () => {
     if (timer.current !== null) window.clearTimeout(timer.current);

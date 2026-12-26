@@ -55,7 +55,8 @@ export interface UpdateState {
   /** ¿Está abierto el recuadro de actualización? */
   dialogOpen: boolean;
   /** Último fallo, para mostrarlo en el recuadro. `tampered`: lo bajado no es lo publicado. */
-  error: 'tampered' | 'failed' | null;
+  /** `failed`: la conexión. Otro texto: lo que dijo quien falló (sin espacio, un archivo que ya no está…). */
+  error: 'tampered' | 'failed' | (string & {}) | null;
   /**
    * Actualización OBLIGATORIA (1.7.2): esta versión ya no se puede usar. El
    * manifiesto publica en `frame.minimum` la versión mínima admitida (la
@@ -501,11 +502,15 @@ export async function startUpdateInstall(): Promise<void> {
     verified = false;
     release = null;
     dropRelease();
-    setState({ phase: 'available', progress: null, downloaded: 0, speed: null, stepStartedAt: null, error: isTampered(e) ? 'tampered' : 'failed' });
+    setState({ phase: 'available', progress: null, downloaded: 0, speed: null, stepStartedAt: null, error: isTampered(e) ? 'tampered' : FULL.test(String(e)) ? 'El dispositivo no tiene espacio libre.' : OFFLINE.test(String(e)) ? 'failed' : String((e as Error)?.message ?? e) });
   } finally {
     installing = false;
   }
 }
+
+/** Con esto, lo que hay que mirar es la conexión; con lo demás, decirlo sería mandar a la persona a buscar donde no es. */
+const FULL = /os error (28|112)|no space|not enough space|espacio libre/i;
+const OFFLINE = /conexi|red\b|cort|recibir datos|HTTP|network|request|connect|dns|time(d )?\s?out|fetch/i;
 
 /** Descarga midiendo el avance real, para la estimación en vivo y la de la próxima vez. */
 async function downloadMeasuring(target: Release): Promise<void> {

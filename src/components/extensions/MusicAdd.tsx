@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Download, FileAudio, FileDown, FileUp, FolderOpen, Link2, ListMusic, LoaderCircle, Music, Pause, Play, RefreshCw, RotateCcw, Weight, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Download, FileAudio, FileDown, FileUp, FolderOpen, Link2, ListMusic, LoaderCircle, Music, Pause, Play, RotateCcw, Weight, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ExtensionIcon } from '@/components/extensions/ExtensionIcons';
 import { useCourse } from '@/context/CourseContext';
 import type { ExtensionManifest, MusicSourceContribution } from '@/lib/extensions/manifest';
 import { EngineClient, parseSongsCsv, safeFileName, songBytes, thumbnailUrl, youtubeId, type CsvSong } from '@/lib/extensions/yt-mp3';
-import { downloadEngineInstaller, engineError, ensureEngine, useEngineStep } from '@/lib/extensions/engine-app';
+import { ensureEngine, useEngineStep } from '@/lib/extensions/engine-app';
+import EngineHelp from '@/components/extensions/EngineHelp';
 import {
   addCsvDownloads,
   cancelDownloads,
@@ -138,34 +139,22 @@ export default function MusicAdd({ id, manifest, source }: { id: string; manifes
     void check();
   }, [check]);
 
-  // Mientras el programa no esté (2.0.2), se sigue mirando: cada 15 s y al volver a Frame
-  // (por ejemplo, después de instalarlo desde el navegador). Así se conecta solo.
+  // Mientras el programa no esté (2.0.2), se sigue mirando: cada 15 s con Frame a la vista, y al volver a ella
+  // (por ejemplo, después de instalarlo). Así se conecta solo.
   useEffect(() => {
     if (engine === 'up' || engine === 'checking') return;
-    const again = () => void check();
+    const again = () => {
+      if (document.visibilityState === 'visible') void check();
+    };
     const timer = window.setInterval(again, 15_000);
     window.addEventListener('focus', again);
+    document.addEventListener('visibilitychange', again);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener('focus', again);
+      document.removeEventListener('visibilitychange', again);
     };
   }, [engine, check]);
-
-  /** «Descargar»: Frame baja el instalador oficial (firma comprobada) a Descargas; al instalarlo, se conecta solo. */
-  const [fetchingProgram, setFetchingProgram] = useState(false);
-  const downloadProgram = async () => {
-    if (fetchingProgram) return;
-    setFetchingProgram(true);
-    setNotice(tr('Descargando {name}…', { name }));
-    try {
-      await downloadEngineInstaller(id, name);
-      setNotice(tr('{name} quedó en Descargas: ábrelo, instálalo y Frame se conectará solo.', { name }));
-    } catch (error) {
-      setNotice(tr('No se pudo descargar {name}: {error}', { name, error: errorText(error).slice(0, 140) }));
-    } finally {
-      setFetchingProgram(false);
-    }
-  };
 
   /** Archivos de este equipo: Música abre el explorador (su importación de siempre). */
   const local = (folder: boolean) => navigate('/music', { state: { importLocal: folder ? 'folder' : 'files' } });
@@ -322,13 +311,16 @@ export default function MusicAdd({ id, manifest, source }: { id: string; manifes
     scrollToEnd();
   };
 
-  const toggleSize = (itemId: string) =>
-    setSizesShown((prev) => {
-      const next = new Set(prev);
-      if (next.has(itemId)) next.delete(itemId);
-      else next.add(itemId);
-      return next;
-    });
+  const toggleSize = useCallback(
+    (itemId: string) =>
+      setSizesShown((prev) => {
+        const next = new Set(prev);
+        if (next.has(itemId)) next.delete(itemId);
+        else next.add(itemId);
+        return next;
+      }),
+    []
+  );
 
   /** Una sola canción (no un CSV): se enseña con su portada, no como una lista. */
   const single = csv && csv.from && csv.songs.length === 1 ? csv.songs[0] : null;
@@ -527,29 +519,7 @@ export default function MusicAdd({ id, manifest, source }: { id: string; manifes
                         : tr('Buscando {name} en este equipo…', { name })}
                 </>
               ) : (
-                <>
-                  <span className="min-w-0 flex-1">
-                    {engineError(id) === 'store'
-                      ? tr('Pulsa «Descargar», instala {name} y Frame se conectará solo. (La versión de la Microsoft Store no instala programas por su cuenta.)', { name })
-                      : engineError(id)
-                        ? `${tr('{name} no se pudo instalar solo. Pulsa «Descargar», instálalo y Frame se conectará solo.', { name })} ${tr('Último intento: {error}', { error: errorText(engineError(id)!) })}`
-                        : shownEngine === 'down'
-                          ? tr('{name} no responde en este equipo. Frame lo vuelve a intentar solo; la cola sigue donde iba.', { name })
-                          : tr('{name} necesita ponerse al día y aún no se pudo. Frame lo vuelve a intentar solo; la cola sigue donde iba.', { name })}
-                  </span>
-                  {engineError(id) && (
-                    <Button size="sm" className="h-7 shrink-0 px-2.5 text-[11px]" onClick={() => void downloadProgram()} disabled={fetchingProgram}>
-                      {fetchingProgram ? <LoaderCircle className="mr-1 h-3 w-3 animate-spin" /> : <Download className="mr-1 h-3 w-3" />}
-                      {tr('Descargar')}
-                    </Button>
-                  )}
-                  {engineError(id) !== 'store' && (
-                    <Button size="sm" variant="ghost" className="h-6 shrink-0 px-2 text-[11px]" onClick={() => void check(true)}>
-                      <RefreshCw className="mr-1 h-3 w-3" />
-                      {tr('Reintentar')}
-                    </Button>
-                  )}
-                </>
+                <EngineHelp id={id} name={name} down={shownEngine === 'down'} check={() => void check(true)} note={setNotice} />
               )}
             </div>
           )}
@@ -562,7 +532,7 @@ export default function MusicAdd({ id, manifest, source }: { id: string; manifes
               </li>
             ) : (
               items.map((item) => (
-                <QueueCard key={item.id} item={item} engineName={name} paused={downloads.paused} sizeShown={sizesShown.has(item.id)} onToggleSize={() => toggleSize(item.id)} />
+                <QueueCard key={item.id} item={item} engineName={name} paused={downloads.paused} sizeShown={sizesShown.has(item.id)} onToggleSize={toggleSize} />
               ))
             )}
           </ul>
@@ -670,7 +640,8 @@ function statusText(item: DownloadItem, engineName: string, paused: boolean): st
   }
 }
 
-function QueueCard({
+/** Cada segundo de descarga cambia una; las demás no se vuelven a pintar. */
+const QueueCard = memo(function QueueCard({
   item,
   engineName,
   paused,
@@ -681,7 +652,7 @@ function QueueCard({
   engineName: string;
   paused: boolean;
   sizeShown: boolean;
-  onToggleSize: () => void;
+  onToggleSize: (itemId: string) => void;
 }) {
   const title = item.origin === 'video' ? item.videoTitle || item.title : item.title || item.videoTitle;
   const subtitle = item.origin === 'video' ? item.channel || item.artist : [item.artist, item.album].filter(Boolean).join(' · ');
@@ -734,7 +705,7 @@ function QueueCard({
           variant={sizeShown ? 'secondary' : 'ghost'}
           size="sm"
           className="h-7 shrink-0 gap-1 px-1.5 text-[11px] tabular-nums"
-          onClick={onToggleSize}
+          onClick={() => onToggleSize(item.id)}
           aria-pressed={sizeShown}
           title={tr('Peso de la descarga')}
         >
@@ -774,4 +745,4 @@ function QueueCard({
       )}
     </li>
   );
-}
+});

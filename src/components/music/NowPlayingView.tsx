@@ -33,6 +33,8 @@ import { formatClock, playbackClock, usePlaybackPosition } from '@/lib/playback-
 import { songTitle } from '@/lib/music-search';
 import { cn } from '@/lib/utils';
 import { useCovers } from '@/lib/covers';
+import { useEscape } from '@/hooks/use-escape';
+import { useFocusInside } from '@/hooks/use-focus-inside';
 import { decimalText, tr } from '@/lib/i18n';
 import { artistLabel } from '@/lib/enum-labels';
 import { formatListened, listeningAllTime, playsText, useListening } from '@/lib/listening';
@@ -291,14 +293,9 @@ export default function NowPlayingView({ open, onClose }: { open: boolean; onClo
     setLyricsOffset(id, next, owner).then(() => noteLyrics(owner, id), () => undefined); // el aviso ya salió
   };
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  useEscape(open, onClose);
+  const boxRef = useRef<HTMLDivElement>(null);
+  useFocusInside(boxRef, open && !!currentSong);
 
   if (!open || !currentSong) return null;
 
@@ -399,7 +396,7 @@ export default function NowPlayingView({ open, onClose }: { open: boolean; onClo
   );
 
   return (
-    <div className="fixed inset-0 z-40 overflow-hidden bg-neutral-950 text-white animate-in fade-in-0 duration-300" role="dialog" aria-label={tr('Reproduciendo')}>
+    <div ref={boxRef} tabIndex={-1} className="fixed inset-0 z-40 overflow-hidden bg-neutral-950 text-white outline-none animate-in fade-in-0 duration-300" role="dialog" aria-modal aria-label={tr('Reproduciendo')}>
       {/* Fondo: la portada, muy desenfocada, y un velo para que el texto se lea. */}
       {currentSong.picture && (
         <img src={currentSong.picture} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-125 object-cover opacity-60 blur-3xl" />

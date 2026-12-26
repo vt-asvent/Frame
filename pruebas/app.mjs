@@ -4,7 +4,7 @@
 //   DIST=<dist de Windows o de Android>   SERVIR=<servir.exe>
 //   (cargo build --release --example servir, en src-tauri/comun)
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,9 +28,15 @@ const semilla = (datos, claves) => {
   return `if (!localStorage.getItem('sembrado')) { const c = ${JSON.stringify({ ...todo, sembrado: '1' })}; for (const k in c) localStorage.setItem(k, c[k]); }`;
 };
 
-/** `bases`: código que se ejecuta en la dirección de Frame antes de abrirla (para sembrar las bases del motor web). */
-export async function abrirApp(datos = {}, { claves = {}, args = [], ancho, alto, antes = '', bases = '' } = {}) {
+/** `bases`: código que se ejecuta en la dirección de Frame antes de abrirla (para sembrar las bases del motor web).
+ *  `archivos`: los de esta persona que ya están en el disco, `{ 'cancion/s1.wav': bytes }`. */
+export async function abrirApp(datos = {}, { claves = {}, args = [], ancho, alto, antes = '', bases = '', archivos = {} } = {}) {
   const carpeta = mkdtempSync(path.join(os.tmpdir(), 'frame-prueba-'));
+  for (const [nombre, bytes] of Object.entries(archivos)) {
+    const donde = path.join(carpeta, YO, 'archivos', nombre);
+    mkdirSync(path.dirname(donde), { recursive: true });
+    writeFileSync(donde, bytes);
+  }
   const nav = await abrirNavegador({ args, ancho, alto });
   let programa = null;
   let puerto = 0;

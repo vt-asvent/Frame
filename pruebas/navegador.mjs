@@ -74,7 +74,8 @@ export async function manejar(c) {
       await raton(x, y);
     },
     escribir: async (texto) => { await c.pedir('Input.insertText', { text: texto }); await espera(60); },
-    tecla: async (key, code, vk, modifiers = 0) => { for (const type of ['rawKeyDown', 'keyUp']) await c.pedir('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, modifiers }); await espera(80); },
+    // Intro escribe un salto: sin él, el motor no pulsa el botón que tiene el foco.
+    tecla: async (key, code, vk, modifiers = 0) => { for (const type of [key === 'Enter' ? 'keyDown' : 'rawKeyDown', 'keyUp']) await c.pedir('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, modifiers, ...(key === 'Enter' && type === 'keyDown' ? { text: '\r' } : {}) }); await espera(80); },
     foto: async (archivo) => writeFileSync(archivo, Buffer.from((await c.pedir('Page.captureScreenshot', { format: 'png' })).data, 'base64')),
   };
 }

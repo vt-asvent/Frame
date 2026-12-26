@@ -204,10 +204,7 @@ export default function FullCalendarView({
       }
 
       const reminder = payload.reminderEnabled ? eventReminderLabel({ ...payload, id: '' }) : null;
-      if (reminder) {
-        void ensureNotificationPermission().catch(() => undefined);
-        if (!existing) toast({ title: tr('Recordatorio programado'), description: reminder });
-      }
+      if (reminder && !existing) void ensureNotificationPermission().then((ok) => ok && toast({ title: tr('Recordatorio programado'), description: reminder }), () => undefined);
       if (!existing) setSelection(null);
       return true;
     },
@@ -268,7 +265,8 @@ export default function FullCalendarView({
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        event.preventDefault();
         setSelection(null);
       } else if (event.key === 'Delete') {
         event.preventDefault();

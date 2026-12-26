@@ -5,8 +5,9 @@ import { tr } from '@/lib/i18n';
 
 // ============================================================
 // Rueda de selección: el valor elegido va en el centro, con el anterior y el
-// siguiente asomando arriba y abajo. Se gira con la RUEDA DEL RATÓN; también
-// con las flechas del teclado, las de los extremos o tocando un vecino.
+// siguiente asomando arriba y abajo. Se gira con la RUEDA DEL RATÓN o
+// deslizando el dedo; también con las flechas del teclado, las de los extremos
+// o tocando un vecino.
 // Da la vuelta al llegar al final (de 23 se pasa a 00).
 // ============================================================
 
@@ -34,25 +35,45 @@ export function WheelColumn<T extends string | number>({
   const stateRef = useRef({ index, values, onChange });
   stateRef.current = { index, values, onChange };
 
-  // `wheel` a mano y NO pasivo: el onWheel de React no permite frenar el scroll
-  // de la página, y girar la rueda movería a la vez la hora y la pantalla.
+  // A mano y NO pasivos: los de React no permiten frenar el scroll de la página,
+  // y girar la rueda movería a la vez la hora y la pantalla.
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     let carry = 0;
-    const handleWheel = (event: WheelEvent) => {
-      event.preventDefault();
-      carry += event.deltaY;
-      // Un «clic» de rueda son ~100 px; los trackpads mandan muchos pequeños.
-      const steps = Math.trunc(carry / 60);
+    const turn = (px: number, notch: number) => {
+      carry += px;
+      const steps = Math.trunc(carry / notch);
       if (steps === 0) return;
-      carry -= steps * 60;
+      carry -= steps * notch;
       const current = stateRef.current;
       const size = current.values.length;
       current.onChange(current.values[(((current.index + steps) % size) + size) % size]);
     };
+    // Un «clic» de rueda son ~100 px; los trackpads mandan muchos pequeños.
+    const handleWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      turn(event.deltaY, 60);
+    };
+    // Con el dedo, cada número mide lo que se ve: hacia arriba, los siguientes.
+    let finger = 0;
+    const handleTouch = (event: TouchEvent) => {
+      const { clientY } = event.touches[0];
+      if (event.type === 'touchstart') carry = 0;
+      else {
+        event.preventDefault();
+        turn(finger - clientY, 24);
+      }
+      finger = clientY;
+    };
     el.addEventListener('wheel', handleWheel, { passive: false });
-    return () => el.removeEventListener('wheel', handleWheel);
+    el.addEventListener('touchstart', handleTouch, { passive: true });
+    el.addEventListener('touchmove', handleTouch, { passive: false });
+    return () => {
+      el.removeEventListener('wheel', handleWheel);
+      el.removeEventListener('touchstart', handleTouch);
+      el.removeEventListener('touchmove', handleTouch);
+    };
   }, []);
 
   const step = (delta: number) => onChange(at(delta));

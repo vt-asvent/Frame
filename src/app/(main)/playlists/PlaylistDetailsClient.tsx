@@ -50,7 +50,8 @@ import { cn } from '@/lib/utils';
 import { formatHoursMinutes } from '@/lib/duration';
 import { easedMask, easedVeil } from '@/lib/eased-fade';
 import { formatListened, listeningAllTime, playsText, useListening } from '@/lib/listening';
-import type { Playlist, Song } from '@/types';
+import type { Song } from '@/types';
+import { useGrowing } from '@/hooks/use-growing';
 import { useCourse } from '@/context/CourseContext';
 import SongPickerGrid from '@/components/music/SongPickerGrid';
 import SongCard from '@/components/music/SongCard';
@@ -99,12 +100,19 @@ export default function PlaylistDetailsClient({ id }: { id: string }) {
     updatePlaylist,
     deletePlaylist,
     playSong,
+    isShuffle,
+    toggleShuffle,
     userProfile,
   } = useCourse();
 
-  const [playlist, setPlaylist] = useState<Playlist | undefined>(undefined);
-  const [playlistSongs, setPlaylistSongs] = useState<Song[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  // Hasta que la biblioteca esté leída, las canciones de la playlist aún no se conocen.
+  const isLoading = areSongsLoading;
+  const playlist = playlists.find((p) => p.id === id);
+  const songIds = playlist?.songIds;
+  const playlistSongs = useMemo(() => {
+    const byId = new Map(allSongs.map((song) => [song.id, song]));
+    return (songIds ?? []).flatMap((songId) => byId.get(songId) ?? []);
+  }, [allSongs, songIds]);
   const [searchQuery, setSearchQuery] = useState('');
   // «Ir a lo que suena» desde el reproductor: centra la canción y parpadea.
   const highlightId = useSongHighlight(!isLoading && playlistSongs.length > 0);
@@ -146,64 +154,19 @@ export default function PlaylistDetailsClient({ id }: { id: string }) {
     })
   );
 
-  useEffect(() => {
-    // Wait until songs are loaded from IndexedDB before trying to process playlists.
-    // This prevents a race condition where playlists are loaded from localStorage
-    // before the async song loading from IndexedDB is complete.
-    if (areSongsLoading) {
-      setIsLoading(true);
-      return;
-    }
-
-    const foundPlaylist = playlists.find(p => p.id === id);
-    if (foundPlaylist) {
-      setPlaylist(foundPlaylist);
-      setEditedPlaylistName(foundPlaylist.name);
-      
-      const songsInPlaylist = foundPlaylist.songIds
-        .map(songId => allSongs.find(s => s.id === songId))
-        .filter((s): s is Song => !!s);
-      
-      setPlaylistSongs(songsInPlaylist);
-    } else {
-        setPlaylist(undefined);
-        setPlaylistSongs([]);
-    }
-    // Set loading to false only after all data processing is complete.
-    setIsLoading(false);
-  }, [id, playlists, allSongs, areSongsLoading]);
-
-
-  // Persist the new order after a drag operation finishes.
-  // This useEffect runs after the component re-renders with the new local `playlistSongs` state.
-  const persistOrder = (ordered: Song[]) => {
-      if (!playlist) return;
-      const visible = new Set(ordered.map(s => s.id));
-      // Las canciones que no están en ESTE equipo conservan su sitio exacto:
-      // solo se reordenan los huecos de las visibles. Antes se iban al final y
-      // en el otro dispositivo, donde sí están, la playlist se desordenaba.
-      let next = 0;
-      const newSongIds = playlist.songIds.map(songId => (visible.has(songId) ? ordered[next++]?.id ?? songId : songId));
-      if (JSON.stringify(newSongIds) !== JSON.stringify(playlist.songIds)) {
-          updatePlaylist(playlist.id, { songIds: newSongIds });
-      }
+  const handleDragEnd = ({ active, over }: DragEndEvent) => {
+    if (!playlist || !over || active.id === over.id) return;
+    const from = playlistSongs.findIndex((song) => song.id === active.id);
+    const to = playlistSongs.findIndex((song) => song.id === over.id);
+    if (from < 0 || to < 0) return;
+    const ordered = arrayMove(playlistSongs, from, to);
+    const here = new Set(ordered.map((song) => song.id));
+    // Las canciones que no están en ESTE equipo conservan su sitio exacto:
+    // solo se reordenan los huecos de las visibles. Antes se iban al final y
+    // en el otro dispositivo, donde sí están, la playlist se desordenaba.
+    let next = 0;
+    updatePlaylist(playlist.id, { songIds: playlist.songIds.map((songId) => (here.has(songId) ? ordered[next++].id : songId)) });
   };
-
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-
-    if (over && active.id !== over.id) {
-      // Update local state immediately for smooth UI feedback.
-      // The useEffect above will handle persisting the change to the context.
-      const oldIndex = playlistSongs.findIndex((item) => item.id === active.id);
-      const newIndex = playlistSongs.findIndex((item) => item.id === over.id);
-      if (oldIndex < 0 || newIndex < 0) return;
-      const reordered = arrayMove(playlistSongs, oldIndex, newIndex);
-      setPlaylistSongs(reordered);
-      persistOrder(reordered);
-    }
-  };
-
 
   /** Mismo buscador que la biblioteca: por nombre Y por artista. */
   const filteredSongs = useMemo(
@@ -213,25 +176,21 @@ export default function PlaylistDetailsClient({ id }: { id: string }) {
 
   // Varias a la vez (2.0.2): Ctrl+clic o mantener presionada.
   const visibleIds = useMemo(() => filteredSongs.map(song => song.id), [filteredSongs]);
+  const [shownSongs, endOfSongs] = useGrowing(filteredSongs, highlightId ? visibleIds.indexOf(highlightId) : -1);
   const select = useMultiSelect(visibleIds);
   const chosen = useMemo(() => visibleIds.filter(songId => select.selected.has(songId)), [visibleIds, select.selected]);
 
   const handleEdit = () => {
-    if (playlist) {
-      setIsEditing(true);
-    }
+    if (!playlist) return;
+    setEditedPlaylistName(playlist.name);
+    setIsEditing(true);
   };
 
-  const handleCancelEdit = () => {
-    setIsEditing(false);
-    if (playlist) setEditedPlaylistName(playlist.name);
-  };
+  const handleCancelEdit = () => setIsEditing(false);
 
   const handleSaveName = () => {
-    if (editedPlaylistName.trim() && playlist) {
-      updatePlaylist(playlist.id, { name: editedPlaylistName.trim() });
-      setIsEditing(false);
-    }
+    // Con un nombre que ya tiene otra, lo escrito sigue ahí para corregirlo.
+    if (editedPlaylistName.trim() && playlist && updatePlaylist(playlist.id, { name: editedPlaylistName.trim() })) setIsEditing(false);
   };
 
   const handleDelete = () => {
@@ -252,6 +211,7 @@ export default function PlaylistDetailsClient({ id }: { id: string }) {
   
   const handleShufflePlay = () => {
     if (playlistSongs.length === 0) return;
+    if (!isShuffle) toggleShuffle(); // las demás, también al azar
     const randomIndex = Math.floor(Math.random() * playlistSongs.length);
     handlePlaySong(playlistSongs[randomIndex]);
   };
@@ -365,7 +325,10 @@ export default function PlaylistDetailsClient({ id }: { id: string }) {
                 onChange={(e) => setEditedPlaylistName(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') handleSaveName();
-                  if (e.key === 'Escape') handleCancelEdit();
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    handleCancelEdit();
+                  }
                 }}
                 autoFocus
                 className="h-12 text-center text-3xl font-bold"
@@ -477,7 +440,7 @@ export default function PlaylistDetailsClient({ id }: { id: string }) {
             >
                 <SortableContext items={playlistSongs} strategy={rectSortingStrategy}>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        {playlistSongs.map(song => (
+                        {shownSongs.map(song => (
                             <SortablePlaylistSongCard
                                 key={song.id}
                                 song={song}
@@ -488,12 +451,13 @@ export default function PlaylistDetailsClient({ id }: { id: string }) {
                                 highlighted={song.id === highlightId}
                             />
                         ))}
+                        <span ref={endOfSongs} />
                     </div>
                 </SortableContext>
             </DndContext>
          ) : (
              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {filteredSongs.map(song => (
+                {shownSongs.map(song => (
                     <SongCard
                         key={song.id}
                         cardId={songCardId(song.id)}
@@ -505,6 +469,7 @@ export default function PlaylistDetailsClient({ id }: { id: string }) {
                         highlighted={song.id === highlightId}
                     />
                 ))}
+                <span ref={endOfSongs} />
              </div>
          )
       ) : (

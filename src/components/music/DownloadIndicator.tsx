@@ -181,7 +181,9 @@ export default function DownloadIndicator() {
               ? tr('{name} no responde. La descarga sigue en cuanto vuelva a abrirse.', { name: engineName })
               : downloads.problem === 'outdated'
                 ? tr('Esta versión de {name} no puede entregar las canciones a Frame: instala la última para seguir.', { name: engineName })
-                : tr('La extensión de {name} está desactivada: actívala en Extensiones para seguir.', { name: engineName })}
+                : downloads.problem === 'offline'
+                  ? tr('Sin conexión: la cola espera y sigue sola cuando vuelva.')
+                  : tr('La extensión de {name} está desactivada: actívala en Extensiones para seguir.', { name: engineName })}
           </p>
         )}
 

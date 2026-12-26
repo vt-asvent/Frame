@@ -19,7 +19,7 @@ import { AUDIO_EXTENSIONS, baseName, companionFinder, dirName } from '@/lib/musi
 import { bringAudio, readPicked, type PickedFile, type PickedSource } from '@/lib/music-source';
 import { dropSongFiles, hasSongAudio, saveSongAudio, songAudio } from '@/lib/music-store';
 import { IS_ANDROID } from '@/lib/platform';
-import { foldName, resolveSongName } from '@/lib/song-names';
+import { foldName, resolveSongName, withoutTrack } from '@/lib/song-names';
 import type { Song } from '@/types';
 
 export { keepScreenOn, pickMusic, releasePickedMusic, type PickedSource } from '@/lib/music-source';
@@ -108,7 +108,11 @@ const MAX_AUDIO_BYTES = 1024 * 1024 * 1024;
 const extensionOf = (name: string) => /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? '';
 const joinPath = (dir: string, path: string) => (dir ? `${dir}/${path}` : path);
 /** Sin el «001 - » con que numeraba sus archivos «Exportar música». */
-const withoutExportNumber = (name: string) => name.replace(/^\s*\d{2,4}\s+-\s+/, '').trim() || name;
+/** Frame exportaba con su número delante («0012 - Canción.mp3»). El que es parte del título se queda («505 - Arctic Monkeys»). */
+const withoutExportNumber = (name: string) => {
+  const base = baseName(name);
+  return withoutTrack(base.replace(/^\s*0\d{3}\s+-\s+/, '')) + name.slice(base.length);
+};
 
 const isAudio = (file: PickedFile) =>
   AUDIO_EXTENSIONS.test(file.name) || (!!file.mime?.startsWith('audio/') && !UNSUPPORTED_FORMATS[extensionOf(file.name)]);
