@@ -78,6 +78,20 @@ try {
   mirar('que no quepa la sesión no impide guardar una tarea, y cada cambio se oye en el acto', JSON.stringify(cajas) === JSON.stringify([['aether-auth', `tareas_${ANA}`], true, false, 'espacio']) && enElDisco('[55]').length > 0, JSON.stringify(cajas));
   await averia('');
   mirar('y en cuanto cabe, entra', (await p.ev('__almacen.confirmar()')) && enElDisco('otra-llave').length === 1);
+  // Un antivirus tiene cogido un archivo de Ana: ni se abre como si estuviera vacío, ni se escribe encima.
+  if (process.platform === 'win32') {
+    const suyo = path.join(datos, ANA, 'diario');
+    const coge = spawn('powershell', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${suyo}', 'Open', 'Read', 'None'); 'ya'; [Console]::In.ReadLine() | Out-Null; $f.Close()`], { stdio: ['pipe', 'pipe', 'ignore'] });
+    s.kill('SIGKILL'); await espera(300);
+    await new Promise((ok) => coge.stdout.once('data', ok));
+    s = await servidor(); await p.ir(`http://127.0.0.1:${puerto}/`);
+    const cogido = await p.ev(`({ sinLeer: __almacen.sinLeer, releer: __almacen.releer(), escribe: (localStorage.setItem('tareas_${ANA}', '[]'), __almacen.confirmar(['tareas_${ANA}'])) })`);
+    mirar('lo que otro programa tiene cogido no parece vacío ni se pisa', JSON.stringify(cogido) === JSON.stringify({ sinLeer: [ANA], releer: false, escribe: false }), JSON.stringify(cogido));
+    coge.stdin.write('\n'); await new Promise((ok) => coge.once('exit', ok));
+    mirar('y cuando lo suelta, se sabe', await p.ev('__almacen.releer()'));
+    await p.ir(`http://127.0.0.1:${puerto}/`);
+    mirar('al volver a cargar está todo', (await p.ev(`localStorage.getItem('tareas_${ANA}')`)) === '[55]' && (await p.ev('__almacen.sinLeer.length')) === 0);
+  }
   // Lo hace, pero la respuesta no llega: la página no sabe si está. Lo deshace y sigue; al abrir tiene que estar lo que se ve.
   await p.ev(`(() => { localStorage.setItem('duda_${ANA}', 'z'.repeat(3000)); __almacen.confirmar(); })()`);
   await averia('mudo');

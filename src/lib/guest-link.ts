@@ -5,6 +5,7 @@ import { addLibrary, gatherGuestFiles, haltMoving, moveLibrary } from '@/data/mo
 import { oldIds } from '@/data/old-files';
 import { leaveRecording } from '@/data/recorder';
 import { adoptGooglePicture } from '@/lib/google/picture';
+import { reopenGuest, rememberAdoptionAnswer, rememberGuest } from '@/lib/guest-migration';
 import { tr } from '@/lib/i18n';
 import { moveListening } from '@/lib/listening';
 import { dropSongFiles } from '@/lib/music-store';
@@ -30,7 +31,10 @@ import type { UserProfile } from '@/types';
 //      es seguro.
 //   3. Las listas del invitado NO se borran: quedan en el equipo como copia.
 //      Lo que pesa (música, grabaciones, documentos) cambia de carpeta.
-//   4. La marca solo se quita cuando la fusión terminó bien.
+//   4. La marca solo se quita cuando la fusión terminó bien. Es de la cuenta que
+//      la estrenó, y de ninguna otra: si algo falla, quien entre después en este
+//      equipo no se queda con los datos. Y el invitado sigue en la pantalla de
+//      acceso, como cualquiera que se cerró aquí, hasta que esté en su cuenta.
 // ============================================================
 
 const PENDING_KEY = 'frameGuestLinkPending';
@@ -47,6 +51,8 @@ export interface PendingGuestLink {
   firstNames?: string;
   lastNames?: string;
   startedAt: string;
+  /** La cuenta que lo está sumando, en cuanto se sabe. */
+  account?: string;
 }
 
 // --- Progreso (lo pinta GuestLinkOverlay) ---
@@ -131,7 +137,23 @@ export function markGuestLinkPending(
     ...(google.lastNames ? { lastNames: google.lastNames } : {}),
     startedAt: new Date().toISOString(),
   };
+  rememberGuest(guest);
   localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+}
+
+/** La marca, si es de la cuenta que se acaba de abrir. Desde aquí es suya. */
+export function guestLinkFor(uid: string, fresh: boolean): PendingGuestLink | null {
+  const pending = readPendingGuestLink();
+  if (!pending) return null;
+  if (pending.account) return pending.account === uid ? pending : null;
+  // La dejó quien estaba entrando. Si hace rato de eso, no se sabe quién era: se pregunta, como por cualquier invitado.
+  if (fresh && !(Date.now() - Date.parse(pending.startedAt) < 30 * 60_000)) {
+    clearGuestLinkPending();
+    return null;
+  }
+  const mine = { ...pending, account: uid };
+  localStorage.setItem(PENDING_KEY, JSON.stringify(mine));
+  return mine;
 }
 
 export function clearGuestLinkPending(): void {
@@ -233,10 +255,8 @@ export async function mergeGuestIntoAccount(guest: { id: string }, accountUid: s
   const { twins, ...merged } = mergeLists(guest.id, accountUid, new Set(await oldIds('cancion')));
   try {
     localStorage.setItem(linkedKey(guest.id), accountUid);
-    localStorage.setItem(`guestAdoptionAnswered_${accountUid}`, '1');
-    // «Entrar como invitado» ya no debe reabrir este perfil: ahora es la cuenta.
-    const last = JSON.parse(localStorage.getItem('lastLocalProfile') ?? 'null') as { id?: string } | null;
-    if (last?.id === guest.id) localStorage.removeItem('lastLocalProfile');
+    rememberAdoptionAnswer(accountUid, guest.id);
+    reopenGuest(guest.id); // «Entrar como invitado» ya no debe ofrecerlo: ahora es la cuenta
   } catch {
     /* marcas de cortesía */
   }

@@ -297,3 +297,6 @@ export async function rescueRecording(uid: string): Promise<void> {
   set('ready');
   tell?.({ what: 'rescued', recordedAt: draft.recordedAt });
 }
+
+// Una página nueva no está grabando. Si Android rehízo la pantalla a media grabación, su aviso se quedó puesto.
+if (IS_ANDROID && isTauri()) void invoke('recording_guard', { on: false }).catch(() => undefined);

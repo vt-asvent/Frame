@@ -17,7 +17,7 @@ import { findGuestToAdopt, rememberAdoptionAnswer } from '@/lib/guest-migration'
 import {
   clearGuestLinkPending,
   mergeGuestIntoAccount,
-  readPendingGuestLink,
+  guestLinkFor,
   askToBringGuest,
   setGuestLinkState,
   usernameFromGoogle,
@@ -340,26 +340,18 @@ function AppController({ children }: { children: React.ReactNode }) {
       // mitad, este arranque termina el trabajo. La fusión solo AÑADE, así
       // que repetirla nunca duplica ni borra nada.
       //
-      // Al restaurar la sesión en el arranque (!fresh) la marca es siempre de
-      // esta cuenta. En un inicio de sesión NUEVO solo vale si es reciente: una
-      // marca vieja (Frame se cerró entre la marca y la sesión) podría ser de
-      // otra persona que usó este equipo; entonces se pregunta, como a
-      // cualquier invitado del equipo.
-      let pending = readPendingGuestLink();
-      if (pending && fresh && !(Date.now() - Date.parse(pending.startedAt) < 30 * 60_000)) {
-        clearGuestLinkPending();
-        pending = null;
-      }
+      // Solo vale para la cuenta que la estrenó.
+      let pending = guestLinkFor(user.id, fresh);
       // Quien entró con Google desde la pantalla de acceso y tiene en este equipo un perfil de invitado con datos: se le
       // ofrece sumarlo. Si dice que sí, queda la misma marca, y si algo se corta se termina al abrir.
       let asked = false;
       if (!pending && fresh && !guestLinkInFlight) {
         const guest = findGuestToAdopt(user.id);
         if (guest && (await askToBringGuest(guest.username ? usernameLabel(guest.username) : undefined))) {
-          markGuestLinkPending({ id: guest.id, username: guest.username, isGuest: true, createdAt: '' });
-          pending = readPendingGuestLink();
+          markGuestLinkPending(guest);
+          pending = guestLinkFor(user.id, true);
           asked = true;
-        } else if (guest) rememberAdoptionAnswer(user.id);
+        } else if (guest) rememberAdoptionAnswer(user.id, guest.id);
       }
       let linkedGuest: PendingGuestLink | null = null;
       if (pending && !guestLinkInFlight) {
@@ -538,12 +530,6 @@ function AppController({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const handleAuthSuccess = useCallback(() => {
-    // This is called after a guest profile is created and stored in localStorage.
-    // The next step is to complete the profile.
-    setAuthStatus('needs-completion');
-  }, []);
-
   const handleProfileComplete = useCallback((completedProfile: UserProfile) => {
     // The form has already saved the full profile to localStorage.
     // Now we update the state to render the main app.
@@ -583,7 +569,7 @@ function AppController({ children }: { children: React.ReactNode }) {
   // Default to unauthenticated
   return (
     <>
-      <AuthForm onAuthSuccess={handleAuthSuccess} />
+      <AuthForm />
       <Toaster />
       <GuestLinkOverlay />
     </>

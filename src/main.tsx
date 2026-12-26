@@ -9,6 +9,7 @@ import { mark } from '@/lib/boot-trace';
 import { IS_ANDROID } from '@/lib/platform';
 import { nativeStore } from '@/lib/safe-storage';
 import { startPlatform } from '@/lib/start';
+import WaitingForData from '@/components/layout/WaitingForData';
 import TextFieldMenu, { openTextFieldMenu, textFieldAt } from '@/components/layout/TextFieldMenu';
 import '@/app/globals.css';
 
@@ -77,8 +78,17 @@ const windowLabel = (() => {
 const isMiniTimerWindow = windowLabel === 'minitimer';
 const isSchedulePeekWindow = windowLabel === 'schedulepeek';
 
-// Se trabajó con una versión anterior después de estrenar esta: lo que se hizo con ella, a su sitio.
-if (!isMiniTimerWindow && !isSchedulePeekWindow && nativeStore()?.deAntes) void import('@/lib/old-version').then(({ recoverOldVersionWork }) => recoverOldVersionWork());
+const store = nativeStore();
+/** Los datos no se dejaron leer: no se empieza sin ellos. */
+const locked = !!store && store.sinLeer.length > 0;
+/** Se trabajó con una versión anterior después de estrenar esta: antes de nada, lo que se hizo con ella, a su sitio. */
+const recovered =
+  !locked && !isMiniTimerWindow && !isSchedulePeekWindow && store
+    ? import('@/lib/old-version').then(({ noteMovedRows, recoverOldVersionWork }) => {
+        if (store.deAntes) recoverOldVersionWork();
+        else setTimeout(noteMovedRows, 3000);
+      }).catch((error) => console.error('Lo hecho con la versión anterior sigue allí', error))
+    : null;
 
 // Fallos que React no ve (promesas sin atender, errores en manejadores): se
 // reportan con su mensaje para poder enterarse de que algo se rompe en el
@@ -132,10 +142,10 @@ function LangRoot() {
 
 // El diccionario del idioma guardado se carga antes del primer pintado: nunca
 // se ve un parpadeo en el otro idioma.
-void prepareLang().finally(() => {
+void Promise.all([prepareLang(), store?.deAntes ? recovered : null]).finally(() => {
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
-      <LangRoot />
+      {locked ? <WaitingForData store={store} /> : <LangRoot />}
     </React.StrictMode>
   );
 });

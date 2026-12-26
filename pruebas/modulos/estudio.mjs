@@ -12,10 +12,12 @@ const rendimiento = performance.now.bind(performance);
 const ahora = Date.now;
 const Fecha = Date;
 let salto = 0;
+/** Lo que el teléfono pasó dormido: el reloj de la página se para, y ni la hora ni el del sistema lo hacen. */
+let dormido = 0;
 performance.now = () => rendimiento() + salto;
 globalThis.Date = class extends Fecha {
-  constructor(...x) { if (x.length) super(...x); else super(ahora() + salto); }
-  static now() { return ahora() + salto; }
+  constructor(...x) { if (x.length) super(...x); else super(ahora() + salto + dormido); }
+  static now() { return ahora() + salto + dormido; }
 };
 const pasa = (ms) => (salto += ms);
 const avisos = (globalThis.__avisos = []);
@@ -27,7 +29,7 @@ async function abierta(mas = {}, nuevo = true) {
     disco.mapa = { userProfile: `{"id":"${ANA}"}`, ...listas(ANA, mas) };
   }
   const app = await abrir();
-  if (MOVIL) globalThis.__ordenes = { steady_clock: () => performance.now() + 5 * HORA, schedule_wake: () => null };
+  if (MOVIL) globalThis.__ordenes = { steady_clock: () => performance.now() + dormido + 5 * HORA, schedule_wake: () => null };
   app.suelta = app.reloj.study.bind(ANA);
   avisos.length = finales.length = 0;
   await espera(20);
@@ -74,6 +76,43 @@ if (!MOVIL) {
     mirar('y al cerrarla se registra con su hora de verdad', app.reloj.study.get().finish === 'asked' && app.reloj.studied() === 240);
   }
 } else {
+  zona('El teléfono durmió antes de pulsar «Iniciar»');
+  {
+    const app = await abierta();
+    dormido += 3 * HORA;
+    app.reloj.study.choose('stopwatch');
+    app.reloj.study.start();
+    await espera(10);
+    pasa(2000);
+    await segundo();
+    mirar('el cronómetro empieza en cero', app.reloj.study.get().running && app.reloj.studied() <= 3, app.reloj.studied());
+    app.reloj.study.pause();
+    dormido += HORA;
+    app.reloj.study.start();
+    await espera(10);
+    pasa(1000);
+    await segundo();
+    mirar('y al reanudar, esa hora tampoco cuenta', app.reloj.studied() <= 5, app.reloj.studied());
+    pasa(MIN);
+    dormido += 20 * MIN; // con la sesión en marcha y la pantalla apagada, sí: se está estudiando
+    await segundo();
+    mirar('con la sesión en marcha sí cuenta', Math.abs(app.reloj.studied() - 21 * 60) <= 6, app.reloj.studied());
+    app.reloj.study.reset();
+    app.suelta();
+  }
+  {
+    const app = await abierta();
+    dormido += 10 * MIN;
+    app.reloj.study.choose('focus', 1500);
+    app.reloj.study.start();
+    await espera(10);
+    pasa(1000);
+    await segundo();
+    mirar('un pomodoro no termina en el acto', app.reloj.study.get().running && app.reloj.study.get().finish === null && app.reloj.studied() <= 2 && avisos.length === 0, [app.reloj.studied(), avisos]);
+    app.reloj.study.reset();
+    app.suelta();
+  }
+
   zona('Android cierra Frame a mitad de una sesión');
   {
     let app = await abierta();
@@ -95,6 +134,7 @@ if (!MOVIL) {
     pasa(4 * HORA);
     app = await abierta({}, false);
     const ofrece = await alAbrir(app);
+    mirar('y su final ya no lo dirá Android', finales.at(-1) === null, finales);
     mirar('de hace horas, se ofrecen las dos cuentas', ofrece?.origin === 'away' && Math.abs(ofrece.duration - 280 * 60) < 3 && ofrece.closed.duration === 40 * 60 && !app.reloj.study.get().open, ofrece);
   }
   {
@@ -106,7 +146,7 @@ if (!MOVIL) {
     pasa(20 * HORA);
     app = await abierta({}, false);
     const ofrece = await alAbrir(app);
-    mirar('un temporizador que acabó hace rato no pasa de su hora, ni vuelve a avisar', ofrece?.duration === 3600 && ofrece.closed.duration === 300 && Math.abs(Date.now() - Date.parse(ofrece.updatedAt) - (20 * HORA - 55 * MIN)) < 3000 && avisos.length === 0 && finales.length === 0, [ofrece, avisos, finales]);
+    mirar('un temporizador que acabó hace rato no pasa de su hora, ni vuelve a avisar', ofrece?.duration === 3600 && ofrece.closed.duration === 300 && Math.abs(Date.now() - Date.parse(ofrece.updatedAt) - (20 * HORA - 55 * MIN)) < 3000 && avisos.length === 0 && finales.every((x) => x === null), [ofrece, avisos, finales]);
   }
   {
     const app = await abierta();
@@ -116,6 +156,43 @@ if (!MOVIL) {
     await segundo();
     mirar('con Frame detrás, el final se dice una sola vez', app.reloj.study.get().finish === 'auto' && avisos.length === 0 && finales.length === 1, [avisos, finales]);
   }
+}
+
+zona('Dejarla para otro momento');
+{
+  let app = await abierta();
+  app.reloj.study.choose('stopwatch');
+  app.reloj.study.start();
+  await espera(10);
+  for (let i = 0; i < 40; i++) { pasa(MIN); await segundo(); }
+  app.reloj.study.pause();
+  const paro = Date.now();
+  pasa(2 * HORA);
+  mirar('se guarda', app.reloj.study.suspend() === true);
+  app = await abierta({}, false);
+  const ofrece = await alAbrir(app);
+  mirar('se estudió cuando se paró, no cuando se cerró Frame', Math.abs(Date.parse(ofrece.updatedAt) - paro) < 2000, [ofrece.updatedAt, new Date(paro).toISOString()]);
+  app.reloj.study.resume(ofrece);
+  mirar('tampoco si se retoma y se finaliza', Math.abs(Date.parse(app.reloj.studiedUntil()) - paro) < 2000, app.reloj.studiedUntil());
+  app.reloj.study.reset();
+  app.suelta();
+}
+{
+  const app = await abierta();
+  app.reloj.study.choose('stopwatch');
+  app.reloj.study.start();
+  await espera(10);
+  for (let i = 0; i < 10; i++) { pasa(MIN); await segundo(); }
+  disco.falla = (orden) => (/guardar|aligerar/.test(orden) ? 'espacio' : null);
+  for (let i = 0; i < 20; i++) { pasa(4 * MIN); await segundo(); }
+  mirar('con el disco lleno no dice que quedó guardada', app.reloj.study.suspend() === false && app.seguro.settle() === false);
+  const { addLooseNote } = await app.de('lib/loose-notes');
+  mirar('ni una anotación sin asignatura', addLooseNote(ANA, 'primera') === null && addLooseNote(ANA, 'segunda') === null);
+  disco.falla = null;
+  const alFin = [app.reloj.study.suspend(), app.seguro.settle(), addLooseNote(ANA, 'tercera') !== null, JSON.parse(disco.mapa[`looseNotes_${ANA}`] ?? '[]').length];
+  mirar('con sitio, las dos cosas', alFin.join() === 'true,true,true,1', alFin);
+  app.reloj.study.reset();
+  app.suelta();
 }
 
 zona('Las notas de los días cerrados');

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { Mic, PauseCircle } from 'lucide-react';
+import { HardDrive, Mic, PauseCircle } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogContent,
@@ -15,6 +15,7 @@ import { study } from '@/data/study-clock';
 import { useRouter } from '@/lib/navigation';
 import { formatHMS } from '@/lib/duration';
 import { finishRecorder, isRecorderBusy } from '@/lib/recordings';
+import { settle } from '@/lib/safe-storage';
 import { tr } from '@/lib/i18n';
 
 /**
@@ -35,8 +36,13 @@ export default function AppCloseGuard() {
   const [recorderOpen, setRecorderOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  /** Algo no llegó al disco: cerrar lo perdería. */
+  const [unsaved, setUnsaved] = useState(false);
+
+  const leave = () => void invoke('quit_app').catch(() => window.close());
   const quit = useCallback(() => {
-    void invoke('quit_app').catch(() => window.close());
+    if (settle()) leave();
+    else setUnsaved(true);
   }, []);
 
   // `activeSessionSeconds` cambia CADA SEGUNDO con el temporizador en marcha.
@@ -77,8 +83,14 @@ export default function AppCloseGuard() {
     void invoke('cancel_quit').catch(() => {});
   };
 
+  const handleKeepOpen = () => {
+    setUnsaved(false);
+    void invoke('cancel_quit').catch(() => {});
+  };
+
   const handleSuspend = () => {
-    study.suspend();
+    setAskOpen(false);
+    study.suspend(); // si no se pudo guardar, lo dice `quit`
     quit();
   };
 
@@ -96,6 +108,23 @@ export default function AppCloseGuard() {
 
   return (
     <>
+    <AlertDialog open={unsaved} onOpenChange={(open) => !open && handleKeepOpen()}>
+      <AlertDialogContent className="sm:max-w-md">
+        <AlertDialogHeader className="items-center text-center">
+          <span className="mb-1 rounded-full bg-destructive/15 p-3">
+            <HardDrive className="h-7 w-7 text-destructive" />
+          </span>
+          <AlertDialogTitle>{tr('Hay cambios sin guardar')}</AlertDialogTitle>
+          <AlertDialogDescription>{tr('El disco está lleno o no deja escribir. Si cierras Frame ahora, lo último se pierde.')}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <div className="flex flex-col gap-2 pt-2">
+          <Button onClick={handleKeepOpen}>{tr('No cerrar')}</Button>
+          <Button variant="ghost" onClick={leave}>
+            {tr('Cerrar de todos modos')}
+          </Button>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
     <AlertDialog open={recorderOpen} onOpenChange={(open) => !open && !saving && handleKeepRecording()}>
       <AlertDialogContent className="sm:max-w-md">
         <AlertDialogHeader className="items-center text-center">

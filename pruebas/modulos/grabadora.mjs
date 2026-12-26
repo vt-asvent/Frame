@@ -97,4 +97,29 @@ zona('Cerrar la sesión a media grabación');
   await app.grabadora.rescueRecording(ANA);
   mirar('un invitado que vincula su cuenta mientras graba la encuentra en ella', avisos.join() === 'rescued' && guardado(ANA)[0]?.[1] === 'del invitado ÚLTIMO', [avisos, guardado(ANA), guardado(INVITADO)]);
 }
+zona('La que no se quiso no vuelve');
+{
+  const { app, avisos } = await grabando();
+  pasa(300);
+  app.grabadora.stopRecording('user'); // sin querer: ni medio segundo
+  await espera(40);
+  const queda = disco.de(ANA);
+  const otra = await abrir();
+  const dice = [];
+  otra.grabadora.onRecorder((a) => dice.push(a.what));
+  await otra.grabadora.rescueRecording(ANA);
+  mirar('una demasiado corta', avisos.join() === 'empty' && queda.length === 0 && dice.length === 0, [avisos, queda, dice]);
+}
+{
+  const { app, m } = await grabando();
+  pasa(1000); m.entrega('algo privado '); await espera(5);
+  disco.falla = (orden, cuerpo) => (orden === 'archivo' && cuerpo.includes('/grabacion/') ? 'espacio' : null);
+  pasa(1000); m.entrega('y más ');
+  app.grabadora.stopRecording('user');
+  await espera(40);
+  await app.grabadora.discardRecording();
+  mirar('una descartada con el disco lleno', disco.de(ANA).length === 0, disco.de(ANA));
+  disco.falla = null;
+}
+
 terminar();

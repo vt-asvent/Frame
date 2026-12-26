@@ -27,7 +27,7 @@ const FALSOS = {
   '@/lib/notification-log': `export const logNotification = () => {};`,
   '@/lib/audio-probe': `export const probeAudio = async (file) => ({ playable: true, duration: file.size });`,
   '@/lib/reminder-voice': `export const silenceReminders = async () => {}; export const sessionEndsIn = (ms) => { globalThis.__finDeSesion?.push(ms); }; export const systemSaysSessionEnd = () => ${!!CAPA};`,
-  '@/lib/notify': `export const notify = async ({ text }) => { globalThis.__avisos?.push(text().title); }; export const ensureNotificationPermission = async () => true;`,
+  '@/lib/notify': `export const chimeIfSeen = () => {}; export const notify = async ({ text }) => { globalThis.__avisos?.push(text().title); }; export const ensureNotificationPermission = async () => true;`,
   '@/hooks/use-toast': `export const toast = (t) => { globalThis.__avisos?.push(t.title); }; export const useToast = () => ({ toast }); export const noteSaveFailure = () => {};`,
   '@/components/ui/toast': `export const ToastAction = () => null;`,
   '@/lib/telemetry': `export const trackEvent = () => {};`,
@@ -57,7 +57,12 @@ registerHooks({
 const g = globalThis;
 const avisos = new EventTarget();
 g.window = g;
-for (const que of ['addEventListener', 'removeEventListener', 'dispatchEvent']) g[que] = avisos[que].bind(avisos);
+for (const que of ['removeEventListener', 'dispatchEvent']) g[que] = avisos[que].bind(avisos);
+/** Lo que la página de ahora tiene en marcha: al cerrarla se va con ella. */
+let suyo = [];
+g.addEventListener = (tipo, f, como) => { suyo.push(() => avisos.removeEventListener(tipo, f, como)); avisos.addEventListener(tipo, f, como); };
+const cada = g.setInterval;
+g.setInterval = (...x) => { const id = cada(...x); suyo.push(() => clearInterval(id)); return id; };
 g.location = { href: 'http://frame/', reload() {} };
 g.StorageEvent = class extends Event { constructor(tipo, { key = null, newValue = null } = {}) { super(tipo); Object.assign(this, { key, newValue }); } };
 g.document = { hidden: false, visibilityState: 'visible', documentElement: { dataset: {}, classList: { contains: () => false } }, addEventListener() {}, removeEventListener() {} };
@@ -144,6 +149,7 @@ export function equipoNuevo() {
 }
 /** Abre Frame (o la cierra y la vuelve a abrir): la página con sus datos, y los módulos como recién cargados. */
 export async function abrir() {
+  for (const quitar of suyo.splice(0)) quitar();
   window.__almacen?.confirmar();
   await espera(20); // lo que la de antes estuviera terminando
   const esta = String(++vuelta);
@@ -154,7 +160,7 @@ export async function abrir() {
   g.document.getElementById = () => nodo;
   puente.runInThisContext();
   const de = (nombre) => import(pathToFileURL((CAPA && enCarpeta(CAPA, nombre)) || enCarpeta(SRC, nombre)).href + `?v=${vuelta}`);
-  const nombres = { archivos: 'data/files', mudanza: 'data/move-files', guardado: 'data/stored', adjuntos: 'data/attachments', imagenes: 'data/images', cuenta: 'lib/account', invitado: 'lib/guest-link', ofrecer: 'lib/guest-migration', borradores: 'lib/recording-draft', antes: 'lib/old-version', musica: 'lib/old-music', escucha: 'lib/listening', grabadora: 'data/recorder', importar: 'lib/music-import', canciones: 'lib/music-store', letras: 'lib/lyrics', corazones: 'lib/song-favorites', nativo: 'lib/extensions/native', reloj: 'data/study-clock', rescate: 'lib/session-recovery', notas: 'data/grades' };
+  const nombres = { archivos: 'data/files', mudanza: 'data/move-files', guardado: 'data/stored', adjuntos: 'data/attachments', imagenes: 'data/images', cuenta: 'lib/account', invitado: 'lib/guest-link', ofrecer: 'lib/guest-migration', borradores: 'lib/recording-draft', antes: 'lib/old-version', musica: 'lib/old-music', escucha: 'lib/listening', grabadora: 'data/recorder', importar: 'lib/music-import', canciones: 'lib/music-store', letras: 'lib/lyrics', corazones: 'lib/song-favorites', nativo: 'lib/extensions/native', reloj: 'data/study-clock', seguro: 'lib/safe-storage', rescate: 'lib/session-recovery', notas: 'data/grades' };
   const app = { de };
   for (const [corto, nombre] of Object.entries(nombres)) app[corto] = await de(nombre);
   /** Lo que hace use-music.ts al entrar una persona. */

@@ -1455,9 +1455,27 @@ fn for_others(file: std::path::PathBuf) -> std::path::PathBuf {
         let exe = std::env::current_exe().ok()?;
         let package = exe.components().skip_while(|c| !c.as_os_str().eq_ignore_ascii_case("WindowsApps")).nth(1)?.as_os_str().to_string_lossy().into_owned();
         let family = format!("{}_{}", package.split('_').next()?, package.rsplit('_').next()?);
-        Some(local.join("Packages").join(family).join("LocalCache").join("Local").join(file.strip_prefix(&local).ok()?)).filter(|p| p.is_file())
+        let real = local.join("Packages").join(family).join("LocalCache").join("Local");
+        let there = Some(real.join(file.strip_prefix(&local).ok()?)).filter(|p| p.is_file())?;
+        let data = real.join("com.frame.app").join("datos");
+        Some(if there.as_os_str().len() > 215 { short_door(&data).map(|door| door.join(there.strip_prefix(&data).unwrap_or(&there))).filter(|p| p.is_file()).unwrap_or(there) } else { there })
     };
     private().unwrap_or(file)
+}
+
+/// Excel no abre una ruta de más de 218 letras, y las de la copia privada del paquete casi siempre pasan. Esta es una puerta
+/// corta a la misma carpeta (una «unión» de Windows: no pide permisos). Lo que se guarda por ella, se guarda en el de verdad.
+fn short_door(data: &std::path::Path) -> Option<std::path::PathBuf> {
+    let door = std::path::PathBuf::from(std::env::var_os("USERPROFILE")?).join(".frame");
+    let leads = || matches!((std::fs::canonicalize(&door), std::fs::canonicalize(data)), (Ok(a), Ok(b)) if a == b);
+    if !leads() {
+        let _ = std::fs::remove_dir(&door); // quita la unión, no lo que hay detrás; una carpeta con algo dentro no se deja
+        let mut link = std::process::Command::new("cmd");
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut link, 0x0800_0000); // sin ventana
+        link.args(["/d", "/c", "mklink", "/J"]).arg(&door).arg(data).status().ok()?;
+    }
+    leads().then_some(door)
 }
 
 /// Hasta la 2.0.3 un recurso se abría como una copia en la carpeta temporal, y lo que la persona corregía ahí se perdía al

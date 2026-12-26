@@ -105,6 +105,8 @@ pub struct Todo {
     /// Hasta qué lote incluye.
     pub n: u64,
     pub avisos: Vec<Aviso>,
+    /// Las cajas que están y no se dejaron leer: otro programa las tiene. Sin ellas no se puede empezar.
+    pub sin_leer: Vec<String>,
 }
 
 #[derive(Default)]
@@ -115,6 +117,8 @@ struct Turno {
     sucias: Vec<PathBuf>,
     /// Los lotes de esta vez: así cada ventana sabe qué es más nuevo.
     n: u64,
+    /// Las que no se dejaron leer: nadie sabe qué tienen, así que tampoco se escriben.
+    sin_leer: Vec<PathBuf>,
 }
 
 impl Turno {
@@ -240,19 +244,28 @@ impl Almacen {
 
     /// Todo lo guardado, junto, y lo que hubo que rehacer.
     pub fn leer(&self) -> Todo {
-        let turno = self.turno.lock().unwrap();
+        let mut turno = self.turno.lock().unwrap();
         let mut todo = Todo { n: turno.n, ..Todo::default() };
+        turno.sin_leer.clear();
         for caja in self.cajas() {
-            let de = match diario::abrir(&self.raiz.join(&caja)) {
+            let dir = self.raiz.join(&caja);
+            match diario::abrir(&dir) {
                 Ok((foto, de)) => {
                     todo.mapa.extend(foto.mapa);
-                    de
+                    todo.avisos.extend(de.map(|de| Aviso { caja, de }));
                 }
-                Err(e) => Some(format!("nada: no se deja leer ({e})")),
-            };
-            todo.avisos.extend(de.map(|de| Aviso { caja, de }));
+                Err(_) => {
+                    turno.sin_leer.push(dir);
+                    todo.sin_leer.push(caja);
+                }
+            }
         }
         todo
+    }
+
+    /// ¿Se dejan leer ya las que no se dejaban? La página, entonces, se vuelve a cargar.
+    pub fn se_deja_leer(&self) -> bool {
+        self.turno.lock().unwrap().sin_leer.iter().all(|dir| diario::abrir(dir).is_ok())
     }
 
     /// Un lote: los cambios de UNA caja. Al volver sin error está escrito, entero; con error, no entró nada. Su número.
@@ -266,6 +279,9 @@ impl Almacen {
         self.puedo()?;
         let dir = self.raiz.join(caja);
         let mut turno = self.turno.lock().unwrap();
+        if turno.sin_leer.contains(&dir) {
+            return Err(Falla::Disco);
+        }
         if caja == LLAVES {
             fs::create_dir_all(&dir)?;
             if !diario::sin_rastro(&dir, cambios)? {
@@ -416,7 +432,10 @@ impl Almacen {
         }
         let reserva = self.raiz.join(RESERVA);
         if !reserva.exists() {
-            let _ = diario::escribir(&reserva, &[0; RESERVA_MIDE]);
+            // Ruido, y no ceros: en una carpeta comprimida los ceros no ocuparían nada, y soltarlos no haría sitio.
+            let mut x = 0x9E37_79B9_7F4A_7C15_u64;
+            let ruido: Vec<u8> = (0..RESERVA_MIDE / 8).flat_map(|_| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x.to_le_bytes() }).collect();
+            let _ = diario::escribir(&reserva, &ruido);
         }
     }
 }

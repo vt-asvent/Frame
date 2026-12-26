@@ -490,7 +490,6 @@ const DICT: Record<string, string> = {
   "Corregir esta sesión": "Correggi questa sessione",
   "Corregir sesión": "Correggi sessione",
   "Correo": "Email",
-  "Correo o contraseña incorrectos.": "Email o password errati.",
   "Corrige el enfoque, las asignaturas y la anotación de una sesión de hoy.": "Correggi la concentrazione, le materie e l’annotazione di una sessione di oggi.",
   "Cortar": "Taglia",
   "cosa tuya": "una cosa tua",
@@ -1028,7 +1027,6 @@ const DICT: Record<string, string> = {
   "La asignatura con más tiempo fue {name}, con {hm} ({p} % del total)": "La materia con più tempo è stata {name}, con {hm} ({p}% del totale)",
   "La calificación diaria se calcula sobre 20 a partir de la valoración de enfoque de cada sesión y del tiempo frente a la meta del día. La media del periodo es {p} sobre {graded} {p2}.": "Il voto giornaliero si calcola su 20 a partire dalla valutazione della concentrazione di ogni sessione e dal tempo rispetto all’obiettivo del giorno. La media del periodo è {p}/20 su {graded} {p2}.",
   "La contraseña debe tener al menos {MIN_PASSWORD} caracteres.": "La password deve avere almeno {MIN_PASSWORD} caratteri.",
-  "La contraseña debe tener al menos 6 caracteres.": "La password deve avere almeno 6 caratteri.",
   "la cortaría": "la interromperebbe",
   "La descarga dejó de recibir datos": "Il download ha smesso di ricevere dati",
   "La encuentras en Tareas → Archivadas. Ctrl+Z para deshacer.": "La trovi in Attività → Archiviate. Ctrl+Z per annullare.",
@@ -3108,6 +3106,15 @@ const DICT: Record<string, string> = {
   "Frame se cerró con la sesión en marcha y siguió contando. Elige el tiempo que estudiaste.": "Frame si è chiusa con la sessione in corso, che ha continuato a contare. Scegli quanto hai studiato.",
   "Seguí estudiando: {time}": "Ho continuato a studiare: {time}",
   "Lo dejé al cerrarse Frame: {time}": "Ho smesso quando Frame si è chiusa: {time}",
+  "Hay cambios sin guardar": "Ci sono modifiche non salvate",
+  "El disco está lleno o no deja escribir. Si cierras Frame ahora, lo último se pierde.": "Il disco è pieno o non permette di scrivere. Se chiudi Frame adesso, le ultime modifiche andranno perse.",
+  "Cerrar de todos modos": "Chiudi comunque",
+  "Otro programa (quizá el antivirus) está usando los datos de Frame. Se abrirá sola en cuanto termine.": "Un altro programma (forse l’antivirus) sta usando i dati di Frame. Si aprirà da sola appena avrà finito.",
+  "Abre Frame para seguir recibiendo los recordatorios de tus tareas.": "Apri Frame per continuare a ricevere i promemoria delle tue attività.",
+  "Usar otra cuenta": "Usa un altro account",
+  "Elige con cuál seguir, o empieza uno nuevo (los anteriores no se borran).": "Scegli con quale continuare, oppure iniziane uno nuovo (i precedenti non vengono eliminati).",
+  "Correo o contraseña incorrectos. Si creaste tu cuenta con Google, entra con «Continuar con Google».": "Email o password errati. Se hai creato il tuo account con Google, usa «Continua con Google».",
+  "No se pudo subir el último respaldo: {n} cambios están solo en este equipo. No se borran; subirán cuando vuelvas a entrar aquí con tu cuenta.": "Non è stato possibile caricare l’ultimo backup: {n} modifiche sono solo su questo dispositivo. Non vengono eliminate; verranno caricate quando accederai di nuovo qui con il tuo account.",
 };
 
 export default DICT;

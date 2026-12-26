@@ -27,13 +27,13 @@ export function describeAuthError(message: string | null | undefined): string {
     return tr('Ahora mismo no se pueden enviar más correos de confirmación. Espera una hora o entra con Google, que no necesita correo.');
   if (m.includes('rate limit') || m.includes('too many requests'))
     return tr('Demasiados intentos seguidos. Espera un par de minutos y vuelve a probar.');
-  if (m.includes('invalid login credentials')) return tr('Correo o contraseña incorrectos.');
+  if (m.includes('invalid login credentials')) return tr('Correo o contraseña incorrectos. Si creaste tu cuenta con Google, entra con «Continuar con Google».');
   if (m.includes('email not confirmed'))
     return tr('Tu correo aún no está confirmado: abre el enlace que te enviamos (mira también en spam).');
   if (m.includes('already registered') || m.includes('already been registered') || m.includes('user already'))
     return tr('Ese correo ya tiene una cuenta. Inicia sesión en lugar de registrarte.');
   if (m.includes('password should be at least') || m.includes('weak password'))
-    return tr('La contraseña debe tener al menos 6 caracteres.');
+    return tr('La contraseña debe tener al menos {MIN_PASSWORD} caracteres.', { MIN_PASSWORD });
   if (m.includes('unable to validate email') || m.includes('invalid email'))
     return tr('Ese correo no parece válido. Revísalo.');
   if (m.includes('signups not allowed') || m.includes('signup is disabled'))
@@ -42,8 +42,11 @@ export function describeAuthError(message: string | null | undefined): string {
     return tr('No se pudo contactar con el servidor. Revisa tu conexión a internet e inténtalo de nuevo.');
   if (m.includes('id token') || m.includes('audience'))
     return tr('Google respondió, pero el servidor de Frame no aceptó la identidad. Inténtalo de nuevo en un minuto.');
-  return raw;
+  // Uno que Frame no conoce viene en inglés; los suyos ya vienen redactados.
+  return /^[\x20-\x7e]+$/.test(raw) && /\b(the|is|not|error|failed|invalid|database|request)\b/i.test(raw) ? tr('Algo salió mal. Inténtalo de nuevo.') : raw;
 }
+
+export const MIN_PASSWORD = 8;
 
 interface AuthResult {
   user: User | null;
@@ -371,6 +374,16 @@ export async function getActiveSession(): Promise<Session | null> {
 }
 
 // Sincroniza el username en el metadata de Auth y en la tabla profiles.
+/** El nombre elegido aquí que la nube aún no tiene (se cambió sin conexión): manda sobre el suyo hasta que suba. */
+const waitingKey = (uid: string) => `nameToUpload_${uid}`;
+export const waitingUsername = (uid: string): string | null => localStorage.getItem(waitingKey(uid));
+
+export async function saveUsername(uid: string, username: string): Promise<void> {
+  localStorage.setItem(waitingKey(uid), username);
+  const { error } = await updateUsername(username).catch((e: unknown) => ({ error: String(e) }));
+  if (!error && waitingUsername(uid) === username) localStorage.removeItem(waitingKey(uid));
+}
+
 export async function updateUsername(username: string): Promise<{ error: string | null }> {
   const supabase = getSupabase();
   if (!supabase) return { error: tr('Supabase no está configurado.') };

@@ -113,6 +113,7 @@ export function profilesOnDevice(): Set<string> {
     for (let i = 0; i < localStorage.length; i++) add(profileOf(localStorage.key(i) ?? ''));
     // El invitado que cerró sesión y puede volver a entrar.
     add((JSON.parse(read('lastLocalProfile') ?? 'null') as { id?: unknown } | null)?.id);
+    for (const guest of (JSON.parse(read('closedGuests') ?? 'null') as { id?: unknown }[] | null) ?? []) add(guest?.id);
   } catch {
     /* sin almacenamiento */
   }

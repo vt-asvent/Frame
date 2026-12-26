@@ -490,7 +490,6 @@ const DICT: Record<string, string> = {
   "Corregir esta sesión": "Diese Lerneinheit korrigieren",
   "Corregir sesión": "Lerneinheit korrigieren",
   "Correo": "E-Mail",
-  "Correo o contraseña incorrectos.": "E-Mail oder Passwort falsch.",
   "Corrige el enfoque, las asignaturas y la anotación de una sesión de hoy.": "Korrigiere Fokus, Fächer und Notiz einer Lerneinheit von heute.",
   "Cortar": "Ausschneiden",
   "cosa tuya": "etwas Eigenes",
@@ -1028,7 +1027,6 @@ const DICT: Record<string, string> = {
   "La asignatura con más tiempo fue {name}, con {hm} ({p} % del total)": "Das Fach mit der meisten Zeit war {name} mit {hm} ({p} % der Gesamtzeit)",
   "La calificación diaria se calcula sobre 20 a partir de la valoración de enfoque de cada sesión y del tiempo frente a la meta del día. La media del periodo es {p} sobre {graded} {p2}.": "Die Tagesnote wird auf einer Skala bis 20 aus der Fokusbewertung jeder Lerneinheit und der Zeit im Verhältnis zum Tagesziel berechnet. Der Durchschnitt des Zeitraums liegt bei {p} von 20 über {graded} {p2}.",
   "La contraseña debe tener al menos {MIN_PASSWORD} caracteres.": "Das Passwort muss mindestens {MIN_PASSWORD} Zeichen lang sein.",
-  "La contraseña debe tener al menos 6 caracteres.": "Das Passwort muss mindestens 6 Zeichen lang sein.",
   "la cortaría": "würde sie unterbrechen",
   "La descarga dejó de recibir datos": "Der Download empfängt keine Daten mehr",
   "La encuentras en Tareas → Archivadas. Ctrl+Z para deshacer.": "Du findest sie unter Aufgaben → Archiviert. Strg+Z zum Rückgängigmachen.",
@@ -3108,6 +3106,15 @@ const DICT: Record<string, string> = {
   "Frame se cerró con la sesión en marcha y siguió contando. Elige el tiempo que estudiaste.": "Frame wurde während der laufenden Sitzung geschlossen und hat weitergezählt. Wähle, wie lange du gelernt hast.",
   "Seguí estudiando: {time}": "Ich habe weitergelernt: {time}",
   "Lo dejé al cerrarse Frame: {time}": "Ich habe aufgehört, als Frame geschlossen wurde: {time}",
+  "Hay cambios sin guardar": "Es gibt nicht gespeicherte Änderungen",
+  "El disco está lleno o no deja escribir. Si cierras Frame ahora, lo último se pierde.": "Der Datenträger ist voll oder lässt sich nicht beschreiben. Wenn du Frame jetzt schließt, geht das Letzte verloren.",
+  "Cerrar de todos modos": "Trotzdem schließen",
+  "Otro programa (quizá el antivirus) está usando los datos de Frame. Se abrirá sola en cuanto termine.": "Ein anderes Programm (vielleicht der Virenscanner) verwendet gerade die Daten von Frame. Sobald es fertig ist, öffnet sich Frame von selbst.",
+  "Abre Frame para seguir recibiendo los recordatorios de tus tareas.": "Öffne Frame, um weiterhin Erinnerungen an deine Aufgaben zu bekommen.",
+  "Usar otra cuenta": "Anderes Konto verwenden",
+  "Elige con cuál seguir, o empieza uno nuevo (los anteriores no se borran).": "Wähle, mit welchem du weitermachst, oder beginne ein neues (die bisherigen werden nicht gelöscht).",
+  "Correo o contraseña incorrectos. Si creaste tu cuenta con Google, entra con «Continuar con Google».": "E-Mail oder Passwort ist falsch. Wenn du dein Konto mit Google erstellt hast, nutze „Weiter mit Google“.",
+  "No se pudo subir el último respaldo: {n} cambios están solo en este equipo. No se borran; subirán cuando vuelvas a entrar aquí con tu cuenta.": "Das letzte Backup konnte nicht hochgeladen werden: {n} Änderungen gibt es nur auf diesem Gerät. Sie werden nicht gelöscht und hochgeladen, sobald du dich hier wieder mit deinem Konto anmeldest.",
 };
 
 export default DICT;

@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react';
+import { safeWrite } from '@/lib/safe-storage';
 import { CLOUD_APPLIED_EVENT } from '@/lib/supabase/sync';
 
 // ============================================================
@@ -79,13 +80,9 @@ function readLooseNotes(uid: string | null | undefined): LooseNote[] {
   return snapshot(uid);
 }
 
-/** Devuelve false si no se pudo escribir (cuota llena, almacenamiento vetado). */
+/** `false`: no se guardó, y ya se dijo. */
 function writeLooseNotes(uid: string, notes: LooseNote[]): boolean {
-  try {
-    window.localStorage.setItem(looseNotesKey(uid), JSON.stringify(notes));
-  } catch {
-    return false;
-  }
+  if (!safeWrite(looseNotesKey(uid), notes)) return false;
   window.dispatchEvent(new Event(CHANGED_EVENT));
   return true;
 }

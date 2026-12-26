@@ -10,6 +10,7 @@
 
 import { imageUrl, saveImage } from '@/data/images';
 import { activeProfileId } from '@/lib/active-profile';
+import { safeWrite } from '@/lib/safe-storage';
 import type { StudyVideo } from '@/types';
 import { tr } from '@/lib/i18n';
 
@@ -36,12 +37,7 @@ export function readStudyVideos(uid: string | null | undefined): StudyVideo[] {
 }
 
 export function writeStudyVideos(uid: string | null | undefined, videos: StudyVideo[]): void {
-  if (!uid) return;
-  try {
-    localStorage.setItem(storageKey(uid), JSON.stringify(videos.slice(0, MAX_STUDY_VIDEOS)));
-  } catch {
-    /* sin espacio: la lista sigue viva en memoria hasta cerrar */
-  }
+  if (uid) safeWrite(storageKey(uid), videos.slice(0, MAX_STUDY_VIDEOS));
 }
 
 /** Miniatura oficial de YouTube. Requiere internet; si falla se pinta un icono. */

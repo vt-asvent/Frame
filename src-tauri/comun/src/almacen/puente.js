@@ -150,21 +150,39 @@
     return '';
   }
 
-  /** Escribe lo que haya cambiado. Cada caja, por su cuenta: que no quepa la sesión no puede dejar sin guardar una tarea. */
-  function guardar() {
-    clearTimeout(pendiente);
-    pendiente = 0;
-    ultima = performance.now();
+  /** Las de `claves` que cambiaron, por cajas. */
+  function porCajas(claves) {
     var cajas = {};
-    sucias.forEach(function (k) {
+    claves.forEach(function (k) {
+      if (!sucias.has(k)) return;
       if (vivo.get(k) === escrito.get(k) && !enteras.has(k)) return sucias.delete(k);
       var caja = cajaDe(k);
       (cajas[caja] = cajas[caja] || []).push(k);
     });
+    return cajas;
+  }
+
+  /** Escribe lo que haya cambiado, menos `salvo`. Cada caja, por su cuenta: que no quepa la sesión no puede dejar sin
+   *  guardar una tarea. */
+  function guardar(salvo) {
+    clearTimeout(pendiente);
+    pendiente = 0;
+    ultima = performance.now();
+    var cajas = porCajas(salvo ? Array.from(sucias).filter(function (k) { return salvo.indexOf(k) < 0; }) : sucias);
     fallo = '';
-    Object.keys(cajas).forEach(function (caja) { fallo = guardarCaja(caja, cajas[caja]) || fallo; });
+    Object.keys(cajas).forEach(function (caja) {
+      var claves = cajas[caja];
+      var r = guardarCaja(caja, claves);
+      if (r === 'espacio' && claves.length > 1) {
+        // Juntas no caben. Una a una, la que menos crece primero: que una grande no deje sin guardar a las demás.
+        r = '';
+        var crece = function (k) { return (vivo.get(k) || '').length - (escrito.get(k) || '').length; };
+        claves.sort(function (a, b) { return crece(a) - crece(b); }).forEach(function (k) { r = guardarCaja(caja, [k]) || r; });
+      }
+      fallo = r || fallo;
+    });
     if (!fallo) return;
-    pendiente = setTimeout(guardar, 5000);
+    pendiente = setTimeout(function () { guardar(); }, 5000);
     window.dispatchEvent(new CustomEvent('frame:sin-guardar', { detail: fallo }));
   }
 
@@ -180,7 +198,12 @@
     if (document.hidden || performance.now() - ultima > 50) {
       pendiente = -1;
       queueMicrotask(function () { if (pendiente === -1) guardar(); });
-    } else pendiente = setTimeout(guardar, 50);
+    } else pendiente = setTimeout(function () { guardar(); }, 50);
+  }
+
+  /** Sin medios emojis. (Los motores de antes de 2023 no saben hacerlo solos.) */
+  function entero(v) {
+    return v.toWellFormed ? (v.isWellFormed() ? v : v.toWellFormed()) : v.replace(/\p{Surrogate}/gu, '\ufffd');
   }
 
   var forma = {
@@ -192,7 +215,7 @@
       k = String(k);
       v = String(v);
       // Medio emoji suelto no se puede escribir en ningún archivo de texto.
-      if (v.isWellFormed && !v.isWellFormed()) v = v.toWellFormed();
+      v = entero(v);
       if (vivo.get(k) === v) return;
       vivo.set(k, v);
       tocar(k);
@@ -241,7 +264,7 @@
       if (/__bak$/.test(k) && real.getItem(k.slice(0, -5)) !== null) continue;
       var copia = legible(v) ? null : real.getItem(k + '__bak');
       if (legible(copia)) v = copia;
-      if (v.toWellFormed) v = v.toWellFormed();
+      v = entero(v);
       (cajas[cajaDe(k)] = cajas[cajaDe(k)] || {})[k] = v;
       vivo.set(k, v);
     }
@@ -262,8 +285,8 @@
   D.mapa = null;
 
   Object.defineProperty(window, 'localStorage', { configurable: true, enumerable: true, get: function () { return sustituto; } });
-  addEventListener('pagehide', guardar);
-  addEventListener('beforeunload', guardar);
+  addEventListener('pagehide', function () { guardar(); });
+  addEventListener('beforeunload', function () { guardar(); });
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'hidden') guardar();
   });
@@ -289,15 +312,29 @@
   }
 
   var api = (window.__almacen = {
-    /** Guarda ya. `true` solo si estas claves (o todas) están en el disco. */
+    /** Guarda ya. `true` solo si estas claves (o todas) están en el disco. Van primero y juntas: lo que otra cosa tenga a
+     *  medias (la sincronización, con sus cuentas) no puede dejarlas fuera. */
     confirmar: function (claves) {
-      guardar();
+      var r = '';
+      if (claves) {
+        var cajas = porCajas(claves);
+        Object.keys(cajas).forEach(function (caja) { r = guardarCaja(caja, cajas[caja]) || r; });
+      }
+      // Las que iban juntas y no cupieron no se prueban por separado: media tarea culminada es una tarea perdida.
+      guardar(r ? claves : null);
+      if (r) {
+        fallo = r;
+        if (!pendiente) pendiente = setTimeout(function () { guardar(); }, 5000); // si quien las pidió no las deshace
+      }
       return claves ? claves.every(function (k) { return !sucias.has(k); }) : !sucias.size;
     },
     /** '' o por qué lo último no se guardó: 'espacio' o 'disco'. */
     fallo: function () { return fallo; },
     /** Lo que hubo que rehacer al abrir. */
     avisos: D.avisos || [],
+    /** De quién no se dejaron leer los datos (otro programa los tiene). Sin ellos no se empieza; `releer`: ¿ya se dejan? */
+    sinLeer: D.sinLeer || [],
+    releer: function () { return pedir('releer', '') === '1'; },
     /** La carpeta de una persona, entera, con sus copias. Después de quitar sus nombres. '' si no queda nada, o por qué. */
     olvidar: function (persona) {
       guardar();
@@ -317,7 +354,9 @@
       window.dispatchEvent(new CustomEvent('frame:archivo', { detail: null }));
       return r === '0' ? '' : r || 'disco';
     },
-    /** Lo que guardaba el motor web, si después de mudarse se trabajó con una versión anterior. `yaEsta`, al recogerlo. */
+    /** Lo que guardaba el motor web, el mes que se conserva. */
+    viejo: D.viejo ? real : null,
+    /** Y si después de mudarse se trabajó con una versión anterior. `yaEsta`, al recogerlo. */
     deAntes: vuelta ? real : null,
     yaEsta: function () {
       api.deAntes = null;

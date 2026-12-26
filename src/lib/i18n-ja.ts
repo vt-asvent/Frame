@@ -490,7 +490,6 @@ const DICT: Record<string, string> = {
   "Corregir esta sesión": "このセッションを修正",
   "Corregir sesión": "セッションを修正",
   "Correo": "メール",
-  "Correo o contraseña incorrectos.": "メールアドレスまたはパスワードが違います。",
   "Corrige el enfoque, las asignaturas y la anotación de una sesión de hoy.": "今日のセッションの集中度・科目・メモを修正します。",
   "Cortar": "切り取り",
   "cosa tuya": "自分のこと",
@@ -1028,7 +1027,6 @@ const DICT: Record<string, string> = {
   "La asignatura con más tiempo fue {name}, con {hm} ({p} % del total)": "最も時間を使った科目は {name} で、{hm}（全体の {p}%）でした",
   "La calificación diaria se calcula sobre 20 a partir de la valoración de enfoque de cada sesión y del tiempo frente a la meta del día. La media del periodo es {p} sobre {graded} {p2}.": "1日の評価は、各セッションの集中度の自己評価と、その日の目標に対する学習時間から 20 点満点で計算します。期間の平均は {graded} {p2}で {p}/20 です。",
   "La contraseña debe tener al menos {MIN_PASSWORD} caracteres.": "パスワードは {MIN_PASSWORD} 文字以上にしてください。",
-  "La contraseña debe tener al menos 6 caracteres.": "パスワードは 6 文字以上にしてください。",
   "la cortaría": "中断されます",
   "La descarga dejó de recibir datos": "ダウンロードのデータ受信が止まりました",
   "La encuentras en Tareas → Archivadas. Ctrl+Z para deshacer.": "タスク → アーカイブにあります。Ctrl+Z で元に戻せます。",
@@ -3108,6 +3106,15 @@ const DICT: Record<string, string> = {
   "Frame se cerró con la sesión en marcha y siguió contando. Elige el tiempo que estudiaste.": "セッションの途中でFrameが閉じ、計測は続いていました。勉強した時間を選んでください。",
   "Seguí estudiando: {time}": "勉強を続けた：{time}",
   "Lo dejé al cerrarse Frame: {time}": "Frameが閉じたときにやめた：{time}",
+  "Hay cambios sin guardar": "保存されていない変更があります",
+  "El disco está lleno o no deja escribir. Si cierras Frame ahora, lo último se pierde.": "ディスクがいっぱいか、書き込めません。今Frameを閉じると、直前の変更は失われます。",
+  "Cerrar de todos modos": "それでも閉じる",
+  "Otro programa (quizá el antivirus) está usando los datos de Frame. Se abrirá sola en cuanto termine.": "別のプログラム（ウイルス対策ソフトなど）がFrameのデータを使用しています。終わりしだい自動で開きます。",
+  "Abre Frame para seguir recibiendo los recordatorios de tus tareas.": "タスクのリマインダーを引き続き受け取るには、Frameを開いてください。",
+  "Usar otra cuenta": "別のアカウントを使う",
+  "Elige con cuál seguir, o empieza uno nuevo (los anteriores no se borran).": "続けるプロフィールを選ぶか、新しく始めてください（以前のものは削除されません）。",
+  "Correo o contraseña incorrectos. Si creaste tu cuenta con Google, entra con «Continuar con Google».": "メールアドレスまたはパスワードが違います。Googleでアカウントを作成した場合は「Google で続ける」を使ってください。",
+  "No se pudo subir el último respaldo: {n} cambios están solo en este equipo. No se borran; subirán cuando vuelvas a entrar aquí con tu cuenta.": "最後のバックアップをアップロードできませんでした。{n}件の変更はこのデバイスにしかありません。削除はされず、ここで同じアカウントに再度ログインするとアップロードされます。",
 };
 
 export default DICT;

@@ -158,7 +158,7 @@ export default function InterruptedSessionManager({ session, onDone }: Interrupt
       notes: isRichNoteEmpty(notes) ? undefined : notes.trim(),
       // Cuándo ocurrió de verdad, no cuándo se rescata: así cuenta para el día
       // en que se estudió y no para hoy.
-      endedAt: counted.suspendedAt ?? counted.updatedAt,
+      endedAt: counted.updatedAt ?? counted.suspendedAt,
     });
     if (!saved) return; // no cabía: el rescate sigue abierto
     // Igual que al cerrar una sesión en Estudio: las tareas marcadas suben en

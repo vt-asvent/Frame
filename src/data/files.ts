@@ -136,6 +136,13 @@ export const partialFiles = (kind: FileKind, who: string): [id: string, file: St
 // ------------------------------------------------------------
 
 const movedKey = (who: string) => `filesMoved_${who}`;
+/** Cuándo se volvió de una versión anterior: durante un mes se sigue mirando en las bases, por si falta la ficha de algo. */
+const lateKey = (who: string) => `filesLate_${who}`;
+const LATE_MS = 30 * 86_400_000;
+export const stillLate = (who: string): boolean => {
+  const since = Number(localStorage.getItem(lateKey(who)));
+  return since > 0 && Date.now() - since < LATE_MS;
+};
 /** ¿Se mudó ya todo lo de esta persona? */
 export const allMoved = (who: string): boolean => !!store() && localStorage.getItem(movedKey(who)) !== null;
 export const markMoved = (who: string): void => localStorage.setItem(movedKey(who), String(Date.now()));
@@ -156,13 +163,15 @@ const looking = new Map<string, Promise<OldFile | null>>();
 
 /** Traer algo de antes no puede dejar el disco sin sitio para seguir trabajando. */
 const SPARE = 200 * 1024 * 1024;
-export const roomFor = (bytes: number): boolean => (nativeStore()?.libre() ?? 0) > bytes + SPARE;
+/** Salvo que la persona lo esté pidiendo: para abrirlo en Word hace falta el archivo. */
+const SPARE_ASKED = 5 * 1024 * 1024;
+export const roomFor = (bytes: number, spare = SPARE): boolean => (nativeStore()?.libre() ?? 0) > bytes + spare;
 
 /**
  * Lo busca en la base vieja y, si está, lo trae a su sitio. Si no cabe, se queda allí y se enseña igual: es suyo y está en
  * este equipo. Un archivo enlazado por el motor web no se puede traer (attachments.ts).
  */
-function bringOld(kind: FileKind, id: string, who: string, label?: string): Promise<OldFile | null> {
+function bringOld(kind: FileKind, id: string, who: string, label?: string, spare = SPARE): Promise<OldFile | null> {
   const path = `${who}/${kind}/${id}`;
   if (absent.has(path)) return Promise.resolve(null);
   const already = looking.get(path);
@@ -173,7 +182,7 @@ function bringOld(kind: FileKind, id: string, who: string, label?: string): Prom
       if (!found) absent.add(path);
       return null;
     }
-    const here = store() && roomFor(found.blob.size) && (await adoptFile(kind, id, who, found, label).then(() => true, (error) => void console.error('Sigue en la base anterior', path, error)));
+    const here = store() && roomFor(found.blob.size, spare) && (await adoptFile(kind, id, who, found, label).then(() => true, (error) => void console.error('Sigue en la base anterior', path, error)));
     if (!here) showFromMemory(path, found.blob);
     return found;
   })().finally(() => {
@@ -266,6 +275,13 @@ export async function playable(kind: FileKind, id: string, who?: string | null):
   if (!whole?.size) return null;
   const url = URL.createObjectURL(whole);
   return { url, release: () => URL.revokeObjectURL(url) };
+}
+
+/** Lo mismo, cuando la persona pide abrirlo o copiarlo: si aún está en la base de antes, se trae ahora. */
+export async function bringPath(kind: FileKind, id: string, who?: string | null, label?: string): Promise<string | null> {
+  const person = personOf(id, who);
+  if (person && store() && !fileOf(kind, id, person, label) && !allMoved(person)) await bringOld(kind, id, person, label, SPARE_ASKED).catch(() => null);
+  return storedPath(kind, id, person, label);
 }
 
 /** Dónde está, para que el programa lo abra o lo copie él mismo (`open_stored_file`…); null si no está, o si no hay almacén. */
@@ -435,7 +451,8 @@ export function dropFile(kind: FileKind, id: string, who?: string | null): Promi
     await oldDrop(kind, id);
     showFromMemory(path, null);
     absent.add(path);
-    if (index(kind, person).has(id)) order('quitar-archivo', `${person}/${kind}/${escaped(id)}`);
+    // Siempre: una grabación a medias está en el disco y no en la lista.
+    if (store()) order('quitar-archivo', `${person}/${kind}/${escaped(id)}`);
     else tell(kind, id, person);
   });
 }

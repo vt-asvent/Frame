@@ -1,6 +1,6 @@
 // Vincular un invitado con una cuenta. Cada caso de aquí dejaba a alguien sin su música, sus grabaciones o sus documentos en
 // la primera versión de la 2.0.4.
-import { ANA, INVITADO, abrir, audio, cancion, dataUrl, disco, enBase, equipoNuevo, espera, listas, mirar, sembrar, terminar, zona } from './entorno.mjs';
+import { ANA, BETO, INVITADO, abrir, audio, cancion, dataUrl, disco, enBase, equipoNuevo, espera, listas, mirar, sembrar, terminar, zona } from './entorno.mjs';
 
 const MUSICA = 'AetherMusicDB';
 const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -99,4 +99,51 @@ zona('Un documento del invitado está abierto en Word');
   await app.entrar(ANA);
   mirar('y ese, al abrir otra vez', disco.de(ANA).includes('documento/nG/Ensayo.docx') && disco.de(G).length === 0, [disco.de(G), enBase(MUSICA, 'song_files')]);
 }
+zona('La nube no contesta y la vinculación se queda a medias');
+{
+  const leo = JSON.parse(perfil(G, { isGuest: true, username: 'Leo', createdAt: '2026-09-01T00:00:00Z' }));
+  const hace = (min) => { const m = JSON.parse(localStorage.getItem('frameGuestLinkPending')); localStorage.setItem('frameGuestLinkPending', JSON.stringify({ ...m, startedAt: new Date(Date.now() - min * 60_000).toISOString() })); };
+  const empezar = async () => {
+    equipoNuevo();
+    disco.mapa = { userProfile: JSON.stringify(leo), ...listas(G, { tasks: [{ id: 't1', name: 'Tres meses de tareas' }] }), ...listas(BETO, { tasks: [{ id: 'tB', name: 'de Beto' }] }) };
+    const app = await abrir();
+    app.invitado.markGuestLinkPending(leo);
+    app.invitado.guestLinkFor(ANA, true); // entra su cuenta; la bajada falla y no se suma nada
+    localStorage.setItem('userProfile', perfil(ANA));
+    return app;
+  };
+  let app = await empezar();
+  hace(40);
+  mirar('al volver a entrar, aunque pase un rato, se termina', app.invitado.guestLinkFor(ANA, true)?.guestId === G);
+  mirar('a quien entra con otra cuenta no le caen los datos', app.invitado.guestLinkFor(BETO, true) === null && app.invitado.readPendingGuestLink()?.account === ANA);
+  mirar('como mucho se le pregunta', app.ofrecer.findGuestToAdopt(BETO)?.id === G);
+  mirar('y se puede volver a ser aquel invitado', app.ofrecer.closedGuests().map((g) => g.username).join() === 'Leo');
+  await app.invitado.mergeGuestIntoAccount({ id: G }, ANA);
+  app.invitado.clearGuestLinkPending();
+  mirar('ya en su cuenta, no se ofrece más', app.ofrecer.closedGuests().length === 0 && app.ofrecer.findGuestToAdopt(ANA) === null && app.guardado.stored(ANA, 'tasks').length === 1);
+
+  app = await empezar();
+  const { account: _, ...sinCuenta } = app.invitado.readPendingGuestLink(); // la que dejaba la 2.0.3
+  localStorage.setItem('frameGuestLinkPending', JSON.stringify(sinCuenta));
+  hace(40);
+  mirar('una marca vieja que no dice de quién es: se pregunta', app.invitado.guestLinkFor(BETO, true) === null && app.ofrecer.findGuestToAdopt(BETO)?.id === G);
+}
+
+zona('Varios invitados en el mismo equipo');
+{
+  equipoNuevo();
+  const [uno, dos] = ['333333333333', '444444444444'].map((id) => JSON.parse(perfil(id, { isGuest: true, username: id[0] })));
+  disco.mapa = { ...listas(uno.id, { notes: [{ id: 'n' }] }), ...listas(dos.id, { notes: [{ id: 'm' }] }) };
+  const app = await abrir();
+  app.ofrecer.rememberGuest(uno);
+  app.ofrecer.rememberGuest(dos);
+  mirar('ninguno se queda sin puerta', app.ofrecer.closedGuests().map((g) => g.id).join() === `${dos.id},${uno.id}`);
+  app.ofrecer.rememberAdoptionAnswer(ANA, dos.id);
+  mirar('se pregunta por cada uno, una vez', app.ofrecer.findGuestToAdopt(ANA)?.id === uno.id);
+  app.ofrecer.reopenGuest(uno.id);
+  mirar('al volver a uno, queda el otro', app.ofrecer.closedGuests().map((g) => g.id).join() === dos.id);
+  localStorage.setItem(`guestAdoptionAnswered_${BETO}`, '1'); // lo que apuntaba la 2.0.3
+  mirar('lo que ya se contestó en la versión anterior vale', app.ofrecer.findGuestToAdopt(BETO) === null);
+}
+
 terminar();
