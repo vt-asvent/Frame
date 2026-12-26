@@ -28,8 +28,8 @@ interface ResolvedPlaceName {
 
 const TIMEOUT_MS = 7000;
 
-async function getJson(url: string): Promise<any> {
-  const resp = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+async function getJson(url: string, options?: RequestInit): Promise<any> {
+  const resp = await fetch(url, { ...options, signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
   return resp.json();
 }
@@ -57,7 +57,9 @@ async function fromBigDataCloud(lat: number, lon: number): Promise<ResolvedPlace
     longitude: String(lon),
     localityLanguage: getLang(),
   });
-  const d = await getJson(`https://api.bigdatacloud.net/data/reverse-geocode-client?${params}`);
+  // Sin decir de qué página viene: rechaza (503) lo que llega de `tauri.localhost`, como si fueran pruebas de alguien. Los otros dos,
+  // al revés: su norma es que se les diga.
+  const d = await getJson(`https://api.bigdatacloud.net/data/reverse-geocode-client?${params}`, { referrerPolicy: 'no-referrer' });
   const name = clean(d?.city) ?? clean(d?.locality) ?? clean(d?.principalSubdivision);
   if (!name) return null;
 
