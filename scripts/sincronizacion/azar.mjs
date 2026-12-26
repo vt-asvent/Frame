@@ -27,6 +27,10 @@ export async function azar({ device, cloud, resetWorld, reopen, setOffline, putT
     });
     for (const d of equipos) { d.frame.start(); await sleep(400); }
     await sleep(15_000);
+    // Y algo de una versión que ninguno de estos conoce (muy vieja o más nueva), que debe seguir en la nube pase lo que pase.
+    Object.assign(cloud.row.data.data, { deOtra: 37 });
+    cloud.row.data.meta.scalars.deOtra = cloud.row.updated_at = new Date().toISOString();
+    cloud.forgotten = [];
 
     /** Cada renglón escrito: dónde, quién (solo él lo cambia), qué dice ahora, o si lo quitó. */
     const renglones = new Map();
@@ -127,6 +131,8 @@ export async function azar({ device, cloud, resetWorld, reopen, setOffline, putT
 
     clearInterval(mira);
     const mal = [];
+    if (cloud.forgotten.length) mal.push(`subidas que se dejaron algo: ${cloud.forgotten.slice(0, 3).join('; ')}`);
+    if (cloud.row.data.data.deOtra !== 37) mal.push('se perdió lo de otra versión');
     if (cloud.writes !== escrito) mal.push(`no se calma: ${cloud.writes - escrito} escrituras en veinte minutos`);
     const d = equipos[0];
     for (const otro of equipos.slice(1)) { const en = differences(d, otro).filter((x) => x !== 'syncKey'); if (en.length) mal.push(`${otro.name} tiene distinto ${en}`); }

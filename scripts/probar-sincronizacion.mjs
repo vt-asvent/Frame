@@ -98,6 +98,14 @@ const cloud = {
   loseAnswer: null,
   /** (equipo) → ms de más que tarda en bajar la cuenta. */
   delayRead: null,
+  /** Claves que una subida se dejó: la base las repone (0023) y avisa, pero no debería hacer falta. */
+  forgotten: [],
+  /** Una fila en lugar de otra. */
+  replace(dev, row) {
+    const gone = Object.keys(this.row?.data?.data ?? {}).filter((key) => !(key in (row.data?.data ?? {})) && !/^(classSessions|schedules|playHistory|headerQuote|school|competencyCourseIds)$/.test(key));
+    if (gone.length) this.forgotten.push(`${dev.name} (${dev.version}): ${gone}`);
+    this.row = row;
+  },
 };
 const NO_ANSWER = { data: null, error: { message: 'TypeError: Failed to fetch (timeout)' } };
 
@@ -201,7 +209,7 @@ class Query {
     }
     cloud.writes++;
     cloud.writers.push(this.dev.name);
-    cloud.row = { ...row, data: JSON.parse(body), updated_at: this.payload.updated_at };
+    cloud.replace(this.dev, { ...row, data: JSON.parse(body), updated_at: this.payload.updated_at });
     return { data: this.returning ? [{ user_id: row.user_id }] : null, error: null };
   }
 }
@@ -262,7 +270,7 @@ const deviceFunctions = {
     cloud.writes++;
     cloud.patches++;
     cloud.writers.push(dev.name);
-    cloud.row = { ...row, data: { ...row.data, data, meta }, updated_at: p_now };
+    cloud.replace(dev, { ...row, data: { ...row.data, data, meta }, updated_at: p_now });
     return { data: n, error: null };
   },
   device_heartbeat(dev, args) {
