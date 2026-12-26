@@ -346,7 +346,11 @@ const APPS = ['windows', 'android'];
 try {
   if (que === 'compilar' && APPS.includes(dato)) compilar(dato);
   else if (APPS.includes(que)) await publicar(que, { notas: opcion('--notas'), ensayo });
-  else if (que === 'web') publicarWeb(dato ?? 'La página, al día');
+  else if (que === 'web') {
+    const mensaje = !dato || dato.startsWith('--') ? 'La página, al día' : dato;
+    if (ensayo) di(`Ensayo: ${git(CASAS[1].web, 'status', '--short') || 'nada que publicar'}`);
+    else publicarWeb(mensaje);
+  }
   else if (que === 'viejas') await viejas(process.argv.includes('--quitar'));
   else if (que === 'comprobar') {
     let mal = 0;
