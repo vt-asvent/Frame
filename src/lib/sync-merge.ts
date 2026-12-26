@@ -89,10 +89,9 @@ const COLLECTION_KEYS = [
  *   · playHistory: la bitácora de reproducciones, sin escribirse desde la 1.5.4;
  *   · headerQuote: la frase propia de la barra, retirada en la 1.6.2;
  *   · school: el colegio del perfil de Aether OS;
- *   · competencyCourseIds: las asignaturas de la matriz de competencias, retirada en la 1.9.0;
- *   · playCount: un total de reproducciones que nadie leía (lo que se escucha está en listening.ts).
+ *   · competencyCourseIds: las asignaturas de la matriz de competencias, retirada en la 1.9.0.
  */
-export const RETIRED_KEYS: ReadonlySet<string> = new Set(['classSessions', 'schedules', 'playHistory', 'headerQuote', 'school', 'competencyCourseIds', 'playCount']);
+export const RETIRED_KEYS: ReadonlySet<string> = new Set(['classSessions', 'schedules', 'playHistory', 'headerQuote', 'school', 'competencyCourseIds']);
 
 /**
  * Colecciones que una versión anterior no conoce como tales (`studyVideos` e
@@ -245,6 +244,9 @@ export function hasTombstone(uid: string, key: string, id: string): boolean {
   return !!mark?.d && (!mark.u || mark.d >= mark.u);
 }
 
+/** Hay cambios de otro equipo que llegaron por el canal y que la nube puede no tener aún. */
+export const aheadKey = (uid: string) => `syncAhead_${uid}`;
+
 /** Los registros de una colección con lápida vigente: se borraron aquí o en otro dispositivo. */
 export function deletedIds(uid: string, key: string): string[] {
   const marks = readJson<SyncMeta>(metaKey(uid), emptyMeta()).collections?.[key] ?? {};
@@ -259,13 +261,13 @@ export function deletedIds(uid: string, key: string): string[] {
  * (¿existía este id?, ¿cambió?) y ocupa una fracción de la copia completa que
  * se guardaba antes.
  */
-interface SyncBase {
+export interface SyncBase {
   v: 3;
   collections: Record<string, Record<string, string>>;
   scalars: Record<string, string>;
 }
 
-function compactBase(data: LocalSnapshot): SyncBase {
+export function compactBase(data: LocalSnapshot): SyncBase {
   const base: SyncBase = { v: 3, collections: {}, scalars: {} };
   for (const key of Object.keys(data)) {
     if (RETIRED_KEYS.has(key)) continue;
@@ -846,6 +848,7 @@ export function noteRemoteChanges(
   try {
     localStorage.setItem(metaKey(uid), JSON.stringify(meta));
     localStorage.setItem(baseKey(uid), JSON.stringify(base));
+    localStorage.setItem(aheadKey(uid), '1');
     if (settled) localStorage.setItem(editsKey(uid), JSON.stringify(edits));
   } catch {
     /* sin espacio: el ciclo completo siguiente lo reconcilia igual */

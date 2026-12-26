@@ -129,6 +129,8 @@ const cloud = {
   reads: 0,
   probes: 0,
   writes: 0,
+  /** De esas, las que solo llevaban el cambio. */
+  patches: 0,
   lost: 0,
   down: 0,
   up: 0,
@@ -275,7 +277,39 @@ const publicRow = (row) => ({
   resync_at: stamp(row.resync_at),
 });
 
+const idOf = (record) => String(record?.id ?? record?.month ?? '');
 const deviceFunctions = {
+  /** La de supabase/migrations/0027; que hace lo mismo que la de verdad lo comprueba pruebas/nube/parche.mjs. */
+  backup_patch(dev, { p_was, p_now, p }) {
+    cloud.onWrite?.(dev);
+    const text = JSON.stringify(p);
+    cloud.up += text.length;
+    if (/\\u(0000|d[89a-f][0-9a-f]{2})/.test(text)) return { data: null, error: { code: 'PGRST102', message: 'Empty or invalid json' } };
+    const row = cloud.row;
+    if (!row || !sameInstant(row.updated_at, p_was)) {
+      cloud.lost++;
+      return { data: null, error: null };
+    }
+    const wrong = (message) => ({ data: null, error: { code: 'P0001', message } });
+    if (row.data?.v !== 2 || !row.data.meta?.collections || !row.data.meta.scalars) return wrong('la fila no tiene la forma esperada');
+    const { data, meta } = JSON.parse(JSON.stringify(row.data));
+    const { c = {}, d = {}, s = {}, r = [], n = {} } = JSON.parse(text);
+    for (const [key, { u = {}, f = [], l = [], g = [], m = {}, x = [] }] of Object.entries(c)) {
+      if (key in data || key in n) data[key] = [...f, ...(data[key] ?? []).filter((it) => !g.includes(idOf(it))).map((it) => u[idOf(it)] ?? it), ...l];
+      const marks = (meta.collections[key] ??= {});
+      for (const id of x) delete marks[id];
+      Object.assign(marks, m);
+    }
+    for (const key of r) delete data[key];
+    Object.assign(data, d);
+    Object.assign(meta.scalars, s);
+    if (Object.entries(n).some(([key, many]) => data[key]?.length !== many)) return wrong('no cuadra');
+    cloud.writes++;
+    cloud.patches++;
+    cloud.writers.push(dev.name);
+    cloud.row = { ...row, data: { ...row.data, data, meta }, updated_at: p_now };
+    return { data: n, error: null };
+  },
   device_heartbeat(dev, args) {
     const id = args.p_device_id;
     if (typeof id !== 'string' || !DEVICE_ID.test(id)) return { data: null, error: { code: '22023', message: 'dispositivo no válido' } };
@@ -357,6 +391,10 @@ class Rpc {
     if (cancelled()) return cancelled(); // cancelada antes de salir: el servidor no la ve
     let response;
     if (this.dev.offline) response = { data: null, error: { message: 'TypeError: Failed to fetch' } };
+    else if (this.name === 'backup_patch' && cloud.failing?.(this.dev)) {
+      cloud.failed++;
+      response = { data: null, error: { message: 'upstream connect error or disconnect/reset before headers (503)' } };
+    }
     // Sin llave válida (sesión caducada): la función ni se ejecuta.
     else if (this.dev.jwt === false) response = { data: null, error: { code: '42501', message: `permission denied for function ${this.name}` } };
     else {
@@ -541,7 +579,7 @@ function shutdown() {
 
 function resetWorld() {
   shutdown();
-  Object.assign(cloud, { row: null, reads: 0, probes: 0, writes: 0, lost: 0, down: 0, up: 0, writers: [] });
+  Object.assign(cloud, { row: null, reads: 0, probes: 0, writes: 0, patches: 0, lost: 0, down: 0, up: 0, writers: [] });
   Object.assign(cloud, { devices: new Map(), sessions: new Set(), calls: [], delayRpc: null, seq: 0, failing: null, failed: 0 });
   bus.sent = { changed: 0, delta: 0 };
   bus.bytes = 0;
@@ -602,7 +640,7 @@ const RECORD_KEYS = new Set([
   'schedules', 'classSessions', 'songFavorites', 'timetables', 'loreFavorites', 'subjectLinks', 'loreStudy', 'recordings',
 ]);
 // Igual que RETIRED_KEYS de src/lib/sync-merge.ts (competencyCourseIds, desde la 1.9.0).
-const RETIRED = new Set(['classSessions', 'schedules', 'playHistory', 'headerQuote', 'school', 'competencyCourseIds', 'playCount']);
+const RETIRED = new Set(['classSessions', 'schedules', 'playHistory', 'headerQuote', 'school', 'competencyCourseIds']);
 
 function canonical(value) {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
@@ -616,7 +654,7 @@ function canonical(value) {
   return JSON.stringify(value ?? null);
 }
 
-const idOf = (record) => String(record?.id ?? record?.month ?? '');
+
 function normalized(data) {
   const out = {};
   for (const [key, value] of Object.entries(data)) {
@@ -2256,7 +2294,22 @@ async function onceBroken() {
   await sleep(6_000);
   check(since(quiet).writes === 0, 'y sin reenviarlo sin fin');
 
-  console.log('\n 7. Un solo equipo durante un año: las señales de lo borrado no se acumulan');
+  console.log('\n 7. La tablet avisa por el canal y se apaga antes de subirlo; la laptop sube otra cosa');
+  cloud.failing = (dev) => dev === tablet;
+  edit(tablet, 'tasks', 't2', { title: 'Lo último que hizo la tablet' });
+  await until(() => find(laptop, 'tasks', 't2')?.title === 'Lo último que hizo la tablet', 4_000);
+  tablet.frame.stop();
+  alive.delete(tablet);
+  cloud.failing = null;
+  edit(laptop, 'habits', 'h1', { name: 'Leer media hora' });
+  await settle();
+  check(inCloud('tasks', 't2').title === 'Lo último que hizo la tablet' && inCloud('habits', 'h1').name === 'Leer media hora', 'en la nube están las dos cosas');
+  const [was, sent] = [counters(), cloud.patches];
+  edit(laptop, 'habits', 'h1', { name: 'Leer una hora' });
+  await settle();
+  check(cloud.patches === sent + 1 && since(was).up < 700 && inCloud('habits', 'h1').name === 'Leer una hora', `y un cambio suelto viaja solo (${since(was).up} letras de ${JSON.stringify(cloud.row.data).length})`);
+
+  console.log('\n 8. Un solo equipo durante un año: las señales de lo borrado no se acumulan');
   resetWorld();
   laptop = device('laptop');
   load(laptop, fixture());

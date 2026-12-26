@@ -1,7 +1,9 @@
 import { getSupabase } from './client';
 import { collectLocalData, applyLocalData, type LocalSnapshot } from '@/lib/storage-snapshot';
 import {
+  aheadKey,
   buildLocalState,
+  compactBase,
   dropSilentlyDeleted,
   mergeStates,
   normalizeRemote,
@@ -10,12 +12,15 @@ import {
   localStatePrint,
   nothingMissing,
   pendingEdits,
+  readMarks,
   statePrint,
+  syncedPrints,
   withForeign,
   type SyncState,
 } from '@/lib/sync-merge';
 import { isAccountDeletionInProgress } from '@/lib/account-deletion';
 import { cloudIso } from '@/lib/cloud-clock';
+import { patchBetween, type RowPatch } from '@/lib/sync-patch';
 import { markSessionLost } from '@/lib/connection-status';
 import { markSyncResult, markSyncStarted } from '@/lib/sync-status';
 import { tr } from '@/lib/i18n';
@@ -117,6 +122,12 @@ export function writeCursor(uid: string, cursor: SyncCursor): void {
   }
 }
 
+/** La nube tiene exactamente lo de aquí: también lo que había llegado por el canal. */
+function settle(uid: string, cursor: SyncCursor): void {
+  writeCursor(uid, cursor);
+  localStorage.removeItem(aheadKey(uid));
+}
+
 export const sameInstant = (a: string | null, b: string | null): boolean => {
   if (a === null || b === null) return a === b;
   const ta = Date.parse(a);
@@ -129,6 +140,22 @@ const versionAfter = (now: string, previous: string | null | undefined): string 
   previous && sameInstant(now, previous) ? new Date(Date.parse(now) + 1).toISOString() : now;
 
 export const printOfLocal = (uid: string): string => fingerprint(JSON.stringify(collectLocalData(uid)));
+
+/** Con esto la base dice que el cambio no se puede poner solo (o que es de antes de la 0027): se sube la fila entera. */
+const WHOLE = /^(PGRST202|42883|P0001|22|54)/;
+
+/** Escribe la fila si sigue siendo la que se leyó: el cambio solo o, si no se puede, entera. */
+async function replaceRow(uid: string, now: SyncState, previous: string | null, version: string, patch: RowPatch | null): Promise<{ written: boolean; error: string | null }> {
+  const supabase = getSupabase()!;
+  if (patch && previous) {
+    const { data, error } = await supabase.rpc('backup_patch', { p_was: previous, p_now: version, p: patch });
+    if (!error) return { written: data !== null, error: null };
+    if (!WHOLE.test(error.code ?? '')) return { written: false, error: error.message };
+  }
+  const row = supabase.from(TABLE).update({ data: now as unknown, updated_at: version }).eq('user_id', uid);
+  const { data, error } = await (previous === null ? row.is('updated_at', null) : row.eq('updated_at', previous)).select('user_id');
+  return { written: !!data?.length, error: error?.message ?? null };
+}
 
 /** Un ciclo completo de sincronización: leer, fusionar y escribir. */
 async function syncOnce(uid: string): Promise<SyncResult> {
@@ -201,21 +228,19 @@ async function syncOnce(uid: string): Promise<SyncResult> {
       // Lo de aquí solo cambió de forma (el orden de una lista, al reescribirla
       // la interfaz): la nube ya tiene exactamente esto.
       if (cursor.cloudPrint === print) {
-        writeCursor(uid, { ...cursor, localPrint });
+        settle(uid, { ...cursor, localPrint });
         return { ok: true, applied: false, error: null, wrote: false };
       }
       const version = versionAfter(now, probedAt);
-      const guarded =
-        probedAt === null
-          ? supabase.from(TABLE).update({ data: local, updated_at: version }).eq('user_id', uid).is('updated_at', null)
-          : supabase.from(TABLE).update({ data: local, updated_at: version }).eq('user_id', uid).eq('updated_at', probedAt);
-      const { data: written, error } = await guarded.select('user_id');
-      if (error) return { ok: false, applied: false, error: error.message };
-      if (written && written.length > 0) {
+      // Lo que llegó por el canal y la nube aún no tiene (quien lo mandó no ha subido) no se sabe señalar: va entera.
+      const synced = localStorage.getItem(aheadKey(uid)) ? null : syncedPrints(uid);
+      const { written, error } = await replaceRow(uid, local, probedAt, version, synced && patchBetween(synced, readMarks(uid), local));
+      if (error) return { ok: false, applied: false, error };
+      if (written) {
         commitState(uid, local);
         // La huella de lo que se SUBIÓ, no la de ahora: si el usuario cambió algo
         // mientras tanto, el ciclo siguiente lo verá distinto y lo subirá.
-        writeCursor(uid, { remoteAt: version, localPrint, cloudPrint: print });
+        settle(uid, { remoteAt: version, localPrint, cloudPrint: print });
         return { ok: true, applied: false, error: null, wrote: true, remoteAt: version, print };
       }
       // Otro dispositivo escribió justo entre la sonda y la escritura: fusión completa.
@@ -252,16 +277,12 @@ async function syncOnce(uid: string): Promise<SyncResult> {
       if (error) return { ok: false, applied: false, error: error.message };
     } else if (!alreadyThere) {
       // Escritura condicionada: solo si nadie tocó la fila mientras fusionábamos.
-      const payload = { data: merged as unknown, updated_at: version };
-      const guarded =
-        row.updated_at === null
-          ? supabase.from(TABLE).update(payload).eq('user_id', uid).is('updated_at', null)
-          : supabase.from(TABLE).update(payload).eq('user_id', uid).eq('updated_at', row.updated_at);
+      const patch = remote && patchBetween(compactBase(remote.data), remote.meta, merged);
+      if (patch) patch.r = Object.keys(remote.data).filter((key) => !(key in merged.data));
+      const { written, error } = await replaceRow(uid, merged, row.updated_at, version, patch);
+      if (error) return { ok: false, applied: false, error };
 
-      const { data: written, error } = await guarded.select('user_id');
-      if (error) return { ok: false, applied: false, error: error.message };
-
-      if (!written || written.length === 0) {
+      if (!written) {
         // Otro dispositivo se adelantó: se vuelve a leer y a fusionar.
         if (attempt === MAX_ATTEMPTS) {
           return { ok: false, applied: false, error: tr('La nube cambió mientras se sincronizaba; se reintentará luego.') };
@@ -294,7 +315,7 @@ async function syncOnce(uid: string): Promise<SyncResult> {
     }
     commitState(uid, merged, true);
     const wrote = !row || !alreadyThere;
-    writeCursor(uid, { remoteAt: wrote ? version : row.updated_at, localPrint: printOfLocal(uid), cloudPrint: mergedPrint });
+    settle(uid, { remoteAt: wrote ? version : row.updated_at, localPrint: printOfLocal(uid), cloudPrint: mergedPrint });
     return wrote
       ? { ok: true, applied: outcome.changed, error: null, wrote, remoteAt: version, print: mergedPrint }
       : { ok: true, applied: outcome.changed, error: null, wrote };
@@ -317,7 +338,7 @@ export function adoptRemoteWrite(uid: string, remoteAt: string, print: string): 
   const data = collectLocalData(uid);
   const localPrint = fingerprint(JSON.stringify(data));
   if (cursor.localPrint !== localPrint || localStatePrint(uid, data) !== print) return false;
-  writeCursor(uid, { remoteAt, localPrint, cloudPrint: print });
+  settle(uid, { remoteAt, localPrint, cloudPrint: print });
   return true;
 }
 
