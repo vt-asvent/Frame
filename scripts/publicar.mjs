@@ -166,7 +166,7 @@ async function github(metodo, ruta, cuerpo, tipo = 'application/json') {
   llave ??= /^password=(.+)$/m.exec(execFileSync('git', ['credential', 'fill'], { input: 'protocol=https\nhost=github.com\n\n', encoding: 'utf8' }))[1];
   const url = ruta.startsWith('https:') ? ruta : `https://api.github.com${ruta}`;
   for (let vez = 1; ; vez++) {
-    const r = await fetch(url, { method: metodo, headers: { authorization: `Bearer ${llave}`, accept: 'application/vnd.github+json', 'content-type': tipo }, body: tipo === 'application/json' && cuerpo ? JSON.stringify(cuerpo) : cuerpo }).catch((e) => ({ ok: false, status: 0, text: async () => String(e) }));
+    const r = await fetch(url, { method: metodo, headers: { authorization: `Bearer ${llave}`, accept: 'application/vnd.github+json', 'content-type': tipo }, body: Buffer.isBuffer(cuerpo) || !cuerpo ? cuerpo : JSON.stringify(cuerpo) }).catch((e) => ({ ok: false, status: 0, text: async () => String(e) }));
     if (r.ok) return r.status === 204 ? null : r.json();
     const dice = (await r.text()).slice(0, 300);
     if (vez === 4 || (r.status >= 400 && r.status < 500 && r.status !== 429)) throw new Error(`GitHub contestó ${r.status} a ${metodo} ${ruta}: ${dice}`);
