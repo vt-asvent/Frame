@@ -91,6 +91,9 @@ if (!IS_ANDROID && windowLabel === 'main') initZoom();
 const store = nativeStore();
 /** Los datos no se dejaron leer: no se empieza sin ellos. */
 const locked = !!store && store.sinLeer.length > 0;
+/** Ni si el programa no llegó a poner su almacén en la página: lo que se guardara iría al del motor web, y parecería una Frame vacía. */
+const missing = import.meta.env.PROD && windowLabel === 'main' && !store;
+if (missing) reportError({ scope: 'almacen', name: 'NoStore', message: 'La página se abrió sin el almacén' });
 /** Se trabajó con una versión anterior después de estrenar esta: antes de nada, lo que se hizo con ella, a su sitio. */
 const recovered =
   !locked && !isMiniTimerWindow && !isSchedulePeekWindow && store
@@ -155,7 +158,7 @@ function LangRoot() {
 void Promise.all([prepareLang(), store?.deAntes ? recovered : null]).finally(() => {
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
-      {locked ? <WaitingForData store={store} /> : <LangRoot />}
+      {locked || missing ? <WaitingForData store={store} /> : <LangRoot />}
     </React.StrictMode>
   );
 });

@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { abrirNavegador, espera } from './navegador.mjs';
+import { abrirNavegador, espera, politica } from './navegador.mjs';
 
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = process.env.DIST ?? path.join(raiz, 'dist');
@@ -42,7 +42,8 @@ export async function abrirApp(datos = {}, { claves = {}, args = [], ancho, alto
   let programa = null;
   let puerto = 0;
   const arrancar = async () => {
-    programa = spawn(SERVIR, [DIST, carpeta, String(puerto)], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const conf = [path.join(DIST, '../src-tauri/tauri.conf.json'), path.join(raiz, 'src-tauri/tauri.conf.json')].find(existsSync);
+    programa = spawn(SERVIR, [DIST, carpeta, String(puerto)], { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, POLITICA: politica(DIST, conf) } });
     puerto = await new Promise((ok, mal) => { programa.stdout.once('data', (d) => ok(+String(d))); programa.once('error', mal); });
   };
   await arrancar();
@@ -66,7 +67,7 @@ export async function abrirApp(datos = {}, { claves = {}, args = [], ancho, alto
     romperDisco: (como) => fetch(`http://127.0.0.1:${puerto}/__falla?${como}`),
     /** Va a una pantalla sin recargar. */
     ve: async (ruta) => { await p.ev(`location.hash = '#${ruta}'`); await espera(900); },
-    fin: async () => { await nav.cerrar(); programa.kill('SIGKILL'); await espera(200); for (let i = 0; i < 8 && existsSync(carpeta); i++) try { rmSync(carpeta, { recursive: true, force: true }); } catch { await espera(300); } },
+    fin: async () => { const callado = p.errores.filter((e) => e.startsWith('POLÍTICA')); if (callado.length) mirar('la política de seguridad deja pasar todo lo de Frame', false, callado[0]); await nav.cerrar(); programa.kill('SIGKILL'); await espera(200); for (let i = 0; i < 8 && existsSync(carpeta); i++) try { rmSync(carpeta, { recursive: true, force: true }); } catch { await espera(300); } },
   };
   await app.listo();
   return app;

@@ -21,6 +21,8 @@ const PUENTE_JS: &str = include_str!("puente.js");
 pub struct Puente {
     almacen: Arc<Almacen>,
     llave: String,
+    /** Lo que deja entrar en la página el guion de `pagina`, y ningún otro (`permiso`). */
+    sello: String,
 }
 
 /// Lo largo que puede ser el nombre de un documento: Word lo abre donde está, y Excel no admite una ruta de más de 218 letras.
@@ -56,12 +58,12 @@ fn al_azar() -> String {
 
 impl Puente {
     pub fn nuevo(almacen: Arc<Almacen>) -> Self {
-        Self { almacen, llave: al_azar() }
+        Self { almacen, llave: al_azar(), sello: al_azar() }
     }
 
     #[doc(hidden)]
     pub fn con_llave(almacen: Arc<Almacen>, llave: String) -> Self {
-        Self { almacen, llave }
+        Self { almacen, llave, sello: al_azar() }
     }
 
     pub fn almacen(&self) -> &Arc<Almacen> {
@@ -80,7 +82,14 @@ impl Puente {
             "llave": self.llave, "mudar": mudar, "viejo": self.almacen.queda_lo_viejo(), "n": todo.n, "mapa": todo.mapa, "avisos": avisos, "sinLeer": todo.sin_leer,
             "archivos": self.almacen.archivos(), "nombre": nombre_max(self.almacen.raiz()), "raiz": if cfg!(target_os = "android") { self.almacen.raiz().to_string_lossy() } else { "".into() },
         });
-        inyectar(html, &datos.to_string())
+        inyectar(html, &datos.to_string(), &self.sello)
+    }
+
+    /// La política de seguridad con que se sirve esa página (Content-Security-Policy), ampliada para el guion que se le puso. Sin
+    /// esto el motor lo calla sin decir nada, y Frame guardaría en el almacén del motor web, donde no hay nada de la persona.
+    pub fn permiso(&self, politica: &str) -> String {
+        let parte = |d: &str| if d.trim_start().starts_with("script-src ") { format!("{d} 'nonce-{}'", self.sello) } else { d.to_string() };
+        politica.split(';').map(parte).collect::<Vec<_>>().join(";")
     }
 
     /// Una orden de la página. Contesta un número (el del lote; de un archivo, 1 si ya está entero) o por qué no se pudo.
@@ -188,10 +197,10 @@ impl Puente {
 }
 
 /// Los datos (JSON) y el puente, al principio de la cabecera.
-pub fn inyectar(html: &str, datos: &str) -> String {
+pub fn inyectar(html: &str, datos: &str, sello: &str) -> String {
     // `<` solo puede estar dentro de un texto de JSON, y ahí se puede escribir así: nada cierra la etiqueta antes de tiempo.
     let datos = datos.replace('<', "\\u003c");
-    let pieza = format!("<script type=\"application/json\" id=\"frame-almacen\">{datos}</script><script>{PUENTE_JS}</script>");
+    let pieza = format!("<script type=\"application/json\" id=\"frame-almacen\">{datos}</script><script nonce=\"{sello}\">{PUENTE_JS}</script>");
     match html.find("<head>") {
         Some(i) => format!("{}{}{}", &html[..i + 6], pieza, &html[i + 6..]),
         None => format!("{pieza}{html}"),

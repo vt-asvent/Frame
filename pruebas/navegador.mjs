@@ -1,6 +1,7 @@
 // Un Edge o un Chrome sin ventana, con un perfil propio y TODO internet cerrado menos 127.0.0.1: ninguna prueba puede
 // llegar a la nube de verdad. Sin dependencias: habla con el navegador por su protocolo de depuración.
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +14,12 @@ const PROGRAMAS = [
   '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/microsoft-edge',
 ];
 export const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** La política de seguridad con que Tauri sirve una interfaz: la de su tauri.conf.json y la huella de cada guion suelto de su página. */
+export function politica(dist, conf) {
+  const guiones = [...readFileSync(path.join(dist, 'index.html'), 'utf8').replaceAll('\r\n', '\n').matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([, s]) => `'sha256-${createHash('sha256').update(s).digest('base64')}'`);
+  return Object.entries(JSON.parse(readFileSync(conf, 'utf8')).app.security.csp).map(([k, v]) => [k, v, ...(k === 'script-src' ? guiones : [])].join(' ')).join('; ');
+}
 
 /** Una conversación con el navegador: `pedir(método, datos)` y `al(suceso)`. */
 export async function conversar(url) {
@@ -40,11 +47,14 @@ export async function conversar(url) {
 export async function manejar(c) {
   const errores = [];
   c.al((m) => {
+    // Lo que la política de seguridad no dejó pasar no es un error de JavaScript: se perdería sin que nadie lo viera.
+    if (m.method === 'Log.entryAdded' && /Content Security Policy/.test(m.params.entry.text)) errores.push(`POLÍTICA: ${m.params.entry.text}`);
     if (m.method === 'Runtime.exceptionThrown') errores.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
     if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errores.push(m.params.args.map((a) => a.value ?? a.description).join(' '));
   });
   await c.pedir('Page.enable');
   await c.pedir('Runtime.enable');
+  await c.pedir('Log.enable');
   const ev = async (expresion) => {
     const r = await c.pedir('Runtime.evaluate', { expression: expresion, awaitPromise: true, returnByValue: true, userGesture: true });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);

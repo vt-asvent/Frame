@@ -586,6 +586,18 @@ fn una_mudanza_a_medias_no_cuenta() {
     assert_eq!(leido(&a), (esperado, vec![]));
 }
 
+/// Con la política de seguridad de la página, solo entra el guion del almacén; lo demás de la política queda como estaba.
+#[test]
+fn la_politica_de_seguridad_deja_pasar_el_almacen_y_nada_mas() {
+    let c = Carpeta::nueva();
+    let p = Puente::con_llave(Almacen::abrir(&c.0), "k".into());
+    let pagina = p.pagina("<html><head></head></html>", true);
+    let sello = pagina.split("<script nonce=\"").nth(1).unwrap().split('"').next().unwrap();
+    assert!(sello.len() == 32 && !pagina.contains("<script>"));
+    let politica = p.permiso("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; script-src-attr 'none'; img-src https:");
+    assert_eq!(politica, format!("default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'nonce-{sello}'; script-src-attr 'none'; img-src https:"));
+}
+
 /// Con un documento abierto en Word no se puede borrar su carpeta: se borra lo demás, no se vuelve a ver, y se termina luego.
 #[cfg(windows)]
 #[test]

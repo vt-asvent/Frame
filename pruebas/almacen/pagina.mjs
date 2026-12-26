@@ -5,7 +5,8 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { abrirNavegador } from '../navegador.mjs';
+import { fileURLToPath } from 'node:url';
+import { abrirNavegador, politica } from '../navegador.mjs';
 
 const SERVIR = process.env.SERVIR;
 const base = mkdtempSync(path.join(os.tmpdir(), 'frame-almacen-'));
@@ -21,7 +22,7 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 let puerto = 0;
 // Siempre en la misma puerta: el almacén del motor web es de una dirección.
 async function servidor() {
-  const p = spawn(SERVIR, [dist, datos, ...(puerto ? [String(puerto)] : [])], { stdio: ['ignore', 'pipe', 'ignore'] });
+  const p = spawn(SERVIR, [dist, datos, ...(puerto ? [String(puerto)] : [])], { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, POLITICA: politica(dist, fileURLToPath(new URL('../../src-tauri/tauri.conf.json', import.meta.url))) } });
   puerto = await new Promise((ok) => p.stdout.once('data', (d) => ok(+String(d))));
   return p;
 }

@@ -3173,6 +3173,7 @@ const DICT: Record<string, string> = {
   "Este documento solo está en español y en inglés; manda el español.": "Este documento só existe em espanhol e em inglês; vale o texto em espanhol.",
   "El catálogo de Frame no responde. Revisa tu conexión.": "O catálogo do Frame não responde. Verifique sua conexão.",
   "La versión {version} rige desde el {fecha}. Los lees al final de Ajustes, en «Términos de servicio».": "A versão {version} vale a partir de {fecha}. Leia no fim de Configurações, em “Termos de serviço”.",
+  "Frame no encontró tus datos y prefirió no abrirse vacía. Siguen en su sitio: ciérrala y vuelve a abrirla.": "O Frame não encontrou seus dados e preferiu não abrir vazio. Eles continuam no lugar: feche o Frame e abra de novo.",
 };
 
 export default DICT;

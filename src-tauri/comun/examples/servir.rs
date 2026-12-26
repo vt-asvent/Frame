@@ -93,6 +93,10 @@ fn atender(mut quien: TcpStream, dist: PathBuf, puente: &Puente, lotes: &Lotes) 
                 Ok(b) if camino != "/index.html" => (200, tipo_de(camino), b),
                 _ => {
                     let html = std::fs::read_to_string(dist.join("index.html")).ok()?;
+                    // La misma política de seguridad con que Tauri sirve la página (pruebas/navegador.mjs): lo que allí no pasa, aquí tampoco.
+                    if let Ok(politica) = std::env::var("POLITICA") {
+                        mas += &format!("Content-Security-Policy: {}\r\n", puente.permiso(&politica));
+                    }
                     (200, "text/html; charset=utf-8", puente.pagina(&html, !resto.contains("ventana=2")).into_bytes())
                 }
             }

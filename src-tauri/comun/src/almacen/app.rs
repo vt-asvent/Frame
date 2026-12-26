@@ -127,6 +127,10 @@ pub fn con_datos<'a, R: Runtime, M: Manager<R>>(
         if es_pagina && cabecera("sec-fetch-dest").is_none_or(|d| d == "document") {
             if let (Some(puente), Ok(html)) = (PUENTE.get(), std::str::from_utf8(respuesta.body())) {
                 let pagina = puente.pagina(html, quien == "main");
+                let politica = respuesta.headers().get(header::CONTENT_SECURITY_POLICY).and_then(|v| v.to_str().ok()).map(|v| puente.permiso(v));
+                if let Some(politica) = politica.and_then(|p| HeaderValue::from_str(&p).ok()) {
+                    respuesta.headers_mut().insert(header::CONTENT_SECURITY_POLICY, politica);
+                }
                 *respuesta.body_mut() = pagina.into_bytes().into();
             }
         }
