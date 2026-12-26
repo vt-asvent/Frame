@@ -1,25 +1,10 @@
 // Los recordatorios: cuáles hay, cuándo tocan, hasta cuándo sirven y que ninguno se da dos veces. Sin pantalla.
 //   node pruebas/avisos.mjs
-import { build } from 'esbuild';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { mkdtempSync, rmSync } from 'node:fs';
-import os from 'node:os';
 import { mirar, terminar } from './app.mjs';
+import { cargar, guardado, navegador } from './modulo.mjs';
 
-process.env.TZ = 'America/Lima';
-const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const dir = mkdtempSync(path.join(os.tmpdir(), 'frame-avisos-'));
-const salida = path.join(dir, 'reminders.mjs');
-await build({
-  entryPoints: [path.join(raiz, 'src/data/reminders.ts')], outfile: salida, bundle: true, format: 'esm', platform: 'browser', logLevel: 'error',
-  alias: { '@': path.join(raiz, 'src') }, define: { __ANDROID__: 'false', __APP_VERSION__: '"0"', __BUILD_DATE__: '""', 'import.meta.env': '{}' }, jsx: 'automatic',
-});
-const guardado = new Map();
-globalThis.Storage = class {}; // aquí no hay motor web que vigilar
-globalThis.localStorage = { getItem: (k) => guardado.get(k) ?? null, setItem: (k, v) => void guardado.set(k, String(v)), removeItem: (k) => void guardado.delete(k), key: (i) => [...guardado.keys()][i] ?? null, get length() { return guardado.size; } };
-globalThis.window = Object.assign(globalThis, { localStorage, addEventListener() {}, removeEventListener() {}, dispatchEvent() {} });
-const { remindersOf, givenReminders, noteGiven, wasGiven } = await import(pathToFileURL(salida));
+navegador();
+const { remindersOf, givenReminders, noteGiven, wasGiven } = await cargar(`export * from '@/data/reminders';`);
 
 const YO = '123456789012';
 const pon = (nombre, valor) => guardado.set(`${nombre}_${YO}`, JSON.stringify(valor));
@@ -89,7 +74,5 @@ try {
   mirar('doscientas tareas que avisan cada cuarto de hora no pesan', performance.now() - t0 < 600, `${Math.round(performance.now() - t0)} ms, ${muchos}`);
 } catch (e) {
   mirar('la prueba llegó al final', false, e.stack);
-} finally {
-  rmSync(dir, { recursive: true, force: true });
 }
 terminar();

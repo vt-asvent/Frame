@@ -1532,9 +1532,6 @@ const DICT: Record<string, string> = {
   "Se eliminará «{name}». Las canciones siguen en tu biblioteca.": "“{name}” será excluída. As músicas continuam na sua biblioteca.",
   "Se eliminará de forma definitiva:": "Será excluído definitivamente:",
   "se eliminará definitivamente de tu equipo y no podrá recuperarse.": "será excluído definitivamente do seu computador e não poderá ser recuperado.",
-  "Se eliminaron todos tus datos, aquí y en la nube, y se cerró tu sesión. Tu correo sigue registrado como cuenta de acceso: si quieres retirarlo también, escribe a {SUPPORT_EMAIL}.": "Todos os seus dados foram excluídos, aqui e na nuvem, e sua sessão foi encerrada. Seu e-mail continua cadastrado como conta de acesso: se quiser removê-lo também, escreva para {SUPPORT_EMAIL}.",
-  "Se eliminó todo lo guardado en este dispositivo, pero el borrado en la nube quedó incompleto. Escribe a {SUPPORT_EMAIL} para terminarlo.": "Tudo o que estava salvo neste dispositivo foi excluído, mas a exclusão na nuvem ficou incompleta. Escreva para {SUPPORT_EMAIL} para concluí-la.",
-  "Se eliminó todo lo que la aplicación guardaba en este dispositivo. No había ningún dato en la nube.": "Tudo o que o aplicativo guardava neste dispositivo foi excluído. Não havia nenhum dado na nuvem.",
   "Se guarda en Inicio para colocarla luego": "Fica no Início para você colocá-la depois",
   "se quitará el color de {colors} {p}": "a cor de {colors} {p} será removida",
   "se recortará 1 evento que sigue en otros días": "1 evento que continua em outros dias será encurtado",
@@ -3134,6 +3131,8 @@ const DICT: Record<string, string> = {
   "La sesión de estudio se quitó del historial. El avance que dio a tus tareas se queda.": "A sessão de estudo saiu do histórico. O progresso que ela deu às suas tarefas permanece.",
   "La sesión de estudio se quitó del historial, con el avance que dio a tus tareas.": "A sessão de estudo saiu do histórico, com o progresso que ela deu às suas tarefas.",
   "No se pudo abrir esta imagen. Prueba con otra, en JPG o PNG.": "Não foi possível abrir esta imagem. Tente outra, em JPG ou PNG.",
+  "Tus datos siguen como estaban. Si vuelve a pasar, escribe a {SUPPORT_EMAIL}.": "Seus dados continuam como estavam. Se acontecer de novo, escreva para {SUPPORT_EMAIL}.",
+  "Se eliminó todo lo que la aplicación guardaba en este dispositivo.": "Tudo o que o aplicativo guardava neste dispositivo foi excluído.",
 };
 
 export default DICT;

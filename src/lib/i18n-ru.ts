@@ -1532,9 +1532,6 @@ const DICT: Record<string, string> = {
   "Se eliminará «{name}». Las canciones siguen en tu biblioteca.": "Плейлист «{name}» будет удалён. Песни останутся в библиотеке.",
   "Se eliminará de forma definitiva:": "Будет удалено навсегда:",
   "se eliminará definitivamente de tu equipo y no podrá recuperarse.": "будет навсегда удалено с твоего компьютера, восстановить его будет нельзя.",
-  "Se eliminaron todos tus datos, aquí y en la nube, y se cerró tu sesión. Tu correo sigue registrado como cuenta de acceso: si quieres retirarlo también, escribe a {SUPPORT_EMAIL}.": "Все твои данные удалены — здесь и в облаке, — и выполнен выход из аккаунта. Твоя почта всё ещё зарегистрирована как учётная запись для входа: если хочешь удалить и её, напиши на {SUPPORT_EMAIL}.",
-  "Se eliminó todo lo guardado en este dispositivo, pero el borrado en la nube quedó incompleto. Escribe a {SUPPORT_EMAIL} para terminarlo.": "Всё, что хранилось на этом устройстве, удалено, но удаление в облаке не завершено. Напиши на {SUPPORT_EMAIL}, чтобы его завершить.",
-  "Se eliminó todo lo que la aplicación guardaba en este dispositivo. No había ningún dato en la nube.": "Всё, что приложение хранило на этом устройстве, удалено. В облаке данных не было.",
   "Se guarda en Inicio para colocarla luego": "Сохранится на главной, чтобы распределить позже",
   "se quitará el color de {colors} {p}": "будет снят цвет с {colors} {p}",
   "se recortará 1 evento que sigue en otros días": "будет обрезано 1 событие, которое продолжается в другие дни",
@@ -3134,6 +3131,8 @@ const DICT: Record<string, string> = {
   "La sesión de estudio se quitó del historial. El avance que dio a tus tareas se queda.": "Занятие удалено из истории. Прогресс, который оно добавило задачам, остаётся.",
   "La sesión de estudio se quitó del historial, con el avance que dio a tus tareas.": "Занятие удалено из истории вместе с прогрессом, который оно добавило задачам.",
   "No se pudo abrir esta imagen. Prueba con otra, en JPG o PNG.": "Не удалось открыть это изображение. Попробуй другое, в JPG или PNG.",
+  "Tus datos siguen como estaban. Si vuelve a pasar, escribe a {SUPPORT_EMAIL}.": "Твои данные остались как были. Если это повторится, напиши на {SUPPORT_EMAIL}.",
+  "Se eliminó todo lo que la aplicación guardaba en este dispositivo.": "Удалено всё, что приложение хранило на этом устройстве.",
 };
 
 export default DICT;

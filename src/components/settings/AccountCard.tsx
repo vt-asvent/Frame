@@ -24,7 +24,7 @@ import { wipeLocalAccountData } from '@/lib/account';
 import { leaveDeletedNotice, markAccountDeletion } from '@/lib/account-deletion';
 import { disconnectGoogle } from '@/lib/google/auth';
 import { isSupabaseConfigured } from '@/lib/supabase/client';
-import { deleteRemoteAccount, signOut, within, type DeleteAccountMode } from '@/lib/supabase/auth';
+import { deleteRemoteAccount, signOut, within } from '@/lib/supabase/auth';
 import { pushToCloud } from '@/lib/supabase/sync';
 import { rememberGuest } from '@/lib/guest-migration';
 import { collectLocalData } from '@/lib/storage-snapshot';
@@ -36,7 +36,6 @@ import { errorText, tr } from '@/lib/i18n';
 /** Palabra que se escribe para confirmar el borrado: en el idioma de la
  *  interfaz, igual que la instrucción que la pide. */
 const confirmWord = () => tr('eliminar');
-const SUPPORT_EMAIL = 'vt.asvent@gmail.com';
 
 const WHAT_IS_LOST = [
   'Asignaturas, tareas y todo el archivo histórico',
@@ -157,33 +156,25 @@ export default function AccountMenu({ userProfile }: { userProfile: UserProfile 
     markAccountDeletion();
 
     try {
-      let mode: DeleteAccountMode = 'data-only';
-      let remoteError: string | null = null;
-
-      if (isCloud) {
-        const result = await deleteRemoteAccount(userProfile.id);
-        mode = result.mode;
-        remoteError = result.error;
-      }
-
-      if (remoteError) console.error('Borrado remoto parcial:', remoteError);
+      if (isCloud) await deleteRemoteAccount(userProfile.id);
       // Primero se borra y después se dice (2.0.3): hasta la 2.0.2 el recuadro lo daba por hecho y el borrado del
       // equipo esperaba a otro botón. Cerrar la sesión desmonta este menú: el resultado lo enseña la pantalla de
       // acceso tras recargar (AuthForm).
-      const kept = `${outcomeMessage(mode, remoteError)} ${tr(IS_ANDROID ? 'Los archivos que ya hubieras guardado por tu cuenta en carpetas del dispositivo (informes en Descargas, la música que copiaste) siguen donde los dejaste.' : 'Los archivos que ya hubieras guardado por tu cuenta en carpetas del equipo (audios exportados, música copiada) siguen donde los dejaste.')}`;
+      const kept = `${isCloud ? tr('Tu cuenta y todos tus datos se eliminaron por completo, aquí y en la nube.') : tr('Se eliminó todo lo que la aplicación guardaba en este dispositivo.')} ${tr(IS_ANDROID ? 'Los archivos que ya hubieras guardado por tu cuenta en carpetas del dispositivo (informes en Descargas, la música que copiaste) siguen donde los dejaste.' : 'Los archivos que ya hubieras guardado por tu cuenta en carpetas del equipo (audios exportados, música copiada) siguen donde los dejaste.')}`;
       try {
-        // Fuera la sesión de TODOS los equipos: si solo se purgaron los datos, otro los volvería a subir.
+        // Fuera la sesión de TODOS los equipos.
         if (isCloud) await signOut({ everywhere: true });
       } catch {
         /* la sesión ya puede estar invalidada en el servidor */
       }
       const whole = await wipeLocalAccountData(userProfile.id);
       const notice = whole ? kept : `${kept} ${tr('Un archivo tuyo sigue abierto en otro programa: ciérralo y Frame terminará de borrarlo sola.')}`;
-      leaveDeletedNotice(isCloud && mode === 'full' && !remoteError ? tr('Cuenta eliminada') : tr('Datos eliminados'), notice);
+      leaveDeletedNotice(isCloud ? tr('Cuenta eliminada') : tr('Datos eliminados'), notice);
       // Recarga dura: cualquier desmontaje de React dispararía el respaldo automático del layout y resucitaría los datos.
       window.location.reload();
     } catch (error) {
       console.error('No se pudo eliminar la cuenta:', error);
+      markAccountDeletion(false);
       setPhase('confirm');
       toast({
         variant: 'destructive',
@@ -191,19 +182,6 @@ export default function AccountMenu({ userProfile }: { userProfile: UserProfile 
         description: errorText(error),
       });
     }
-  };
-
-  const outcomeMessage = (mode: DeleteAccountMode, remoteError: string | null): string => {
-    if (remoteError) {
-      return tr('Se eliminó todo lo guardado en este dispositivo, pero el borrado en la nube quedó incompleto. Escribe a {SUPPORT_EMAIL} para terminarlo.', { SUPPORT_EMAIL });
-    }
-    if (!isCloud) {
-      return tr('Se eliminó todo lo que la aplicación guardaba en este dispositivo. No había ningún dato en la nube.');
-    }
-    if (mode === 'full') {
-      return tr('Tu cuenta y todos tus datos se eliminaron por completo, aquí y en la nube.');
-    }
-    return tr('Se eliminaron todos tus datos, aquí y en la nube, y se cerró tu sesión. Tu correo sigue registrado como cuenta de acceso: si quieres retirarlo también, escribe a {SUPPORT_EMAIL}.', { SUPPORT_EMAIL });
   };
 
   const deleteTitle = isCloud ? tr('Eliminar cuenta permanentemente') : tr('Eliminar todos mis datos');

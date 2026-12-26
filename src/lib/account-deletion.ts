@@ -7,9 +7,11 @@
 // Vive en su propio módulo para que la sincronización pueda leerla sin importar
 // el resto de la gestión de cuentas.
 let deletionInProgress = false;
+export const SUPPORT_EMAIL = 'vt.asvent@gmail.com';
 
-export const markAccountDeletion = (): void => {
-  deletionInProgress = true;
+/** `false`: la nube no la borró, y todo sigue como estaba. */
+export const markAccountDeletion = (on = true): void => {
+  deletionInProgress = on;
 };
 
 export const isAccountDeletionInProgress = (): boolean => deletionInProgress;

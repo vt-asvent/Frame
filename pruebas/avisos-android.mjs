@@ -1,41 +1,11 @@
 // Lo que Frame móvil le entrega a Android para que avise él, con su módulo de verdad y un Android de mentira.
 //   node pruebas/avisos-android.mjs "../Frame Movil"
-import { build } from 'esbuild';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mirar, terminar } from './app.mjs';
+import { cargar, guardado, navegador, raiz } from './modulo.mjs';
 
-process.env.TZ = 'America/Lima';
-const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const movil = path.resolve(process.argv[2] ?? path.join(raiz, '../Frame Movil'));
-const dir = mkdtempSync(path.join(os.tmpdir(), 'frame-avisos-android-'));
-const FALSOS = {
-  '@tauri-apps/api/core': `export const isTauri = () => true; export const invoke = async (_, { method, args }) => globalThis.android(method, args);`,
-  '@tauri-apps/plugin-notification': `export const cancel = async () => {}; export const isPermissionGranted = async () => true;`,
-  '@/lib/notify': `export const chimeIfSeen = () => globalThis.timbres++; export const ensureNotificationPermission = async () => true;`,
-  '@/lib/notification-log': `export const getNotificationPrefs = () => globalThis.prefs; export const logNotification = (x) => globalThis.campana.push(x);`,
-};
-await build({
-  entryPoints: [path.join(movil, 'src/lib/reminder-voice.ts')], outfile: path.join(dir, 'voz.mjs'), bundle: true, format: 'esm', platform: 'browser', logLevel: 'error', jsx: 'automatic', nodePaths: [path.join(raiz, 'node_modules')],
-  define: { __ANDROID__: 'true', __APP_VERSION__: '"0"', __BUILD_DATE__: '""', 'import.meta.env': '{}' },
-  plugins: [{ name: 'capa', setup(b) {
-    b.onResolve({ filter: /.*/ }, ({ path: pide }) => {
-      if (pide in FALSOS) return { path: pide, namespace: 'falso' };
-      if (!pide.startsWith('@/')) return undefined;
-      const hallado = [movil, raiz].flatMap((r) => ['.ts', '.tsx', '/index.ts'].map((fin) => path.join(r, 'src', pide.slice(2) + fin))).find(existsSync);
-      return hallado && { path: hallado };
-    });
-    b.onLoad({ filter: /.*/, namespace: 'falso' }, ({ path: pide }) => ({ contents: FALSOS[pide], loader: 'js' }));
-  } }],
-});
-
-const guardado = new Map();
-globalThis.Storage = class {};
-globalThis.localStorage = { getItem: (k) => guardado.get(k) ?? null, setItem: (k, v) => void guardado.set(k, String(v)), removeItem: (k) => void guardado.delete(k), key: (i) => [...guardado.keys()][i] ?? null, get length() { return guardado.size; } };
-globalThis.window = Object.assign(globalThis, { addEventListener() {}, removeEventListener() {}, dispatchEvent() {} });
-globalThis.document = { visibilityState: 'visible', addEventListener() {}, removeEventListener() {}, documentElement: { dataset: {} } };
+navegador();
 let lista = [];
 let dados = [];
 Object.assign(globalThis, { timbres: 0, campana: [], prefs: { enabled: true, sound: true }, android: (que, args) => {
@@ -45,7 +15,15 @@ Object.assign(globalThis, { timbres: 0, campana: [], prefs: { enabled: true, sou
 const Fecha = Date;
 let ahora = new Fecha('2026-12-28T09:00:00').getTime();
 globalThis.Date = class extends Fecha { constructor(...x) { if (x.length) super(...x); else super(ahora); } static now() { return ahora; } };
-const { startReminderVoice } = await import(pathToFileURL(path.join(dir, 'voz.mjs')));
+const { startReminderVoice } = await cargar(`export * from '@/lib/reminder-voice';`, {
+  capas: [path.join(movil, 'src'), path.join(raiz, 'src')], define: { __ANDROID__: 'true' },
+  falsos: {
+    '@tauri-apps/api/core': `export const isTauri = () => true; export const invoke = async (_, { method, args }) => globalThis.android(method, args);`,
+    '@tauri-apps/plugin-notification': `export const cancel = async () => {}; export const isPermissionGranted = async () => true;`,
+    '@/lib/notify': `export const chimeIfSeen = () => globalThis.timbres++; export const ensureNotificationPermission = async () => true;`,
+    '@/lib/notification-log': `export const getNotificationPrefs = () => globalThis.prefs; export const logNotification = (x) => globalThis.campana.push(x);`,
+  },
+});
 
 const YO = '123456789012';
 const pon = (nombre, valor) => guardado.set(`${nombre}_${YO}`, JSON.stringify(valor));
@@ -79,7 +57,5 @@ try {
   voz.stop();
 } catch (e) {
   mirar('la prueba llegó al final', false, e.stack);
-} finally {
-  rmSync(dir, { recursive: true, force: true });
 }
 terminar();

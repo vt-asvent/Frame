@@ -1532,9 +1532,6 @@ const DICT: Record<string, string> = {
   "Se eliminará «{name}». Las canciones siguen en tu biblioteca.": "「{name}」を削除します。曲はライブラリに残ります。",
   "Se eliminará de forma definitiva:": "完全に削除されるもの：",
   "se eliminará definitivamente de tu equipo y no podrá recuperarse.": "の音声はこのパソコンから完全に削除され、復元できません。",
-  "Se eliminaron todos tus datos, aquí y en la nube, y se cerró tu sesión. Tu correo sigue registrado como cuenta de acceso: si quieres retirarlo también, escribe a {SUPPORT_EMAIL}.": "こことクラウドにあるデータをすべて削除し、ログアウトしました。メールアドレスはログイン用アカウントとして登録されたままです。これも削除したい場合は {SUPPORT_EMAIL} までご連絡ください。",
-  "Se eliminó todo lo guardado en este dispositivo, pero el borrado en la nube quedó incompleto. Escribe a {SUPPORT_EMAIL} para terminarlo.": "このデバイスに保存されていたものはすべて削除しましたが、クラウドでの削除が完了していません。完了させるには {SUPPORT_EMAIL} までご連絡ください。",
-  "Se eliminó todo lo que la aplicación guardaba en este dispositivo. No había ningún dato en la nube.": "アプリがこのデバイスに保存していたものはすべて削除しました。クラウドにはデータがありませんでした。",
   "Se guarda en Inicio para colocarla luego": "ホームに保存され、あとで振り分けられます",
   "se quitará el color de {colors} {p}": "{colors} {p}の色を解除",
   "se recortará 1 evento que sigue en otros días": "ほかの日に続く予定 1 件を短縮",
@@ -3134,6 +3131,8 @@ const DICT: Record<string, string> = {
   "La sesión de estudio se quitó del historial. El avance que dio a tus tareas se queda.": "勉強の記録を履歴から削除しました。課題に加えた進捗はそのまま残ります。",
   "La sesión de estudio se quitó del historial, con el avance que dio a tus tareas.": "勉強の記録と、それによる課題の進捗を履歴から削除しました。",
   "No se pudo abrir esta imagen. Prueba con otra, en JPG o PNG.": "この画像は開けませんでした。JPGかPNGの別の画像でお試しください。",
+  "Tus datos siguen como estaban. Si vuelve a pasar, escribe a {SUPPORT_EMAIL}.": "データは元のままです。また起きる場合は {SUPPORT_EMAIL} までご連絡ください。",
+  "Se eliminó todo lo que la aplicación guardaba en este dispositivo.": "アプリがこの端末に保存していたものをすべて削除しました。",
 };
 
 export default DICT;

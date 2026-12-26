@@ -6,6 +6,7 @@ import { nubeCall } from '@/lib/nube';
 import { markDeviceUnlinked } from '@/lib/devices';
 import { getLang, tr } from '@/lib/i18n';
 import { isGoogleAuthMessage } from '@/lib/google/auth';
+import { SUPPORT_EMAIL } from '@/lib/account-deletion';
 import { reportError } from '@/lib/error-report';
 
 const siteUrl =
@@ -432,54 +433,18 @@ export function onAuthChange(
   return () => data.subscription.unsubscribe();
 }
 
-/** `full` = se borró también la fila de `auth.users` (el RPC estaba disponible).
- *  `data-only` = solo se purgaron los datos del usuario; la cuenta sigue existiendo. */
-export type DeleteAccountMode = 'full' | 'data-only';
-
-interface DeleteAccountResult {
-  mode: DeleteAccountMode;
-  /** Detalle técnico del fallo parcial, o `null` si todo salió bien. */
-  error: string | null;
-}
-
 /**
- * Borra la cuenta del usuario en la nube.
- *
- * 1) Intenta el RPC `delete_current_user` (SECURITY DEFINER), la ÚNICA vía sin
- *    `service_role` que elimina de verdad la fila de `auth.users`.
- * 2) Si ese RPC no está desplegado, degrada a purgar las filas del usuario en
- *    `backups`, `telemetry_*` y `profiles`, y devuelve `data-only` para que la
- *    interfaz pueda ser honesta sobre lo que realmente ocurrió.
- *
- * Nunca lanza: siempre devuelve un resultado.
- * El SQL del RPC vive en `supabase/migrations/0001_delete_current_user.sql`.
+ * Borra la cuenta en la nube, con todo lo que cuelga de ella. O todo o nada: si la nube no la borra, lanza, y en este equipo
+ * no se toca nada para poder volver a intentarlo. (Hasta la 2.0.4 se borraba lo de aquí y lo de la nube se quedaba.)
  */
-export async function deleteRemoteAccount(uid: string): Promise<DeleteAccountResult> {
+export async function deleteRemoteAccount(uid: string): Promise<void> {
   const supabase = getSupabase();
-  if (!supabase) return { mode: 'data-only', error: null }; // sin nube: nada que borrar
-
-  // Lo que solo se puede pedir con su sesión se va antes: sus imágenes (foto de perfil, horario, portadas) y lo de la
-  // nube de servicios (los chats con permiso, la Biblioteca). Si alguna no contesta, la revisión de cada noche ve que
-  // la cuenta ya no existe y lo limpia igual: por eso no detiene el borrado.
-  await Promise.all([removeCloudImages(uid), nubeCall('/app/cuenta/borrar', { method: 'POST' }).catch(() => undefined)]);
-
-  const { error: rpcError } = await supabase.rpc('delete_current_user');
-  if (!rpcError) return { mode: 'full', error: null };
-
-  // PGRST202: PostgREST no encuentra la función. 42883: undefined_function.
-  const isMissing = rpcError.code === 'PGRST202' || rpcError.code === '42883';
-  if (!isMissing) return { mode: 'data-only', error: rpcError.message };
-
-  const failures: string[] = [];
-  const purge = async (table: string, column: string) => {
-    const { error } = await supabase.from(table).delete().eq(column, uid);
-    if (error) failures.push(`${table}: ${error.message}`);
-  };
-
-  await purge('backups', 'user_id');
-  await purge('telemetry_weekly', 'user_id');
-  await purge('telemetry_users', 'user_id');
-  await purge('profiles', 'id');
-
-  return { mode: 'data-only', error: failures.length > 0 ? failures.join(' | ') : null };
+  if (!supabase) return;
+  // Antes, lo que solo se puede pedir con la cuenta viva: la nube de servicios (los chats con permiso, la Biblioteca). Si no
+  // contesta, su revisión de cada noche ve que la cuenta ya no existe y lo limpia igual.
+  await nubeCall('/app/cuenta/borrar', { method: 'POST' }).catch(() => undefined);
+  const { error } = await supabase.rpc('delete_current_user');
+  if (error) throw new Error(`${describeAuthError(error.message)} ${tr('Tus datos siguen como estaban. Si vuelve a pasar, escribe a {SUPPORT_EMAIL}.', { SUPPORT_EMAIL })}`);
+  // Después, sus fotos: si la cuenta no se hubiera borrado, le harían falta.
+  await removeCloudImages(uid).catch(() => undefined);
 }

@@ -1534,9 +1534,6 @@ const EN: Record<string, string> = {
   "Se eliminará «{name}». Las canciones siguen en tu biblioteca.": "“{name}” will be deleted. The songs stay in your library.",
   "Se eliminará de forma definitiva:": "This will be permanently deleted:",
   "se eliminará definitivamente de tu equipo y no podrá recuperarse.": "will be permanently deleted from your computer and can’t be recovered.",
-  "Se eliminaron todos tus datos, aquí y en la nube, y se cerró tu sesión. Tu correo sigue registrado como cuenta de acceso: si quieres retirarlo también, escribe a {SUPPORT_EMAIL}.": "All your data was deleted, here and in the cloud, and you were signed out. Your email is still registered as a sign-in account: if you want it removed too, write to {SUPPORT_EMAIL}.",
-  "Se eliminó todo lo guardado en este dispositivo, pero el borrado en la nube quedó incompleto. Escribe a {SUPPORT_EMAIL} para terminarlo.": "Everything saved on this device was deleted, but the cloud deletion was incomplete. Write to {SUPPORT_EMAIL} to finish it.",
-  "Se eliminó todo lo que la aplicación guardaba en este dispositivo. No había ningún dato en la nube.": "Everything the app stored on this device was deleted. There was no data in the cloud.",
   "Se guarda en Inicio para colocarla luego": "It’s saved on Home so you can place it later",
   "se quitará el color de {colors} {p}": "the color of {colors} {p} will be removed",
   "se recortará 1 evento que sigue en otros días": "1 event that continues on other days will be trimmed",
@@ -3136,6 +3133,8 @@ const EN: Record<string, string> = {
   "La sesión de estudio se quitó del historial. El avance que dio a tus tareas se queda.": "The study session was removed from your history. The progress it added to your tasks stays.",
   "La sesión de estudio se quitó del historial, con el avance que dio a tus tareas.": "The study session was removed from your history, along with the progress it added to your tasks.",
   "No se pudo abrir esta imagen. Prueba con otra, en JPG o PNG.": "This image couldn’t be opened. Try another one, in JPG or PNG.",
+  "Tus datos siguen como estaban. Si vuelve a pasar, escribe a {SUPPORT_EMAIL}.": "Your data is just as it was. If it happens again, write to {SUPPORT_EMAIL}.",
+  "Se eliminó todo lo que la aplicación guardaba en este dispositivo.": "Everything the app stored on this device was deleted.",
 };
 
 export default EN;

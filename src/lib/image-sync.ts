@@ -6,6 +6,7 @@ import { IMAGE_EDITED_EVENT, deleteImage, imageRecord, saveImage, type ImageEdit
 import { blobToDataUrl, dataUrlToBlob } from '@/lib/data-url';
 import { fingerprint, imageOwnership, isLeakedScheduleImage, scheduleImageKey } from '@/lib/profile-scope';
 import { isEntityImageKey, readImageRefs } from '@/lib/image-refs';
+import { reportError } from '@/lib/error-report';
 import { tr } from '@/lib/i18n';
 
 // ============================================================
@@ -473,15 +474,15 @@ export function startImageSync(uid: string): () => void {
   };
 }
 
-/** Al borrar la cuenta: sus imágenes de la nube también se van. */
+/** Al borrar la cuenta, sus imágenes de la nube también se van. Las que no se dejen las quita la limpieza de cada noche. */
 export async function removeCloudImages(uid: string): Promise<void> {
-  const supabase = getSupabase();
-  if (!supabase) return;
-  try {
-    const { data } = await supabase.storage.from(BUCKET).list(uid, { limit: 1000 });
-    const paths = (data ?? []).map((object) => `${uid}/${object.name}`);
-    if (paths.length > 0) await supabase.storage.from(BUCKET).remove(paths);
-  } catch {
-    /* el borrado de la cuenta sigue adelante igualmente */
+  const files = getSupabase()?.storage.from(BUCKET);
+  if (!files) return;
+  for (let round = 0; round < 6; round++) {
+    const { data, error } = await files.list(uid, { limit: 1000 });
+    if (data?.length === 0) return;
+    const gone = error ? null : (await files.remove(data.map((object) => `${uid}/${object.name}`))).data;
+    if (!gone?.length) await new Promise((resolve) => setTimeout(resolve, 500 * (round + 1)));
   }
+  reportError({ scope: 'sync', name: 'FotosSinDueno', message: 'Quedaron fotos de una cuenta eliminada' });
 }

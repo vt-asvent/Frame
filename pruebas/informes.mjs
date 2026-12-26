@@ -1,31 +1,19 @@
 // Las cifras de los informes, de «Progreso académico» y de la racha, con los módulos de verdad.
 //   node pruebas/informes.mjs            FUENTE=<otra carpeta src> la mira en otra versión
-import { build } from 'esbuild';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import os from 'node:os';
+import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import { mirar, terminar } from './app.mjs';
+import { cargar, navegador, raiz } from './modulo.mjs';
 
-process.env.TZ = 'America/Lima';
-const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+navegador();
 const src = process.env.FUENTE ?? path.join(raiz, 'src');
-const dir = mkdtempSync(path.join(os.tmpdir(), 'frame-informes-'));
 const usa = (nombre, ruta) => (existsSync(path.join(src, `${ruta}.ts`)) ? `export * as ${nombre} from '@/${ruta}';` : `export const ${nombre} = {};`);
-await build({
-  stdin: { contents: [usa('rend', 'lib/performance-report'), usa('pend', 'lib/pending-report'), usa('doc', 'lib/report-doc'), usa('metricas', 'lib/academic-metrics'), usa('metas', 'data/goals'), usa('notas', 'data/grades')].join('\n'), resolveDir: raiz, loader: 'ts' },
-  outfile: path.join(dir, 'm.mjs'), bundle: true, format: 'esm', platform: 'browser', logLevel: 'error', jsx: 'automatic', nodePaths: [path.join(raiz, 'node_modules')], alias: { '@': src },
-  define: { __ANDROID__: 'false', __APP_VERSION__: '"0"', __BUILD_DATE__: '""', 'import.meta.env': '{}' },
-});
-globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {}, key: () => null, length: 0 };
-globalThis.window = Object.assign(globalThis, { addEventListener() {}, removeEventListener() {}, dispatchEvent() {} });
-globalThis.document = { visibilityState: 'visible', addEventListener() {}, removeEventListener() {}, documentElement: { dataset: {}, setAttribute() {} } };
+const { rend, pend, doc, metricas, metas, notas } = await cargar(
+  [usa('rend', 'lib/performance-report'), usa('pend', 'lib/pending-report'), usa('doc', 'lib/report-doc'), usa('metricas', 'lib/academic-metrics'), usa('metas', 'data/goals'), usa('notas', 'data/grades')].join('\n'), { capas: [src] });
 const Fecha = Date;
 let ahora = new Fecha('2026-12-24T22:00:00').getTime();
 globalThis.Date = class extends Fecha { constructor(...x) { if (x.length) super(...x); else super(ahora); } static now() { return ahora; } };
-const { rend, pend, doc, metricas, metas, notas } = await import(pathToFileURL(path.join(dir, 'm.mjs')));
-rmSync(dir, { recursive: true, force: true });
 
 const METAS = { monday: 240, tuesday: 90, wednesday: 240, thursday: 90, friday: 240, saturday: 120, sunday: 360 };
 const DIAS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
@@ -159,5 +147,5 @@ for (let d = new Date('2026-11-10T20:00:00'); d <= new Date(); d = new Date(+d +
   const marcas = (await palabra(mes)).match(/<w:tcW w:w="30" w:type="dxa"\/><w:shd [^>]*w:fill="1F2430"/g)?.length ?? 0;
   mirar('Word dibuja la marca de la meta que explica', barras(mes).items.filter((i) => i.target !== undefined).length === 31 && marcas === 31, marcas);
 }
-if (process.env.GUARDAR) for (const [f, m] of [['mes', informe('mes', '2026-12-24', { sessions: cumplidas }).m], ['anio', informe('anio', '2026-12-24', { sessions: cumplidas }).m]]) (await import('node:fs')).writeFileSync(path.join(process.env.GUARDAR, `${f}.docx`), Buffer.from(await (await doc.renderDocxBlobPacked(m)).arrayBuffer()));
+if (process.env.GUARDAR) for (const [f, m] of [['mes', informe('mes', '2026-12-24', { sessions: cumplidas }).m], ['anio', informe('anio', '2026-12-24', { sessions: cumplidas }).m]]) writeFileSync(path.join(process.env.GUARDAR, `${f}.docx`), Buffer.from(await (await doc.renderDocxBlobPacked(m)).arrayBuffer()));
 terminar();
