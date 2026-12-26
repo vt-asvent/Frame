@@ -14,6 +14,7 @@ import {
   type Announced,
   type DeltaChange,
 } from '@/lib/sync-delta';
+import { cloudIso } from '@/lib/cloud-clock';
 import { onKeyChanged } from '@/lib/safe-storage';
 import { noteLocalEdits } from '@/lib/sync-merge';
 import { deliverPeerMessage, setPeerSender } from '@/lib/sync-peers';
@@ -249,7 +250,7 @@ export function startLiveSync(uid: string): () => void {
     if (!announced) return; // sin primera sincronización: todo viaja con ella
     const keys = [...dirty];
     dirty.clear();
-    const changes = noteLocalEdits(uid, computeDelta(uid, keys, announced, new Date().toISOString()), channel !== null && navigator.onLine);
+    const changes = noteLocalEdits(uid, computeDelta(uid, keys, announced, cloudIso()), channel !== null && navigator.onLine);
     if (changes.length > 0 && channel) void sendDelta(changes);
   };
 
@@ -439,7 +440,10 @@ export function startLiveSync(uid: string): () => void {
   let lastTickAt = Date.now();
   const interval = window.setInterval(() => {
     const now = Date.now();
-    const slept = now - lastTickAt >= SLEEP_GAP_MS;
+    // O el reloj dio marcha atrás: lo que se apuntó con la hora de antes haría callar hasta alcanzarla.
+    const back = now < lastTickAt;
+    if (back) lastRunAt = lastOkAt = lastConnectAt = nudgeTimes.length = 0;
+    const slept = back || now - lastTickAt >= SLEEP_GAP_MS;
     lastTickAt = now;
     if (slept) {
       reconnect();

@@ -12,6 +12,7 @@ import { agoMs, forgetDevice, getDevices, markDeviceUnlinked, repairAllDevices, 
 import { startSyncCheck } from '@/lib/sync-check';
 import { SYNC_NOW_EVENT, getSyncStatus } from '@/lib/sync-status';
 import { deviceId } from '@/lib/sync-delta';
+import { hearCloudTime } from '@/lib/cloud-clock';
 import type { Playlist, Song } from '@/types';
 import { expose } from './controles';
 
@@ -21,6 +22,7 @@ expose({
   pushToCloud,
   collectLocalData,
   getSyncStatus,
+  hearCloudTime,
   rememberSongKeys: (uid, songs) => rememberSongKeys(uid, songs as Song[]),
   localizePlaylists,
   reorderPlaylists: (list, orderedIds) => reorderPlaylists(list as Playlist[], orderedIds),

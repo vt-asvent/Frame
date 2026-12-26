@@ -1,3 +1,4 @@
+import { cloudNow } from '@/lib/cloud-clock';
 import type { Habit } from '@/types';
 
 // ============================================================
@@ -18,7 +19,7 @@ import type { Habit } from '@/types';
 const KEEP_SECONDS = 60 * 24 * 60 * 60;
 
 /** Marca o desmarca un día. Devuelve lo que hay que pasar a `updateHabit`. */
-export function markHabitDay(habit: Habit, day: string, done: boolean, now = Date.now()): Pick<Habit, 'completedOn' | 'dayAt'> {
+export function markHabitDay(habit: Habit, day: string, done: boolean, now = cloudNow()): Pick<Habit, 'completedOn' | 'dayAt'> {
   const at = Math.floor(now / 1000);
   const dayAt = Object.fromEntries(Object.entries(habit.dayAt ?? {}).filter(([, value]) => at - Math.abs(value) < KEEP_SECONDS));
   // Nunca anterior a lo que ya había: un equipo con el reloj atrasado también manda.

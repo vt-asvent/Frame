@@ -545,6 +545,8 @@ export function startDevices(uid: string): () => void {
   window.addEventListener('online', onOnline);
   window.addEventListener(SESSION_RESTORED_EVENT, onRestored);
   const tick = window.setInterval(() => {
+    // El reloj dio marcha atrás: sin esto, no habría latidos hasta alcanzar la hora de antes.
+    if (Date.now() < lastStartAt) lastStartAt = askDueAt = watchedUntil = hiddenUntil = eagerUntil = 0;
     if (cardOpen && document.visibilityState === 'visible') refresh();
     else if (Date.now() - lastStartAt >= BEAT_MS) schedule(0);
   }, TICK_MS);

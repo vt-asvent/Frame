@@ -14,6 +14,8 @@ interface Engine {
   localizePlaylists?: (uid: string) => boolean;
   /** Cómo va la sincronización (sync-status.ts): lo que enseña el verificador. */
   getSyncStatus?: () => { phase: string; lastError: string | null; failures: number };
+  /** La hora que trae cada respuesta de la nube (cloud-clock.ts). */
+  hearCloudTime?: (header: string | null) => void;
   /** Mover playlists en el menú, como CourseContext (lib/playlist-order.ts, 1.7.3). */
   reorderPlaylists?: (list: unknown[], orderedIds: string[]) => unknown[];
   /** Imágenes de asignaturas, colecciones y playlists (image-refs.ts). */
@@ -64,6 +66,7 @@ export function expose(engine: Engine) {
 
   g.frame = {
     version: engine.version,
+    hear: engine.hearCloudTime,
     start() {
       stop ??= engine.startLiveSync(uid);
       // Como layout.tsx: las referencias de las imágenes, junto a la sincronización.

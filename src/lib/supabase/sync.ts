@@ -15,6 +15,7 @@ import {
   type SyncState,
 } from '@/lib/sync-merge';
 import { isAccountDeletionInProgress } from '@/lib/account-deletion';
+import { cloudIso } from '@/lib/cloud-clock';
 import { markSyncResult, markSyncStarted } from '@/lib/sync-status';
 import { tr } from '@/lib/i18n';
 
@@ -154,7 +155,6 @@ async function syncOnce(uid: string): Promise<SyncResult> {
   /** Lo que un intento anterior de este ciclo ya pudo subir. */
   let sent: LocalSnapshot | null = null;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    const now = new Date().toISOString();
     const localData = collectLocalData(uid);
     const localPrint = fingerprint(JSON.stringify(localData));
 
@@ -186,6 +186,8 @@ async function syncOnce(uid: string): Promise<SyncResult> {
     // que parecía nuevo (lo encontró la prueba del corazón, 14-oct). Con lo
     // local cambiado, la vuelta empieza de nuevo con datos frescos.
     if (printOfLocal(uid) !== localPrint) continue;
+
+    let now = cloudIso(); // después de sondear: la respuesta trae la hora de verdad
 
     // --- Solo subir: la nube sigue como la dejamos, así que lo local con sus
     //     marcas nuevas ES la fusión. No hace falta bajar nada. ---
@@ -225,6 +227,7 @@ async function syncOnce(uid: string): Promise<SyncResult> {
 
     // Lo mismo tras la lectura: datos y contabilidad del mismo instante.
     if (printOfLocal(uid) !== localPrint) continue;
+    now = cloudIso();
     const local = withForeign(uid, buildLocalState(uid, localData, now, sent));
     const remote = row ? normalizeRemote(row.data, row.updated_at) : null;
     if (remote) dropSilentlyDeleted(uid, local, remote, cursor?.remoteAt ?? null, now);

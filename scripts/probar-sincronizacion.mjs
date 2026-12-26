@@ -197,7 +197,8 @@ class Query {
   async run() {
     await sleep(latency()); // la petición viaja
     const response = this.dev.offline ? { data: null, error: { message: 'TypeError: Failed to fetch' } } : this.broken() ?? this.execute();
-    await sleep(latency()); // y la respuesta vuelve
+    await sleep(latency()); // y la respuesta vuelve, con la hora de verdad en su cabecera
+    if (!this.dev.offline) this.dev.frame?.hear?.(new Date().toUTCString());
     return response;
   }
   /** El servicio está caído para este equipo: contesta con un error. */
@@ -1055,6 +1056,34 @@ async function clockSkew() {
     'gana la edición de la tablet aunque su reloj la haga «anterior» (la editó después de verla)'
   );
   check(differences(laptop, tablet).length === 0, `los dos tienen lo mismo${differences(laptop, tablet).length ? ` (difieren: ${differences(laptop, tablet).join(', ')})` : ''}`);
+
+  console.log('\n 2. Un celular con el reloj un día adelantado (2.0.5): la hora la pone la nube');
+  const ahead = device('celular', 'actual', { clockOffset: 86_400_000 });
+  ahead.frame.start();
+  check(await settle(), 'se calma');
+  setOffline(ahead, true);
+  edit(ahead, 'tasks', 't2', { title: 'Celular, por la mañana' });
+  await sleep(700);
+  edit(laptop, 'tasks', 't2', { title: 'Laptop, por la tarde' });
+  await settle();
+  setOffline(ahead, false);
+  check(await settle(), 'se calma');
+  check([laptop, tablet, ahead].every((dev) => find(dev, 'tasks', 't2')?.title === 'Laptop, por la tarde'), 'gana lo que se hizo después, diga lo que diga su reloj');
+  const reads = cloud.reads;
+  edit(laptop, 'tasks', 't2', { title: 'Al instante' });
+  check((await until(() => find(ahead, 'tasks', 't2')?.title === 'Al instante', 1500)) !== null, 'y le llega al instante por el canal');
+  check((await settle()) && cloud.reads === reads, `sin bajar la cuenta entera (${cloud.reads - reads} lecturas)`);
+
+  console.log('\n 3. Setenta días adelantado: no tira las lápidas de los demás');
+  const lost = device('viejo', 'actual', { clockOffset: 70 * 86_400_000 });
+  drop(laptop, 'tasks', 't3');
+  await settle();
+  lost.frame.start();
+  await settle();
+  edit(lost, 'tasks', 't2', { title: 'Desde el del reloj loco' });
+  check(await settle(), 'se calma');
+  check(!!cloud.row.data.meta.collections.tasks.t3?.d, 'la lápida de lo recién borrado sigue en la nube');
+  check(cloud.row.updated_at < new Date(Date.now() + 60_000).toISOString(), 'y la fila lleva la hora de verdad');
   shutdown();
 }
 

@@ -18,10 +18,11 @@
 //    (el reloj cambió después), se avisa al vigía (session-guard.ts), que la
 //    renueva en el acto.
 //
-// Sin dependencias de Frame: lo prueba scripts/probar-sesion.mjs.
+// Lo prueba scripts/probar-sesion.mjs.
 // ============================================================
 
 import { cappedFetch } from '@/lib/capped-fetch';
+import { hearCloudTime } from '@/lib/cloud-clock';
 
 const urlOf = (input: RequestInfo | URL): string => (typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
 
@@ -138,6 +139,7 @@ async function watchData(url: string, input: RequestInfo | URL, init: RequestIni
 export const sessionFetch: typeof fetch = async (input, init) => {
   const url = urlOf(input);
   const response = await cappedFetch(input, init);
+  hearCloudTime(response.headers.get('date'));
   if (!url.includes('/auth/v1/')) return watchData(url, input, init, response);
   if (REFRESH.test(url)) return guardRefresh(response);
   if (response.ok && ISSUES_SESSION.test(url)) return withLocalExpiry(response);

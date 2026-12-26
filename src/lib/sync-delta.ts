@@ -1,3 +1,4 @@
+import { cloudNow } from '@/lib/cloud-clock';
 import { joinHabit } from '@/lib/habit-days';
 import { SCOPED_KEYS, applyLocalData, readCloudForm, toCloudForm } from '@/lib/storage-snapshot';
 import { isCollection, noteRemoteChanges, pendingEdits, readMarks, recordId, recordPrint, syncedPrints } from '@/lib/sync-merge';
@@ -229,7 +230,7 @@ export async function sealDelta(uid: string, changes: DeltaChange[]): Promise<Se
   if (changes.length === 0) return null;
   const key = await cryptoKey(uid);
   if (!key) return null;
-  const plain = JSON.stringify({ u: uid, sent: Date.now(), changes });
+  const plain = JSON.stringify({ u: uid, sent: cloudNow(), changes });
   if (plain.length > MAX_PAYLOAD_CHARS) return null; // muy grande: va por la sincronización completa
   try {
     const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -264,7 +265,7 @@ export async function openDelta(uid: string, sealed: unknown): Promise<DeltaChan
       fromBase64(message.c)
     );
     const parsed = JSON.parse(new TextDecoder().decode(plain)) as { u?: unknown; sent?: unknown; changes?: unknown };
-    if (parsed.u !== uid || typeof parsed.sent !== 'number' || Date.now() - parsed.sent > MAX_AGE_MS) return null;
+    if (parsed.u !== uid || typeof parsed.sent !== 'number' || cloudNow() - parsed.sent > MAX_AGE_MS) return null;
     const now = Date.now();
     for (const [iv, at] of seenIvs) if (now - at > MAX_AGE_MS) seenIvs.delete(iv);
     if (seenIvs.has(message.iv)) return [];
