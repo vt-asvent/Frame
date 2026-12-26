@@ -26,7 +26,7 @@ export interface CanvasSceneProps {
   contained: boolean;
 }
 
-type Live = { current: CanvasSceneProps };
+export type Live<T = CanvasSceneProps> = { current: T };
 
 const TAU = Math.PI * 2;
 const isDark = () => document.documentElement.classList.contains('dark');
@@ -42,7 +42,7 @@ function secondTone(live: CanvasSceneProps, lift = 0, minSaturation = 0): Tone {
   return readTone(null, '--primary-2', lift, minSaturation);
 }
 
-function CanvasLayer({ canvasRef, contained }: { canvasRef: RefObject<HTMLCanvasElement | null>; contained: boolean }) {
+export function CanvasLayer({ canvasRef, contained }: { canvasRef: RefObject<HTMLCanvasElement | null>; contained: boolean }) {
   return (
     <div className={cn('pointer-events-none overflow-hidden', contained ? 'absolute inset-0' : 'fixed inset-0 -z-10')} aria-hidden>
       <canvas ref={canvasRef} className="absolute inset-0 block" />
@@ -51,7 +51,7 @@ function CanvasLayer({ canvasRef, contained }: { canvasRef: RefObject<HTMLCanvas
 }
 
 /** Los ajustes del último render, para que la escena los lea sin rehacerse. */
-function useLive(props: CanvasSceneProps): Live {
+export function useLive<T>(props: T): Live<T> {
   const live = useRef(props);
   useLayoutEffect(() => {
     live.current = props;

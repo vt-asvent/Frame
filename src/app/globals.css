@@ -119,8 +119,12 @@
   from { transform: translate3d(0, 0, 0) scale(0.95); }
   to { transform: translate3d(11%, -13%, 0) scale(1.22); }
 }
+/* Lo que solo adorna se mueve mientras se mira Frame (lib/attention.ts). */
+[data-away] .frame-decor {
+  animation-play-state: paused !important;
+}
 @media (prefers-reduced-motion: reduce) {
-  .frame-aurora-blob {
+  .frame-decor {
     animation: none !important;
   }
 }
@@ -132,11 +136,6 @@
   from { transform: translate3d(0, 0, 0); }
   to { transform: translate3d(var(--tile), var(--tile), 0); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .frame-mosaic {
-    animation: none !important;
-  }
-}
 
 /* Nombre de la asignatura repetido al fondo de su cabecera: deriva de izquierda
    a derecha. La pista mide dos mitades idénticas, así que al llegar a 0 el
@@ -147,11 +146,6 @@
   }
   to {
     transform: translateX(0);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .frame-name-drift {
-    animation: none !important;
   }
 }
 

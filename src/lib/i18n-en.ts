@@ -3145,6 +3145,10 @@ const EN: Record<string, string> = {
   "Desde: {date}": "From: {date}",
   "Fechas que no se entendieron: {n} (por ejemplo, «{example}»). Esas filas entran sin fecha.": "Dates that couldn’t be understood: {n} (for example, “{example}”). Those rows come in without a date.",
   " · ya está en Frame con otra fecha": " · already in Frame with another date",
+  "Se muestran {n} de {total}: afina la búsqueda para ver los demás.": "Showing {n} of {total}: refine your search to see the rest.",
+  "Cada cuenta baja hasta 2 000 archivos o 5 GB al día: esto lleva {n} días. Vuelve a pulsar «Descargar» cada día y sigue donde quedó.": "Each account can download up to 2,000 files or 5 GB a day: this will take {n} days. Press “Download” again each day and it picks up where it left off.",
+  "Avance borrado: empiezas de cero": "Progress cleared: you’re starting from scratch",
+  "Pantalla completa": "Full screen",
 };
 
 export default EN;

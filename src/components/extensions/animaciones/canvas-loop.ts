@@ -1,12 +1,25 @@
 import { useEffect, type RefObject } from 'react';
-import { isTauri } from '@tauri-apps/api/core';
+import { isWatched, onWatched } from '@/lib/attention';
 
 // ============================================================
-// El bucle de dibujo de las animaciones de lienzo de 1.8.0 (Aurora boreal,
-// Matrix ascendente y Tipoaurora), con los mismos ahorros que Constelación:
-// ritmo fijo, menos fotogramas sin foco, pausa con la ventana oculta o
-// minimizada y, con «reducir movimiento», un solo fotograma quieto.
+// El bucle de dibujo de las animaciones de lienzo: ritmo fijo, más lento con
+// batería, en pausa cuando no se mira Frame y, con «reducir movimiento», un
+// solo fotograma quieto.
 // ============================================================
+
+/** Con batería, los fotogramas justos. */
+const FPS_ON_BATTERY = 20;
+let onBattery = false;
+type Battery = EventTarget & { charging: boolean };
+if (typeof navigator !== 'undefined')
+  void (navigator as { getBattery?: () => Promise<Battery> })
+    .getBattery?.()
+    .then((battery) => {
+      const read = () => void (onBattery = !battery.charging);
+      battery.addEventListener('chargingchange', read);
+      read();
+    })
+    .catch(() => undefined);
 
 export interface Tone {
   /** «hsla(...)» del color con esa transparencia. */
@@ -36,11 +49,13 @@ export interface Scene {
   frame(ctx: CanvasRenderingContext2D, dt: number, time: number): void;
   /** El tema o el acento cambiaron. */
   retone(): void;
+  /** Dónde está el ratón: de -0,5 a 0,5 en cada eje. */
+  pointer?(x: number, y: number): void;
 }
 
 interface LoopOptions {
   contained: boolean;
-  /** Fotogramas por segundo con la ventana enfocada. */
+  /** Fotogramas por segundo. */
   fps: number;
   /** Resolución del lienzo respecto a la pantalla (0,5 = la mitad: más suave y barato). */
   resolution?: number;
@@ -64,9 +79,9 @@ export function useCanvasLoop(
     let frameId = 0;
     let last = 0;
     const started = performance.now();
-    let focused = document.hasFocus();
 
-    const paintStill = () => scene.frame(ctx, 0, 12);
+    /** Lo que se ve con el bucle parado. */
+    const paintStill = () => frameId || scene.frame(ctx, 0, reduced ? 12 : (performance.now() - started) / 1000);
 
     const resize = () => {
       const scale = Math.min(window.devicePixelRatio || 1, 2) * resolution;
@@ -79,12 +94,12 @@ export function useCanvasLoop(
       canvas.style.height = `${height}px`;
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
       scene.resize(width, height);
-      if (reduced) paintStill();
+      paintStill();
     };
 
     const draw = (now: number = performance.now()) => {
       frameId = requestAnimationFrame(draw);
-      const interval = 1000 / (focused ? fps : Math.min(fps, 20));
+      const interval = 1000 / (onBattery ? Math.min(fps, FPS_ON_BATTERY) : fps);
       if (last && now - last < interval - 2) return;
       const dt = last ? Math.min(0.1, (now - last) / 1000) : 1 / fps;
       last = now;
@@ -99,34 +114,13 @@ export function useCanvasLoop(
       if (frameId) cancelAnimationFrame(frameId);
       frameId = 0;
     };
-    const handleVisibility = () => (document.hidden ? stop() : start());
-    const handleFocus = () => {
-      focused = true;
-    };
-    const handleBlur = () => {
-      focused = false;
-    };
-
-    // Minimizada: WebView2 no siempre lo cuenta como «oculta», la ventana sí.
-    let stopMinimizeWatch: (() => void) | null = null;
-    let disposed = false;
-    if (!contained && isTauri()) {
-      void import('@tauri-apps/api/window')
-        .then(async ({ getCurrentWindow }) => {
-          const win = getCurrentWindow();
-          const unlisten = await win.onResized(() => {
-            void win.isMinimized().then((minimized) => (minimized ? stop() : document.hidden || start()));
-          });
-          if (disposed) unlisten();
-          else stopMinimizeWatch = unlisten;
-        })
-        .catch(() => undefined);
-    }
+    const stopWatching = onWatched((watched) => (watched ? start() : stop()));
+    const handleMove = (event: MouseEvent) => scene.pointer?.(event.clientX / window.innerWidth - 0.5, event.clientY / window.innerHeight - 0.5);
 
     // El tema o el acento cambian `--primary`: se relee al vuelo.
     const retone = () => {
       scene.retone();
-      if (reduced) paintStill();
+      paintStill();
     };
     const themeObserver = new MutationObserver(retone);
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-accent', 'data-accent-mod'] });
@@ -135,23 +129,20 @@ export function useCanvasLoop(
     const observer = contained && canvas.parentElement ? new ResizeObserver(resize) : null;
     if (observer && canvas.parentElement) observer.observe(canvas.parentElement);
     resize();
-    start();
-    if (!contained) window.addEventListener('resize', resize);
-    document.addEventListener('visibilitychange', handleVisibility);
-    window.addEventListener('focus', handleFocus);
-    window.addEventListener('blur', handleBlur);
+    if (isWatched()) start();
+    if (!contained) {
+      window.addEventListener('resize', resize);
+      if (scene.pointer && !reduced) window.addEventListener('mousemove', handleMove);
+    }
 
     return () => {
-      disposed = true;
-      stopMinimizeWatch?.();
+      stopWatching();
       stop();
       observer?.disconnect();
       themeObserver.disconnect();
       window.removeEventListener('frame:accent-changed', retone);
       window.removeEventListener('resize', resize);
-      document.removeEventListener('visibilitychange', handleVisibility);
-      window.removeEventListener('focus', handleFocus);
-      window.removeEventListener('blur', handleBlur);
+      window.removeEventListener('mousemove', handleMove);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contained, fps, resolution, ...deps]);

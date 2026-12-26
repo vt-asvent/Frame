@@ -32,6 +32,9 @@ import { AKLORE, demoOn, fold, fromCloud, rememberPass } from './source';
 // se dan los exámenes: rige la guía que la configuración pone primero.
 // ============================================================
 
+/** Un solo comparador para todo: con cuatro mil archivos, `localeCompare` creaba uno cada vez y ordenar tardaba más de medio segundo. */
+export const compareText = new Intl.Collator('es', { numeric: true }).compare;
+
 export interface BibNode {
   i: string;
   p: string | null;
@@ -42,7 +45,6 @@ export interface BibNode {
   x: Record<string, string> | null;
   z: number | null;
   t: string | null;
-  h: string | null;
   g: string | null;
   v: string | null;
 }
@@ -286,7 +288,7 @@ export function buildModel(nodes: BibNode[], raiz: string | null, rawConfig: unk
   const sub = (name: string) => (reserved ? children(reserved.i).find((n) => n.k === 'd' && n.n === name) : undefined);
   const featuredTargets = (sub('Destacados') ? children(sub('Destacados')!.i) : [])
     .filter((n) => n.k === 's' && n.g)
-    .sort((a, b) => a.n.localeCompare(b.n, 'es', { numeric: true }))
+    .sort((a, b) => compareText(a.n, b.n))
     .map((n) => n.g!);
   const cardKeys = new Set((sub('Tarjetas') ? children(sub('Tarjetas')!.i) : []).filter((n) => n.k === 'f' && n.n.endsWith('.json')).map((n) => n.n.slice(0, -5)));
   const covers = new Map<string, { id: string; v: string }>();
@@ -343,7 +345,7 @@ export function buildModel(nodes: BibNode[], raiz: string | null, rawConfig: unk
     .sort((a, b) => {
       const ia = order.indexOf(a);
       const ib = order.indexOf(b);
-      return (ia < 0 ? 1e6 : ia) - (ib < 0 ? 1e6 : ib) || a.localeCompare(b, 'es');
+      return (ia < 0 ? 1e6 : ia) - (ib < 0 ? 1e6 : ib) || compareText(a, b);
     })
     .map((name) => ({ name, conf: config.asignaturas[name] ?? {}, items: bySubject.get(name)! }));
   const byId = new Map(items.map((it) => [it.id, it]));
@@ -376,7 +378,7 @@ export function searchItems(items: BibItem[], query: string): BibItem[] {
     }
     if (all) scored.push({ item, score });
   }
-  return scored.sort((a, b) => b.score - a.score || a.item.title.localeCompare(b.item.title, 'es', { numeric: true })).map((s) => s.item);
+  return scored.sort((a, b) => b.score - a.score || compareText(a.item.title, b.item.title)).map((s) => s.item);
 }
 
 // ------------------------------------------------------------
@@ -496,6 +498,8 @@ export function useBiblioteca(enabled: boolean): BibState {
 // ------------------------------------------------------------
 
 const coverUrls = new Map<string, string>();
+/** Las que se conservan: con todas, hojear la Biblioteca entera pasaba de 200 MB. */
+const KEEP_COVERS = 400;
 const coverWaiting = new Map<string, Promise<string | null>>();
 let coverActive = 0;
 const coverQueue: (() => void)[] = [];
@@ -509,6 +513,11 @@ async function loadCover(id: string, v: string): Promise<string | null> {
     if (!blob.type.startsWith('image/')) return null;
     const url = URL.createObjectURL(blob);
     coverUrls.set(`${id}:${v}`, url);
+    const [[oldest, old]] = coverUrls;
+    if (coverUrls.size > KEEP_COVERS) {
+      coverUrls.delete(oldest);
+      URL.revokeObjectURL(old);
+    }
     return url;
   } catch {
     return null;
@@ -711,7 +720,8 @@ export function useStudy(): StudyRecord[] {
   );
 }
 
-const today = () => Math.floor(Date.now() / 86_400_000);
+/** El día de aquí: en hora universal, en Perú cambiaba a las siete de la tarde. */
+const today = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60_000) / 86_400_000);
 /** Días hasta volver a ver una tarjeta según su caja (Leitner). */
 const GAP = [0, 1, 2, 4, 8, 16];
 
@@ -726,8 +736,11 @@ export function answerCard(set: string, card: number, knew: boolean): boolean {
   });
 }
 
-export function resetCards(set: string): boolean {
-  return writeStudy((list) => list.filter((r) => r.id !== set));
+/** Empieza un juego de cero. Devuelve cómo deshacerlo, o null si no se guardó. */
+export function resetCards(set: string): (() => boolean) | null {
+  const before = readStudy().find((r) => r.id === set);
+  if (!writeStudy((list) => list.filter((r) => r.id !== set))) return null;
+  return () => !before || writeStudy((list) => [...list.filter((r) => r.id !== set), before]);
 }
 
 /** Qué toca repasar hoy de un juego (las nuevas y las vencidas), y cuántas domina. */
@@ -744,7 +757,7 @@ export function cardsDue(set: CardSet, study: StudyRecord[]): { due: StudyCard[]
 // ------------------------------------------------------------
 
 const demoNode = (i: string, p: string, n: string, k: BibNode['k'] = 'd', x: Record<string, string> | null = null, d: string | null = null, extra: Partial<BibNode> = {}): BibNode => ({
-  i, p, n, k, m: k === 'd' ? 'application/vnd.google-apps.folder' : k === 's' ? 'application/vnd.google-apps.shortcut' : 'application/pdf', d, x, z: k === 'f' ? 240_000 : null, t: '2026-11-11T00:00:00.000Z', h: null, g: null, v: null, ...extra,
+  i, p, n, k, m: k === 'd' ? 'application/vnd.google-apps.folder' : k === 's' ? 'application/vnd.google-apps.shortcut' : 'application/pdf', d, x, z: k === 'f' ? 240_000 : null, t: '2026-11-11T00:00:00.000Z', g: null, v: null, ...extra,
 });
 
 const DEMO_INDEX: IndexCopy = {
@@ -842,7 +855,7 @@ async function demoFile(item: BibItem): Promise<Blob> {
   return new Blob([body], { type: 'application/pdf' });
 }
 
-onExtensionTeardown(`${AKLORE}:biblioteca`, () => {
+onExtensionTeardown(AKLORE, () => {
   forgetBibFiles();
   copia = null;
   leida = null;

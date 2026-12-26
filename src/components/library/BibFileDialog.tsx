@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { Download, Heart, Layers, LoaderCircle, Minus, Play, Plus, Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Cover, Tag, useVisible } from '@/components/library/BibParts';
+import MediaPreview from '@/components/shared/MediaPreview';
 import {
   convocatoriaLabel,
   idiomaLabel,
@@ -17,7 +18,6 @@ import {
 } from '@/lib/extensions/aklore/biblioteca';
 import { openPdf, renderPage } from '@/lib/extensions/aklore/pdf';
 import { formatBytes } from '@/lib/music-import';
-import { publishMedia } from '@/lib/now-playing/players';
 import { errorText, tr } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
@@ -174,12 +174,6 @@ function BlobPreview({ item, kind }: { item: BibItem; kind: 'image' | 'audio' | 
   const [wanted, setWanted] = useState(kind === 'image');
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Lo que se escucha o se ve, en los controles del sistema (2.0.3).
-  const mediaRef = useRef<HTMLMediaElement | null>(null);
-  useEffect(() => {
-    const el = mediaRef.current;
-    if (el && url) return publishMedia(el, () => ({ title: item.title, video: kind === 'video' }));
-  }, [url, kind, item.title]);
   useEffect(() => {
     if (!wanted) return;
     let made: string | null = null;
@@ -209,26 +203,11 @@ function BlobPreview({ item, kind }: { item: BibItem; kind: 'image' | 'audio' | 
     );
   if (!url) return <Spinner />;
   if (kind === 'image') return <img src={url} alt={item.title} className="h-full w-full object-contain p-4" />;
-  if (kind === 'audio')
-    return (
-      <NoPreview item={item}>
-        <audio
-          ref={mediaRef as RefObject<HTMLAudioElement | null>}
-          src={url}
-          controls
-          autoPlay
-          className="w-full max-w-sm"
-        />
-      </NoPreview>
-    );
+  if (kind === 'video') return <MediaPreview src={url} title={item.title} video autoPlay />;
   return (
-    <video
-      ref={mediaRef as RefObject<HTMLVideoElement | null>}
-      src={url}
-      controls
-      autoPlay
-      className="h-full w-full bg-black object-contain"
-    />
+    <NoPreview item={item}>
+      <MediaPreview src={url} title={item.title} autoPlay />
+    </NoPreview>
   );
 }
 
@@ -281,9 +260,9 @@ function PdfPreview({ item, onEnlarge }: { item: BibItem; onEnlarge: (page: numb
   );
 }
 
-/** Una página: se dibuja solo cuando está a la vista (o cerca). */
+/** Una página: se dibuja solo mientras está a la vista (o cerca). Al alejarse suelta lo dibujado: una guía de cien páginas no cabe en memoria. */
 function PdfPage({ doc, page, width, onClick, scrollInto }: { doc: PDFDocumentProxy; page: number; width: number; onClick?: () => void; scrollInto?: boolean }) {
-  const [ref, visible] = useVisible<HTMLButtonElement>('600px');
+  const [ref, visible] = useVisible<HTMLButtonElement>('600px', true);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -293,12 +272,16 @@ function PdfPage({ doc, page, width, onClick, scrollInto }: { doc: PDFDocumentPr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
-    if (!visible || !canvas.current) return;
+    const target = canvas.current;
+    if (!visible || !target) return;
     setFailed(false);
-    const job = renderPage(doc, page, canvas.current, width);
+    const job = renderPage(doc, page, target, width);
     job.done.then(() => setReady(true)).catch(() => setFailed(true));
     return () => job.cancel();
   }, [doc, page, width, visible]);
+  useEffect(() => {
+    if (!visible && canvas.current) canvas.current.width = canvas.current.height = 0; // la altura la guarda su proporción
+  }, [visible]);
   return (
     <button
       ref={ref}

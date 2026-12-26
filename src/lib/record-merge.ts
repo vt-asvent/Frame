@@ -80,8 +80,8 @@ const idOf = (item: unknown): string | null => {
 /** Una lista: lo que añadió cada una, menos lo que quitó cualquiera (salvo que la otra lo estuviera cambiando). */
 function joinList(base: unknown[], win: unknown[], lose: unknown[]): unknown[] | null {
   const all = [...base, ...win, ...lose];
-  const plain = all.every((item) => typeof item === 'string' || typeof item === 'number');
-  const keyOf = (item: unknown) => (plain ? String(item) : idOf(item));
+  const plain = all.every((item) => typeof item === 'string');
+  const keyOf = (item: unknown) => (plain ? String(item) : idOf(item)); // unos números juntos (la caja y el día de una tarjeta) no son una lista de cosas
   if (!plain && all.some((item) => idOf(item) === null)) return null;
   const index = (list: unknown[]) => new Map(list.map((item) => [keyOf(item)!, item]));
   const [b, w, l] = [index(base), index(win), index(lose)];

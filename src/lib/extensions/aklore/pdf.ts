@@ -29,6 +29,8 @@ interface Opened {
 const open = new Map<string, Opened>();
 const KEEP = 3;
 
+/** Lo más que se dibuja de una página, en puntos: con zoom 3 en una pantalla al 200 %, cada una pedía 165 MB. */
+const MAX_PIXELS = 16_000_000;
 /** Tramos de 256 KB: pocos viajes y poco de más. */
 const CHUNK = 256 * 1024;
 
@@ -102,7 +104,8 @@ export function renderPage(doc: PDFDocumentProxy, pageNumber: number, canvas: HT
     if (cancelled) return;
     const base = page.getViewport({ scale: 1 });
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    const viewport = page.getViewport({ scale: (cssWidth / base.width) * ratio });
+    const scale = Math.min((cssWidth / base.width) * ratio, Math.sqrt(MAX_PIXELS / (base.width * base.height)));
+    const viewport = page.getViewport({ scale });
     canvas.width = Math.floor(viewport.width);
     canvas.height = Math.floor(viewport.height);
     canvas.style.aspectRatio = `${base.width} / ${base.height}`;

@@ -17,9 +17,11 @@ import { SESSION_RESTORED_EVENT } from '@/lib/connection-status';
 //   checking aún no se sabe (primera vez, esperando a la nube)
 //   allowed  activada
 //   locked   falta activarla (o venció: dura un año)
+//   offline  no se pudo preguntar y en este equipo no consta
 // ============================================================
 
-export type LoreAccessState = 'off' | 'checking' | 'allowed' | 'locked';
+type Answer = 'allowed' | 'locked' | 'offline';
+export type LoreAccessState = 'off' | 'checking' | Answer;
 
 interface Remembered {
   /** Hasta cuándo vale; null: sin fecha (la cuenta es del colegio). */
@@ -29,7 +31,7 @@ interface Remembered {
 const name = (uid: string) => `access:${uid}`;
 const listeners = new Set<() => void>();
 /** Lo que respondió la nube en esta sesión de Frame, por cuenta. */
-const answered = new Map<string, { state: 'allowed' | 'locked'; at: number }>();
+const answered = new Map<string, { state: Answer; at: number }>();
 const asking = new Set<string>();
 /** Tras un fallo de red no se insiste en cada pintado. */
 const RETRY_MS = 30_000;
@@ -55,8 +57,8 @@ async function ask(uid: string): Promise<void> {
   try {
     rememberLoreAccess(uid, await fetchLoreAccess());
   } catch {
-    // Sin conexión: vale lo recordado; sin nada recordado, queda por activar (y se reintenta).
-    if (!remembered(uid)) answered.set(uid, { state: 'locked', at: Date.now() });
+    // Sin conexión: vale lo recordado; sin nada recordado, no se sabe (y se reintenta).
+    if (!remembered(uid)) answered.set(uid, { state: 'offline', at: Date.now() });
     notify();
   } finally {
     asking.delete(uid);
@@ -77,7 +79,7 @@ if (typeof window !== 'undefined') {
   });
 }
 
-const stateOf = (uid: string): 'checking' | 'allowed' | 'locked' => answered.get(uid)?.state ?? (remembered(uid) ? 'allowed' : 'checking');
+const stateOf = (uid: string): 'checking' | Answer => answered.get(uid)?.state ?? (remembered(uid) ? 'allowed' : 'checking');
 
 export function useAkLoreAccess(uid: string | null | undefined): LoreAccessState {
   const on = useExtensionOn(AKLORE);
@@ -93,7 +95,10 @@ export function useAkLoreAccess(uid: string | null | undefined): LoreAccessState
   useEffect(() => {
     if (!on || !uid || demoOn()) return;
     void ask(uid);
-    const again = () => void ask(uid);
+    const again = () => {
+      if (answered.get(uid)?.state === 'offline') answered.delete(uid);
+      void ask(uid);
+    };
     // La cuenta se reconectó sin salir: se pregunta ya, sin esperar al siguiente reintento.
     const restored = () => {
       if (answered.get(uid)?.state !== 'allowed') answered.delete(uid);

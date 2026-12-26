@@ -136,7 +136,7 @@ fn start_server(dir: &Path, tools: Value, instructions: String, dispatch: Dispat
     write_atomic(&dir.join("tools.json"), serde_json::to_string(&json!({ "tools": tools, "instructions": instructions })).map_err(|e| e.to_string())?.as_bytes())?;
     write_atomic(
         &dir.join("bridge.json"),
-        serde_json::to_string(&json!({ "port": port, "token": token, "pid": std::process::id(), "version": env!("CARGO_PKG_VERSION") }))
+        serde_json::to_string(&json!({ "port": port, "token": token, "pid": std::process::id() }))
             .map_err(|e| e.to_string())?
             .as_bytes(),
     )?;

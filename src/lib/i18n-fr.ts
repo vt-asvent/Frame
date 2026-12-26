@@ -3143,6 +3143,10 @@ const DICT: Record<string, string> = {
   "Desde: {date}": "À partir du : {date}",
   "Fechas que no se entendieron: {n} (por ejemplo, «{example}»). Esas filas entran sin fecha.": "Dates non comprises : {n} (par exemple, « {example} »). Ces lignes entrent sans date.",
   " · ya está en Frame con otra fecha": " · déjà dans Frame à une autre date",
+  "Se muestran {n} de {total}: afina la búsqueda para ver los demás.": "{n} affichés sur {total} : précise ta recherche pour voir les autres.",
+  "Cada cuenta baja hasta 2 000 archivos o 5 GB al día: esto lleva {n} días. Vuelve a pulsar «Descargar» cada día y sigue donde quedó.": "Chaque compte peut télécharger jusqu’à 2 000 fichiers ou 5 Go par jour : il faudra {n} jours. Appuie de nouveau sur « Télécharger » chaque jour et ça reprend où ça s’était arrêté.",
+  "Avance borrado: empiezas de cero": "Progression effacée : tu repars de zéro",
+  "Pantalla completa": "Plein écran",
 };
 
 export default DICT;

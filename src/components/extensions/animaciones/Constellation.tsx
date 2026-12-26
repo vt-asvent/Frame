@@ -1,24 +1,17 @@
-import { useEffect, useRef } from 'react';
-import { isTauri } from '@tauri-apps/api/core';
-import { cn } from '@/lib/utils';
+import { useRef } from 'react';
+import { CanvasLayer, useLive, type CanvasSceneProps, type Live } from '@/components/extensions/animaciones/CanvasScenes';
+import { readTone, useCanvasLoop, type Scene } from '@/components/extensions/animaciones/canvas-loop';
 
 /**
- * «Constelación» (vuelve en la 1.7.3 como animación de la extensión
- * Animaciones): puntos que derivan despacio y se enlazan con líneas finas al
- * acercarse, con un leve parallax del cursor.
- *
- * Es la de la 1.6.7 con sus ahorros (ritmo fijo, enlaces agrupados por
- * transparencia, pausa con la ventana oculta o minimizada) y ahora con
- * parámetros: intensidad, velocidad, densidad, distancia de enlace y color.
- * `contained` la dibuja dentro de su caja (vistas previas) en vez de a
- * pantalla completa detrás de la interfaz.
+ * «Constelación»: puntos que derivan despacio y se enlazan con líneas finas al
+ * acercarse, con un leve desplazamiento siguiendo al ratón. Los enlaces se
+ * agrupan por transparencia: un trazo por nivel.
  */
 
 const AREA_PER_NODE = 19000;
 const MAX_NODES = 90;
-const DRIFT = 0.55;
-const FPS_FOCUSED = 60;
-const FPS_BLURRED = 30;
+/** Píxeles por segundo, como mucho. */
+const DRIFT = 33;
 const ALPHA_LEVELS = 24;
 const PARALLAX_RANGE = 34;
 
@@ -33,114 +26,69 @@ interface Node {
   py: number;
 }
 
-/** El color: el del mod si lo trae; si no, `--primary` del tema. */
-function readTone(override: string | null): (alpha: number) => string {
-  const raw = override ?? getComputedStyle(document.documentElement).getPropertyValue('--primary').trim();
-  const parts = raw.split(/\s+/);
-  if (parts.length < 3) return (alpha) => `rgba(120, 150, 200, ${alpha})`;
-  const [h, s, l] = parts;
-  return (alpha) => `hsla(${h}, ${s}, ${l}, ${alpha})`;
-}
+type Props = CanvasSceneProps & { linkDistance: number };
 
-export interface ConstellationProps {
-  intensity?: number;
-  speed?: number;
-  density?: number;
-  linkDistance?: number;
-  color?: string | null;
-  contained?: boolean;
-  className?: string;
-}
+function constellationScene(live: Live<Props>): Scene {
+  let nodes: Node[] = [];
+  let width = 0;
+  let height = 0;
+  let linkColors: string[] = [];
+  let nodeFill = '';
+  let painted = -1;
+  const buckets: number[][] = Array.from({ length: ALPHA_LEVELS }, () => []);
+  const parallax = { x: 0, y: 0, targetX: 0, targetY: 0 };
 
-export default function Constellation({
-  intensity = 0.6,
-  speed = 1,
-  density = 1,
-  linkDistance = 150,
-  color = null,
-  contained = false,
-  className,
-}: ConstellationProps) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const retone = () => {
+    const { color, intensity } = live.current;
+    const tone = readTone(color);
+    linkColors = Array.from({ length: ALPHA_LEVELS }, (_, level) => tone.css(((level + 0.5) / ALPHA_LEVELS) * intensity * 0.3));
+    nodeFill = tone.css(intensity * 0.62);
+    painted = intensity;
+  };
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let nodes: Node[] = [];
-    let width = 0;
-    let height = 0;
-    let frameId = 0;
-    let lastFrame = 0;
-    let focused = document.hasFocus();
-    let tone = readTone(color);
-    let linkColors: string[] = [];
-    let nodeFill = '';
-    const paintColors = () => {
-      linkColors = Array.from({ length: ALPHA_LEVELS }, (_, level) => tone(((level + 0.5) / ALPHA_LEVELS) * intensity * 0.3));
-      nodeFill = tone(intensity * 0.62);
-    };
-    paintColors();
-    const buckets: number[][] = Array.from({ length: ALPHA_LEVELS }, () => []);
-    const linkSq = linkDistance * linkDistance;
-    const parallax = { x: 0, y: 0, targetX: 0, targetY: 0 };
-
-    const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const box = contained ? canvas.parentElement?.getBoundingClientRect() : null;
-      width = Math.max(1, Math.round(box ? box.width : window.innerWidth));
-      height = Math.max(1, Math.round(box ? box.height : window.innerHeight));
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return {
+    retone,
+    resize(w, h) {
+      width = w;
+      height = h;
+      const { contained, density } = live.current;
       const count = Math.max(6, Math.min(MAX_NODES, Math.round(((width * height) / (contained ? 1000 : AREA_PER_NODE)) * density)));
-      nodes = Array.from({ length: count }, () => {
-        const x = Math.random() * width;
-        const y = Math.random() * height;
-        return {
-          x,
-          y,
-          vx: (Math.random() - 0.5) * DRIFT * speed,
-          vy: (Math.random() - 0.5) * DRIFT * speed,
-          r: 0.9 + Math.random() * 1.5,
-          depth: 0.35 + Math.random() * 0.65,
-          px: x,
-          py: y,
-        };
-      });
-    };
-
-    const draw = (now: number = performance.now()) => {
-      frameId = requestAnimationFrame(draw);
-      const interval = 1000 / (focused ? FPS_FOCUSED : FPS_BLURRED);
-      const elapsed = now - lastFrame;
-      if (lastFrame && elapsed < interval - 2) return;
-      const step = lastFrame ? Math.min(4, elapsed / (1000 / 60)) : 1;
-      lastFrame = now;
-      const ease = (k: number) => 1 - Math.pow(1 - k, step);
-      parallax.x += (parallax.targetX - parallax.x) * ease(0.07);
-      parallax.y += (parallax.targetY - parallax.y) * ease(0.07);
+      nodes = Array.from({ length: count }, () => ({
+        x: Math.random() * width,
+        y: Math.random() * height,
+        vx: (Math.random() - 0.5) * DRIFT,
+        vy: (Math.random() - 0.5) * DRIFT,
+        r: 0.9 + Math.random() * 1.5,
+        depth: 0.35 + Math.random() * 0.65,
+        px: 0,
+        py: 0,
+      }));
+    },
+    pointer(x, y) {
+      parallax.targetX = x * PARALLAX_RANGE;
+      parallax.targetY = y * PARALLAX_RANGE;
+    },
+    frame(ctx, dt) {
+      const { intensity, linkDistance, speed } = live.current;
+      if (painted !== intensity) retone();
+      const ease = 1 - Math.pow(0.93, dt * 60);
+      parallax.x += (parallax.targetX - parallax.x) * ease;
+      parallax.y += (parallax.targetY - parallax.y) * ease;
 
       ctx.clearRect(0, 0, width, height);
       for (const node of nodes) {
-        if (!reduced) {
-          node.x += node.vx * step;
-          node.y += node.vy * step;
-          if (node.x < 0 || node.x > width) node.vx *= -1;
-          if (node.y < 0 || node.y > height) node.vy *= -1;
-        }
+        node.x += node.vx * speed * dt;
+        node.y += node.vy * speed * dt;
+        if (node.x < 0 || node.x > width) node.vx = Math.abs(node.vx) * (node.x < 0 ? 1 : -1);
+        if (node.y < 0 || node.y > height) node.vy = Math.abs(node.vy) * (node.y < 0 ? 1 : -1);
         node.px = node.x + parallax.x * node.depth;
         node.py = node.y + parallax.y * node.depth;
       }
 
-      // Enlaces primero y puntos encima; un trazo por nivel de transparencia.
+      // Enlaces primero y puntos encima.
       ctx.lineWidth = 0.7;
       for (const bucket of buckets) bucket.length = 0;
+      const linkSq = linkDistance * linkDistance;
       for (let i = 0; i < nodes.length; i++) {
         const a = nodes[i];
         for (let j = i + 1; j < nodes.length; j++) {
@@ -171,89 +119,13 @@ export default function Constellation({
         ctx.arc(node.px, node.py, node.r, 0, Math.PI * 2);
       }
       ctx.fill();
-    };
+    },
+  };
+}
 
-    const start = () => {
-      if (!frameId) {
-        lastFrame = 0;
-        draw();
-      }
-    };
-    const stop = () => {
-      if (frameId) cancelAnimationFrame(frameId);
-      frameId = 0;
-    };
-    const handleVisibility = () => (document.hidden ? stop() : start());
-    const handleFocus = () => {
-      focused = true;
-    };
-    const handleBlur = () => {
-      focused = false;
-    };
-
-    // Minimizada: WebView2 no siempre lo cuenta como «oculta», la ventana sí.
-    let stopMinimizeWatch: (() => void) | null = null;
-    let disposed = false;
-    if (!contained && isTauri()) {
-      void import('@tauri-apps/api/window')
-        .then(async ({ getCurrentWindow }) => {
-          const win = getCurrentWindow();
-          const unlisten = await win.onResized(() => {
-            void win
-              .isMinimized()
-              .then((minimized) => (minimized ? stop() : document.hidden || start()))
-              .catch(() => undefined);
-          });
-          if (disposed) unlisten();
-          else stopMinimizeWatch = unlisten;
-        })
-        .catch(() => undefined);
-    }
-
-    const handleMouseMove = (event: MouseEvent) => {
-      parallax.targetX = (event.clientX / window.innerWidth - 0.5) * PARALLAX_RANGE;
-      parallax.targetY = (event.clientY / window.innerHeight - 0.5) * PARALLAX_RANGE;
-    };
-
-    // El tema o el acento cambian `--primary`: se relee al vuelo.
-    const retone = () => {
-      tone = readTone(color);
-      paintColors();
-    };
-    const themeObserver = new MutationObserver(retone);
-    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-accent', 'data-accent-mod'] });
-    window.addEventListener('frame:accent-changed', retone);
-
-    const observer = contained && canvas.parentElement ? new ResizeObserver(resize) : null;
-    if (observer && canvas.parentElement) observer.observe(canvas.parentElement);
-    resize();
-    start();
-    if (!contained) {
-      window.addEventListener('resize', resize);
-      window.addEventListener('mousemove', handleMouseMove);
-    }
-    document.addEventListener('visibilitychange', handleVisibility);
-    window.addEventListener('focus', handleFocus);
-    window.addEventListener('blur', handleBlur);
-
-    return () => {
-      disposed = true;
-      stopMinimizeWatch?.();
-      stop();
-      observer?.disconnect();
-      themeObserver.disconnect();
-      window.removeEventListener('frame:accent-changed', retone);
-      window.removeEventListener('resize', resize);
-      window.removeEventListener('mousemove', handleMouseMove);
-      document.removeEventListener('visibilitychange', handleVisibility);
-      window.removeEventListener('focus', handleFocus);
-      window.removeEventListener('blur', handleBlur);
-    };
-  }, [intensity, speed, density, linkDistance, color, contained]);
-
-  return (
-    <div className={cn('pointer-events-none overflow-hidden', contained ? 'absolute inset-0' : 'fixed inset-0 -z-10', className)} aria-hidden>
-      <canvas ref={canvasRef} className="absolute inset-0 block" />
-    </div>
-  );
+export default function Constellation(props: Props) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const live = useLive(props);
+  useCanvasLoop(canvasRef, { contained: props.contained, fps: 30 }, () => constellationScene(live), [props.color, props.density]);
+  return <CanvasLayer canvasRef={canvasRef} contained={props.contained} />;
 }

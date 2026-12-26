@@ -8,8 +8,6 @@ import {
   Link2,
   LoaderCircle,
   Music2,
-  Pause,
-  Play,
   Plus,
   RefreshCcw,
   Upload,
@@ -20,9 +18,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Slider } from '@/components/ui/slider';
-import { publishMedia } from '@/lib/now-playing/players';
-import { formatDuration } from '@/lib/recordings';
+import MediaPreview from '@/components/shared/MediaPreview';
 import { useToast } from '@/hooks/use-toast';
 import { useSaveCopy } from '@/hooks/use-save-copy';
 import { cn } from '@/lib/utils';
@@ -190,7 +186,7 @@ function AttachmentViewer({
               {isAudio(mime) && objectUrl && (
                 <div className="flex flex-col items-center gap-4 p-10">
                   <Music2 className="h-10 w-10 text-primary" />
-                  <AudioPreview src={objectUrl} title={attachment?.label ?? ''} />
+                  <MediaPreview src={objectUrl} title={attachment?.label ?? ''} />
                 </div>
               )}
               {text !== null && (
@@ -534,59 +530,3 @@ export function AttachmentChips({
  * Audio adjunto con controles propios: los del navegador hablan en el idioma
  * de Windows, no en el de Frame (1.6.7).
  */
-function AudioPreview({ src, title }: { src: string; title: string }) {
-  const audioRef = useRef<HTMLAudioElement>(null);
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (audio) return publishMedia(audio, () => ({ title }));
-  }, [src, title]);
-  const [playing, setPlaying] = useState(false);
-  const [time, setTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-
-  const toggle = () => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    if (audio.paused) void audio.play().catch(() => undefined);
-    else audio.pause();
-  };
-
-  return (
-    <div className="flex w-full max-w-md items-center gap-3">
-      <audio
-        ref={audioRef}
-        src={src}
-        preload="metadata"
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)}
-        onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
-        onLoadedMetadata={(e) => {
-          const d = e.currentTarget.duration;
-          if (Number.isFinite(d) && d > 0) setDuration(d);
-        }}
-      />
-      <Button size="icon" className="h-10 w-10 shrink-0 rounded-full" onClick={toggle} aria-label={playing ? tr('Pausar') : tr('Reproducir')}>
-        {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 pl-0.5" />}
-      </Button>
-      <div className="min-w-0 flex-1">
-        <Slider
-          value={[Math.min(time, duration)]}
-          min={0}
-          max={duration || 1}
-          step={0.5}
-          disabled={!duration}
-          onValueChange={([value]) => {
-            if (audioRef.current) audioRef.current.currentTime = value;
-            setTime(value);
-          }}
-          aria-label={tr('Posición del audio')}
-        />
-        <div className="mt-1.5 flex justify-between text-[11px] tabular-nums text-muted-foreground">
-          <span>{formatDuration(time)}</span>
-          <span>{formatDuration(duration)}</span>
-        </div>
-      </div>
-    </div>
-  );
-}

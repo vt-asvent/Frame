@@ -3143,6 +3143,10 @@ const DICT: Record<string, string> = {
   "Desde: {date}": "開始：{date}",
   "Fechas que no se entendieron: {n} (por ejemplo, «{example}»). Esas filas entran sin fecha.": "読み取れなかった日付：{n} 件（例：「{example}」）。これらの行は日付なしで取り込まれます。",
   " · ya está en Frame con otra fecha": " · 別の日付で Frame に登録済み",
+  "Se muestran {n} de {total}: afina la búsqueda para ver los demás.": "{total} 件中 {n} 件を表示しています。残りを見るには検索を絞り込んでください。",
+  "Cada cuenta baja hasta 2 000 archivos o 5 GB al día: esto lleva {n} días. Vuelve a pulsar «Descargar» cada día y sigue donde quedó.": "1つのアカウントで1日にダウンロードできるのは2,000ファイルまたは5 GBまでです。完了まで{n}日かかります。毎日もう一度「ダウンロード」を押すと続きから始まります。",
+  "Avance borrado: empiezas de cero": "進み具合を消しました。最初から始めます",
+  "Pantalla completa": "全画面",
 };
 
 export default DICT;

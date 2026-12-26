@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
 import { isTauri } from '@tauri-apps/api/core';
 import { RootErrorBoundary } from '@/components/layout/InterfaceErrorBoundary';
+import { initAttention } from '@/lib/attention';
 import { initTheme } from '@/lib/theme';
 import { prepareLang, useLang } from '@/lib/i18n';
 import { mark } from '@/lib/boot-trace';
@@ -29,6 +30,7 @@ const reportError = (input: ErrorInput) =>
 startPlatform();
 // Tema (claro/oscuro/dispositivo) aplicado antes de montar la interfaz.
 initTheme();
+initAttention();
 mark('tema');
 
 // El menú del clic derecho lo pone el motor web, y ofrece "Atrás",

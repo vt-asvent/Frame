@@ -61,7 +61,7 @@ function Aurora({
         return (
           <div
             key={b.anim}
-            className="frame-aurora-blob absolute rounded-full"
+            className="frame-decor absolute rounded-full"
             style={{
               left: b.left,
               top: b.top,
@@ -87,7 +87,7 @@ export function AnimationView({ choice, look, contained = false }: { choice: Ani
   if (choice.base === 'tipoaurora') return <TypeAurora {...scene} />;
   if (choice.base === 'mosaico') return <MosaicBackdrop intensity={p.intensity} speed={p.speed} color={p.color} contained={contained} />;
   if (choice.base === 'constelacion') {
-    return <Constellation intensity={p.intensity} speed={p.speed} density={p.density} linkDistance={contained ? p.linkDistance * 0.6 : p.linkDistance} color={p.color} contained={contained} />;
+    return <Constellation {...scene} linkDistance={contained ? p.linkDistance * 0.6 : p.linkDistance} />;
   }
   if (choice.base === 'olas') {
     return (

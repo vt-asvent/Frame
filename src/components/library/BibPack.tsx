@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Check, Download, Lock, Sparkles, Square } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { SQUARE_BUTTON } from '@/components/library/BibFilters';
 import { subjectsIn, type BibModel, type BibPrograma } from '@/lib/extensions/aklore/biblioteca';
-import { CARPETA, packExtras, packItems, packPending, resetPack, setPackExtras, startPack, stopPack, usePack } from '@/lib/extensions/aklore/paquete';
+import { CARPETA, checkPack, packDays, packExtras, packItems, packPending, resetPack, setPackExtras, startPack, stopPack, usePack } from '@/lib/extensions/aklore/paquete';
 import { formatBytes } from '@/lib/music-import';
 import { tr } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -27,9 +27,14 @@ export default function PackButton({ model, programa }: { model: BibModel; progr
   const pick = Math.min(paquete?.elegir ?? 0, options.length);
   const [extras, setExtras] = useState<string[]>(() => packExtras().filter((name) => options.some((s) => s.name === name)).slice(0, pick));
   const items = useMemo(() => packItems(model, programa, extras), [model, programa, extras]);
+  // Al abrirlo, lo que se borró de Descargas vuelve a contar como pendiente.
+  const [checked, setChecked] = useState(0);
+  useEffect(() => {
+    if (open) void checkPack(items).then(() => setChecked((n) => n + 1));
+  }, [open, items]);
   // Lo pendiente se vuelve a contar cuando la descarga avanza o termina.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const pending = useMemo(() => packPending(items), [items, pack.status, open]);
+  const pending = useMemo(() => packPending(items), [items, pack.status, open, checked]);
   if (!paquete || fixed.length === 0) return null;
 
   const choose = (name: string) => {
@@ -119,6 +124,9 @@ export default function PackButton({ model, programa }: { model: BibModel; progr
                   ? tr('{n} archivos · faltan {m} ({size})', { n: items.length, m: pending.length, size: formatBytes(bytes) })
                   : tr('{n} archivos · {size}', { n: items.length, size: formatBytes(bytes) })}
             </p>
+          )}
+          {!running && ready && packDays(pending) > 1 && (
+            <p className="text-xs text-muted-foreground">{tr('Cada cuenta baja hasta 2 000 archivos o 5 GB al día: esto lleva {n} días. Vuelve a pulsar «Descargar» cada día y sigue donde quedó.', { n: packDays(pending) })}</p>
           )}
           {pack.message && !running && <p className="text-sm text-destructive">{pack.message}</p>}
           {pack.status === 'done' && pack.done > 0 && <p className="text-sm font-medium text-primary">{tr('Listo: quedó en Descargas, en «{carpeta}».', { carpeta: CARPETA })}</p>}

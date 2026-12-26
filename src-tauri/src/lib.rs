@@ -1498,11 +1498,15 @@ fn rescue_edited_notes(app_handle: tauri::AppHandle) -> usize {
     saved
 }
 
+fn downloads_dir(app_handle: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    app_handle.path().download_dir().or_else(|_| app_handle.path().document_dir()).map_err(|e| format!("Sin carpeta de descargas: {e}"))
+}
+
 /// Una copia en Descargas de un archivo guardado en Frame. De disco a disco: ni pasa por la página ni la congela.
 #[tauri::command]
 async fn save_stored_copy(app_handle: tauri::AppHandle, from: String, file_name: String) -> Result<String, String> {
     let file = comun::almacen::app::archivo(&from).filter(|p| p.is_file()).ok_or("El archivo ya no está en el disco.")?;
-    let dir = app_handle.path().download_dir().or_else(|_| app_handle.path().document_dir()).map_err(|e| format!("Sin carpeta de descargas: {e}"))?;
+    let dir = downloads_dir(&app_handle)?;
     let name = comun::visible::nombre_limpio(&file_name, "Archivo");
     tauri::async_runtime::spawn_blocking(move || {
         let path = comun::visible::copiar(&file, &dir, &name).map_err(|e| e.to_string())?;
@@ -1524,107 +1528,17 @@ fn save_in_downloads(
     fallback: &str,
     mark: bool,
 ) -> Result<String, String> {
-    save_in_downloads_at(app_handle, None, file_name, data_base64, allowed, fallback, mark, false)
-}
-
-/// Una ruta de carpetas dentro de Descargas («Biblioteca de Frame/Física»), saneada: como mucho tres niveles, sin
-/// «..» ni caracteres que Windows o Android no admiten en un nombre.
-fn clean_subfolder(folder: &str) -> std::path::PathBuf {
-    let mut out = std::path::PathBuf::new();
-    for part in folder.split(['/', '\\']).take(3) {
-        let clean: String = part
-            .chars()
-            .filter(|c| !c.is_control() && !matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|'))
-            .take(80)
-            .collect();
-        let clean = clean.trim().trim_matches('.').trim();
-        if !clean.is_empty() {
-            out.push(if reserved_name(clean) { format!("_{clean}") } else { clean.to_string() });
-        }
-    }
-    if out.as_os_str().is_empty() {
-        out.push("Frame");
-    }
-    out
-}
-
-/// Nombres que Windows reserva para dispositivos («CON», «NUL», «COM1»…), con o sin extensión: no sirven de archivo.
-fn reserved_name(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or("").trim().to_ascii_uppercase();
-    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || ((stem.starts_with("COM") || stem.starts_with("LPT")) && stem.len() == 4 && stem.ends_with(|c: char| c.is_ascii_digit()))
-}
-
-/// Los archivos que «Tu paquete» creó en esta sesión: solo a ellos se les añaden trozos.
-static PACK_FILES: std::sync::Mutex<std::collections::BTreeSet<std::path::PathBuf>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
-
-/// En una subcarpeta (el paquete), el primer trozo crea el archivo y queda anotado; `append` solo vale sobre lo anotado.
-fn write_pack(path: &std::path::Path, bytes: &[u8], append: bool) -> Result<(), String> {
-    let mut created = PACK_FILES.lock().map_err(|_| "No se pudo guardar la copia".to_string())?;
-    if append && !created.contains(path) {
-        return Err("No se pudo guardar la copia".into());
-    }
-    write_bytes(path, bytes, append)?;
-    created.insert(path.to_path_buf());
-    Ok(())
-}
-
-/// Escribe un archivo o, con `append`, añade al final del que ya está: lo grande llega por trozos.
-fn write_bytes(path: &std::path::Path, bytes: &[u8], append: bool) -> Result<(), String> {
-    use std::io::Write;
-    if !append {
-        return std::fs::write(path, bytes).map_err(|e| e.to_string());
-    }
-    std::fs::OpenOptions::new()
-        .append(true)
-        .open(path)
-        .and_then(|mut file| file.write_all(bytes))
-        .map_err(|e| e.to_string())
-}
-
-/// Igual, pero dentro de una subcarpeta de Descargas (`folder`); ahí un archivo con el mismo nombre se reemplaza
-/// en vez de numerarse: es lo que se espera al volver a bajar una colección.
-fn save_in_downloads_at(
-    app_handle: &tauri::AppHandle,
-    folder: Option<&str>,
-    file_name: &str,
-    data_base64: &str,
-    allowed: Option<&[&str]>,
-    fallback: &str,
-    mark: bool,
-    append: bool,
-) -> Result<String, String> {
     use base64::Engine;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data_base64.as_bytes())
         .map_err(|e| format!("Informe ilegible: {e}"))?;
-
-    let mut dir = app_handle
-        .path()
-        .download_dir()
-        .or_else(|_| app_handle.path().document_dir())
-        .map_err(|e| format!("Sin carpeta de descargas: {e}"))?;
-    if let Some(folder) = folder {
-        dir = dir.join(clean_subfolder(folder));
-    }
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-
     let safe = comun::visible::nombre_limpio(file_name, fallback);
-    if let Some(allowed) = allowed {
-        let extension = safe.rfind('.').map(|i| safe[i..].to_ascii_lowercase()).unwrap_or_default();
-        if !allowed.contains(&extension.as_str()) {
-            return Err("Formato de informe no admitido.".into());
-        }
+    let extension = safe.rfind('.').map(|i| safe[i..].to_ascii_lowercase()).unwrap_or_default();
+    if allowed.is_some_and(|allowed| !allowed.contains(&extension.as_str())) {
+        return Err("Formato de informe no admitido.".into());
     }
-    let path = match folder {
-        Some(_) => {
-            let path = dir.join(&safe);
-            write_pack(&path, &bytes, append)?;
-            path
-        }
-        None => comun::visible::escribir(&dir, &safe, &bytes).map_err(|e| e.to_string())?,
-    };
-    if mark && !append {
+    let path = comun::visible::escribir(&downloads_dir(app_handle)?, &safe, &bytes).map_err(|e| e.to_string())?;
+    if mark {
         mark_from_internet(&path);
     }
     Ok(path.to_string_lossy().to_string())
@@ -1660,25 +1574,25 @@ fn save_file_copy(
     save_in_downloads(&app_handle, &file_name, &data_base64, None, "Archivo", true)
 }
 
-/// «Tu paquete» de la Biblioteca (1.9.9): cada archivo va a `Descargas/Biblioteca de Frame/<asignatura>/`,
-/// no suelto. Llega por trozos: el primero crea el archivo (o reemplaza el de una bajada anterior) y los
-/// siguientes (`append`) se añaden, solo a un archivo que esta misma sesión creó.
+/// «Tu paquete» de la Biblioteca: cada archivo va a `Descargas/Biblioteca de Frame/<asignatura>/`, por trozos, y
+/// reemplaza el de una bajada anterior.
 #[tauri::command]
-fn save_file_in_folder(
-    app_handle: tauri::AppHandle,
-    subject: String,
-    file_name: String,
-    data_base64: String,
-    append: Option<bool>,
-) -> Result<String, String> {
-    // Solo lo que la Biblioteca sirve: documentos, imágenes, audio y vídeo. Nada que se ejecute.
-    const LIBRARY_EXTENSIONS: &[&str] = &[
-        ".pdf", ".doc", ".docx", ".ppt", ".pptx", ".xls", ".xlsx", ".odt", ".ods", ".odp", ".epub", ".txt", ".md", ".csv", ".json", ".jpg", ".jpeg",
-        ".png", ".webp", ".gif", ".mp3", ".m4a", ".aac", ".ogg", ".wav", ".mp4", ".webm", ".mov",
-    ];
-    // La carpeta la fija el núcleo: la página solo dice la asignatura, y de ella no sale una ruta.
-    let folder = format!("Biblioteca de Frame/{}", subject.replace(['/', '\\'], " "));
-    save_in_downloads_at(&app_handle, Some(&folder), &file_name, &data_base64, Some(LIBRARY_EXTENSIONS), "Archivo.pdf", true, append.unwrap_or(false))
+fn save_file_in_folder(app_handle: tauri::AppHandle, subject: String, file_name: String, data_base64: String, first: bool, last: bool) -> Result<(), String> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data_base64.as_bytes()).map_err(|e| e.to_string())?;
+    let path = comun::visible::de_biblioteca(&downloads_dir(&app_handle)?, &subject, &file_name).map_err(|e| e.to_string())?;
+    comun::visible::escribir_trozo(&path, &bytes, first, last).map_err(|e| e.to_string())?;
+    if last {
+        mark_from_internet(&path);
+    }
+    Ok(())
+}
+
+/// De lo que se bajó de la Biblioteca, qué sigue en Descargas: la persona pudo borrarlo.
+#[tauri::command]
+fn library_files_there(app_handle: tauri::AppHandle, subject: String, file_names: Vec<String>) -> Result<Vec<bool>, String> {
+    let dir = downloads_dir(&app_handle)?;
+    Ok(file_names.iter().map(|name| comun::visible::de_biblioteca(&dir, &subject, name).is_ok_and(|path| path.is_file())).collect())
 }
 
 // ============================================================
@@ -2104,6 +2018,7 @@ pub fn run() {
             save_report_file,
             save_file_copy,
             save_file_in_folder,
+            library_files_there,
             schedule_peek,
             schedule_peek_enable,
             schedule_peek_resize,

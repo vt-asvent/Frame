@@ -74,7 +74,7 @@ export default function WaveBackdrop({
           key={i}
           viewBox="0 0 1200 60"
           preserveAspectRatio="none"
-          className="absolute left-0 w-[200%]"
+          className="frame-decor absolute left-0 w-[200%]"
           style={{
             top: `${l.top}%`,
             height: `${lineHeight}px`,

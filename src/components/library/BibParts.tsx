@@ -24,21 +24,21 @@ export function subjectColor(name: string, conf?: BibSubjectConf): string {
   return PALETTE[h % PALETTE.length]!;
 }
 
-/** Visible en pantalla (o a punto): solo entonces se pide su portada o se dibuja su página. */
-export function useVisible<T extends Element>(margin = '300px'): [RefObject<T | null>, boolean] {
+/** Visible en pantalla (o a punto): solo entonces se pide su portada o se dibuja su página. `now`: y deja de estarlo al salir. */
+export function useVisible<T extends Element>(margin = '300px', now = false): [RefObject<T | null>, boolean] {
   const ref = useRef<T>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
     const el = ref.current;
-    if (!el || visible) return;
+    if (!el || (visible && !now)) return;
     if (typeof IntersectionObserver === 'undefined') {
       setVisible(true);
       return;
     }
-    const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && setVisible(true), { rootMargin: margin });
+    const observer = new IntersectionObserver((entries) => (now ? setVisible(entries.at(-1)!.isIntersecting) : entries.some((e) => e.isIntersecting) && setVisible(true)), { rootMargin: margin });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [margin, visible]);
+  }, [margin, now, now || visible]);
   return [ref, visible];
 }
 

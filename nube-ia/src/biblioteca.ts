@@ -97,7 +97,7 @@ WHERE id IS NOT NULL AND id IS NOT (SELECT v FROM lore_estado WHERE k = 'raiz')`
 
 const INDICE = `WITH RECURSIVE ${ARBOL},
 filas AS (
-  SELECT n.id, n.padre, n.nombre, n.mime, n.descripcion, n.props, n.tamano, n.modificado, n.huella, n.destino,
+  SELECT n.id, n.padre, n.nombre, n.mime, n.descripcion, n.props, n.tamano, n.modificado, n.destino,
     CASE WHEN n.miniatura IS NOT NULL THEN COALESCE(n.version, '0') || '.${LADO_VISTA}' END AS vista,
     (row_number() OVER (ORDER BY n.id) - 1) / ${NODOS_POR_PARTE} AS parte
   FROM arbol a JOIN lore_nodos n ON n.id = a.id
@@ -106,7 +106,7 @@ filas AS (
 INSERT INTO lore_estado (k, v)
 SELECT 'indice:' || parte, json_group_array(json_object(
   'i', id, 'p', padre, 'n', nombre, 'k', CASE mime WHEN '${CARPETA}' THEN 'd' WHEN '${ATAJO}' THEN 's' ELSE 'f' END,
-  'm', mime, 'd', descripcion, 'x', json(props), 'z', tamano, 't', modificado, 'h', huella, 'g', destino, 'v', vista))
+  'm', mime, 'd', descripcion, 'x', json(props), 'z', tamano, 't', modificado, 'g', destino, 'v', vista))
 FROM filas GROUP BY parte`;
 
 /** Busca un campo de primer nivel en la respuesta de Drive sin interpretarla entera (un valor escapado dentro de un texto no coincide). */

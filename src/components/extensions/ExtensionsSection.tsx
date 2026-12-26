@@ -196,7 +196,12 @@ export default function ExtensionsCenter() {
 
   const accept = () => {
     if (!pending) return;
-    installExtension(pending.manifest, pending.official);
+    try {
+      installExtension(pending.manifest, pending.official);
+    } catch {
+      toast({ variant: 'destructive', title: tr('No se pudo guardar'), description: tr('No hay espacio en el equipo para guardarlo.') });
+      return;
+    }
     if (pending.manifest.id === WIRE && !pending.previous) markWireJustInstalled();
     toast({
       title: pending.previous ? tr('{name} actualizada', { name: pending.manifest.name }) : tr('{name} instalada', { name: pending.manifest.name }),

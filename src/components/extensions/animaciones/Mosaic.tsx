@@ -145,7 +145,7 @@ export function MosaicBackdrop({ intensity, speed, color, contained }: { intensi
       {/* Sobra una baldosa por cada lado: al moverse una baldosa entera el
           dibujo vuelve a ser el mismo y el bucle no tiene costura. */}
       <div
-        className="frame-mosaic absolute"
+        className="frame-decor absolute"
         style={
           {
             ...maskedLayer(size, 0.06 + 0.24 * intensity, color),

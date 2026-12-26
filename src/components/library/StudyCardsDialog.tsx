@@ -4,8 +4,10 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useSaveCopy } from '@/hooks/use-save-copy';
 import { useToast } from '@/hooks/use-toast';
+import { offerUndo } from '@/data/undo';
 import { answerCard, cardsCsv, cardsDue, fetchCards, fileNameOf, resetCards, useStudy, type BibItem, type CardSet } from '@/lib/extensions/aklore/biblioteca';
 import { errorText, tr } from '@/lib/i18n';
+import { IS_ANDROID } from '@/lib/platform';
 import { cn } from '@/lib/utils';
 
 // ============================================================
@@ -64,7 +66,9 @@ export default function StudyCardsDialog({ item, color, onClose }: { item: BibIt
   };
 
   const again = () => {
-    resetCards(set!.de);
+    const undo = resetCards(set!.de);
+    if (!undo) return;
+    offerUndo(tr('Avance borrado: empiezas de cero'), IS_ANDROID ? undefined : tr('Presiona Ctrl+Z para deshacer.'), { undo, commit: () => undefined });
     setRound(set!.tarjetas.map((c) => c.id));
     setAt(0);
     setFlipped(false);

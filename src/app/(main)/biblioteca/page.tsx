@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Check, ChevronDown, Download, FlaskConical, Heart, KeyRound, LoaderCircle, Lock, RefreshCw, Search, TriangleAlert, X } from 'lucide-react';
 import { addDays, format, isAfter, isBefore, parseISO, startOfDay } from 'date-fns';
 import { useNavigate } from 'react-router-dom';
@@ -20,6 +20,7 @@ import {
   SIN_FILTROS,
   anioDe,
   avanzadosPuestos,
+  compareText,
   convocatoriaLabel,
   deComponente,
   deNivel,
@@ -78,26 +79,31 @@ const TABS: { id: Tab; label: string }[] = [
 
 /** Cuántas tarjetas lleva la fila de una asignatura en Inicio: el resto, en «Ver todo». */
 const ROW = 12;
+/** Cuántos resultados de una búsqueda se enseñan. */
+const SHOWN = 200;
 
 const archivos = (n: number) => (n === 1 ? tr('1 archivo') : tr('{n} archivos', { n }));
 
-const byTitle = (a: BibItem, b: BibItem) => a.title.localeCompare(b.title, 'es', { numeric: true });
+const byTitle = (a: BibItem, b: BibItem) => compareText(a.title, b.title);
 
 /** Primero lo que va antes en una serie (`orden`), luego por título. */
 const byOrder = (a: BibItem, b: BibItem) => (Number(a.props.orden) || 999) - (Number(b.props.orden) || 999) || byTitle(a, b);
+
+/** La convocatoria más reciente, primero. */
+const byCallDown = (a: BibItem, b: BibItem) => compareText(b.props.convocatoria ?? '', a.props.convocatoria ?? '');
 
 const GUIDE_RANK = ['guia', 'programa', 'cuadernillo'];
 const guideRank = (it: BibItem) => (GUIDE_RANK.includes(it.tipo) ? GUIDE_RANK.indexOf(it.tipo) : GUIDE_RANK.length);
 const EXAM_RANK = ['examen', 'esquema', 'informe', 'respuesta-calificada'];
 /** Dentro de una convocatoria: por prueba y zona, y cada examen antes que su esquema. */
 const byExam = (a: BibItem, b: BibItem) =>
-  (a.props.componente ?? '').localeCompare(b.props.componente ?? '', 'es', { numeric: true }) ||
-  (a.props.zona ?? '').localeCompare(b.props.zona ?? '') ||
+  compareText(a.props.componente ?? '', b.props.componente ?? '') ||
+  compareText(a.props.zona ?? '', b.props.zona ?? '') ||
   EXAM_RANK.indexOf(a.tipo) - EXAM_RANK.indexOf(b.tipo) ||
   byOrder(a, b);
 
 /** La guía más nueva primero; luego el programa, el cuadernillo y lo demás. */
-const byGuide = (a: BibItem, b: BibItem) => (b.props.guia ?? '').localeCompare(a.props.guia ?? '') || guideRank(a) - guideRank(b) || byOrder(a, b);
+const byGuide = (a: BibItem, b: BibItem) => compareText(b.props.guia ?? '', a.props.guia ?? '') || guideRank(a) - guideRank(b) || byOrder(a, b);
 
 function Notice({ icon: Icon, title, children }: { icon: typeof Lock; title: string; children?: React.ReactNode }) {
   return (
@@ -188,7 +194,7 @@ export default function BibliotecaPage() {
   /** Todo lo del programa, sin filtrar: de aquí salen los años, las clases de material y los destacados. */
   const inProgram = useMemo(() => (model ? subjectsIn(model, programa, null) : []), [model, programa]);
   const years = useMemo(() => [...new Set(inProgram.flatMap((s) => s.items.map(anioDe)).filter((y): y is string => !!y))].sort().reverse(), [inProgram]);
-  const tipos = useMemo(() => [...new Set(inProgram.flatMap((s) => s.items.map((it) => it.tipo)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')), [inProgram]);
+  const tipos = useMemo(() => [...new Set(inProgram.flatMap((s) => s.items.map((it) => it.tipo)).filter(Boolean))].sort(compareText), [inProgram]);
   /** ¿Hay algún filtro que deje fuera archivos sueltos (no asignaturas enteras)? */
   const narrowed = !!prueba || onlyFavorites || filtros.meses.length > 0 || filtros.anios.length > 0 || avanzadosPuestos(filtros) > 0;
 
@@ -206,10 +212,11 @@ export default function BibliotecaPage() {
   const subject = subjectName ? shown.find((s) => s.name === subjectName) ?? null : null;
 
   // Varios archivos a la vez (2.0.2): Ctrl+clic o mantener presionado; se bajan o van a favoritos juntos.
-  const selectable = useMemo(() => {
-    const all = subjectName ? subject?.items ?? [] : shown.flatMap((s) => s.items);
-    return query.trim() ? searchItems(all, query).slice(0, 200) : all;
-  }, [subjectName, subject, shown, query]);
+  const scope = useMemo(() => (subjectName ? subject?.items ?? [] : shown.flatMap((s) => s.items)), [subjectName, subject, shown]);
+  // Se busca una vez por lo escrito, y sin frenar las teclas.
+  const wanted = useDeferredValue(query).trim();
+  const found = useMemo(() => (wanted ? searchItems(scope, wanted) : []), [scope, wanted]);
+  const selectable = useMemo(() => (wanted ? found.slice(0, SHOWN) : scope), [wanted, found, scope]);
   const selectableIds = useMemo(() => [...new Set(selectable.map((it) => it.id))], [selectable]);
   const select = useMultiSelect(selectableIds);
   const picked = useMemo(() => {
@@ -265,6 +272,7 @@ export default function BibliotecaPage() {
       </div>
     );
   }
+  if (access === 'offline') return <Notice icon={TriangleAlert} title={tr('Sin conexión: vuelve a intentarlo cuando tengas internet.')} />;
   if (access !== 'allowed') {
     return (
       <Notice icon={Lock} title={tr('Activa la Biblioteca')}>
@@ -302,7 +310,7 @@ export default function BibliotecaPage() {
       toast({ title: tr('Ya hay una descarga en marcha'), description: tr('Espera a que termine «Tu paquete» y vuelve a intentarlo.') });
       return;
     }
-    startPack(picked);
+    startPack(picked, true); // los eligió: se bajan aunque Frame recuerde haberlos bajado
     toast({ title: picked.length === 1 ? tr('Bajando 1 archivo') : tr('Bajando {n} archivos', { n: picked.length }), description: tr('Quedan en Descargas, en «{carpeta}», cada uno en la carpeta de su asignatura.', { carpeta: CARPETA }) });
     select.clear();
   };
@@ -314,9 +322,7 @@ export default function BibliotecaPage() {
     </Shelf>
   );
 
-  const scope = subjectName ? subject?.items ?? [] : shown.flatMap((s) => s.items);
-  const searching = query.trim().length > 0;
-  const found = searching ? searchItems(scope, query) : [];
+  const searching = wanted.length > 0;
   // Lo destacado es del programa entero: no depende del grupo, y con un filtro de archivos puesto no sale.
   const featured = model && !narrowed ? model.featured.filter((it) => inProgram.some((s) => s.name === it.subject)) : [];
   const nothing = <p className="py-16 text-center text-sm text-muted-foreground">{tr('No hay archivos con ese filtro.')}</p>;
@@ -421,13 +427,16 @@ export default function BibliotecaPage() {
         </Notice>
       ) : searching ? (
         found.length ? (
-          <ItemGrid>
-            {found.slice(0, 200).map((it) => (
-              <div key={it.id}>{card(it, !subject)}</div>
-            ))}
-          </ItemGrid>
+          <>
+            <ItemGrid>
+              {selectable.map((it) => (
+                <div key={it.id}>{card(it, !subject)}</div>
+              ))}
+            </ItemGrid>
+            {found.length > SHOWN && <p className="pt-6 text-center text-xs text-muted-foreground">{tr('Se muestran {n} de {total}: afina la búsqueda para ver los demás.', { n: SHOWN, total: found.length })}</p>}
+          </>
         ) : (
-          <p className="py-16 text-center text-sm text-muted-foreground">{tr('No hay nada con «{q}».', { q: query.trim() })}</p>
+          <p className="py-16 text-center text-sm text-muted-foreground">{tr('No hay nada con «{q}».', { q: wanted })}</p>
         )
       ) : subjectName ? (
         subject ? (
@@ -494,7 +503,7 @@ const PREP_ORDER = ['banco', 'simulacro', 'examen', 'esquema', 'prueba-colegio',
 function prepFor(subject: BibSubject): BibItem[] {
   return subject.items
     .filter((it) => PREP_ORDER.includes(it.tipo) && programaDe(it, subject.conf) !== 'anterior')
-    .sort((a, b) => PREP_ORDER.indexOf(a.tipo) - PREP_ORDER.indexOf(b.tipo) || (b.props.convocatoria ?? '').localeCompare(a.props.convocatoria ?? '') || byOrder(a, b))
+    .sort((a, b) => PREP_ORDER.indexOf(a.tipo) - PREP_ORDER.indexOf(b.tipo) || byCallDown(a, b) || byOrder(a, b))
     .slice(0, ROW);
 }
 
@@ -507,7 +516,7 @@ function rowFor(subject: BibSubject): BibItem[] {
       (a, b) =>
         old(a) - old(b) ||
         APARTADO_RANK.indexOf(a.apartado) - APARTADO_RANK.indexOf(b.apartado) ||
-        (a.apartado === 'guia' ? byGuide(a, b) : (b.props.convocatoria ?? '').localeCompare(a.props.convocatoria ?? '') || byExam(a, b))
+        (a.apartado === 'guia' ? byGuide(a, b) : byCallDown(a, b) || byExam(a, b))
     )
     .slice(0, ROW);
 }
@@ -525,7 +534,8 @@ function HomeView({
   shelf: (label: string, items: BibItem[], showSubject?: boolean) => React.ReactNode;
   onSubject: (name: string) => void;
 }) {
-  const exams = useMemo(() => upcomingExams(subjects, tasks), [subjects, tasks]);
+  const exams = useMemo(() => upcomingExams(subjects, tasks).map((e) => ({ ...e, items: prepFor(e.subject) })), [subjects, tasks]);
+  const rows = useMemo(() => subjects.map((s) => ({ s, items: rowFor(s) })), [subjects]);
   const seeAll = (name: string) => (
     <Button variant="ghost" size="sm" onClick={() => onSubject(name)}>
       {tr('Ver todo')}
@@ -540,7 +550,7 @@ function HomeView({
         </section>
       )}
       {exams.map((e) => {
-        const items = prepFor(e.subject);
+        const { items } = e;
         if (!items.length) return null;
         const title = tr('Para tu examen de {asignatura}', { asignatura: e.subject.name });
         return (
@@ -550,10 +560,10 @@ function HomeView({
           </section>
         );
       })}
-      {subjects.map((s) => (
+      {rows.map(({ s, items }) => (
         <section key={s.name}>
           <SectionHeading title={s.name} hint={archivos(s.items.length)} action={seeAll(s.name)} />
-          {shelf(s.name, rowFor(s), false)}
+          {shelf(s.name, items, false)}
         </section>
       ))}
     </div>
@@ -691,7 +701,7 @@ function groupsFor(tab: Tab, all: BibItem[], subject: BibSubject): Group[] {
       for (const t of temas) push(map, t, it);
     }
     const rank = (t: string) => (order.includes(t) ? order.indexOf(t) : order.length);
-    return [...map].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0], 'es', { numeric: true })).map(([title, list]) => ({ title, items: list.sort(byOrder) }));
+    return [...map].sort((a, b) => rank(a[0]) - rank(b[0]) || compareText(a[0], b[0])).map(([title, list]) => ({ title, items: list.sort(byOrder) }));
   }
 
   if (tab === 'examenes') {
@@ -708,11 +718,11 @@ function groupsFor(tab: Tab, all: BibItem[], subject: BibSubject): Group[] {
       else other.push(it);
     }
     // Las convocatorias, de la más reciente; luego el colegio, los simulacros y el resto.
-    const groups: Group[] = [...byCall].sort((a, b) => b[0].localeCompare(a[0])).map(([call, list]) => ({ title: capitalize(convocatoriaLabel(call)), items: list.sort(byExam) }));
+    const groups: Group[] = [...byCall].sort((a, b) => compareText(b[0], a[0])).map(([call, list]) => ({ title: capitalize(convocatoriaLabel(call)), items: list.sort(byExam) }));
     if (school.length) groups.push({ title: tr('Pruebas del colegio'), items: school.sort(byOrder) });
     if (ai.length) groups.push({ title: tr('Simulacros hechos con IA'), hint: tr('Preguntas nuevas al estilo del IB: no son del IB ni anticipan el examen.'), items: ai.sort(byOrder) });
     if (other.length) groups.push({ title: tr('Otros'), items: other.sort(byExam) });
-    if (old.length) groups.push({ title: tr('Del programa anterior'), hint: tr('Pueden incluir temas o formatos que ya no entran en tus exámenes.'), items: old.sort((a, b) => (b.props.convocatoria ?? '').localeCompare(a.props.convocatoria ?? '') || byExam(a, b)) });
+    if (old.length) groups.push({ title: tr('Del programa anterior'), hint: tr('Pueden incluir temas o formatos que ya no entran en tus exámenes.'), items: old.sort((a, b) => byCallDown(a, b) || byExam(a, b)) });
     return groups;
   }
 
@@ -721,7 +731,7 @@ function groupsFor(tab: Tab, all: BibItem[], subject: BibSubject): Group[] {
     const map = new Map<string, BibItem[]>();
     for (const it of items) push(map, it.props.componente || tr('Para tus trabajos'), it);
     const rank = (t: string) => (order.includes(t) ? order.indexOf(t) : order.length);
-    return [...map].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0], 'es')).map(([title, list]) => ({ title, items: list.sort(byOrder) }));
+    return [...map].sort((a, b) => rank(a[0]) - rank(b[0]) || compareText(a[0], b[0])).map(([title, list]) => ({ title, items: list.sort(byOrder) }));
   }
 
   return [{ title: tr('Otros archivos'), items: items.sort(byTitle) }];

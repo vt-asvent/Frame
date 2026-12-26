@@ -157,15 +157,15 @@ export function extWrite(id: string, name: string, value: unknown): void {
 export const extDatabase = (id: string) => `frameExt:${id}`;
 
 /** Lo que una extensión oficial debe apagar antes de borrarse (bucles, conexiones). */
-const teardowns = new Map<string, () => Promise<void> | void>();
+const teardowns = new Map<string, (() => Promise<void> | void)[]>();
 export function onExtensionTeardown(id: string, fn: () => Promise<void> | void): void {
-  teardowns.set(id, fn);
+  teardowns.set(id, [...(teardowns.get(id) ?? []), fn]);
 }
 
 /** Borra TODO lo que la extensión guardó en este equipo. */
 async function forget(id: string): Promise<void> {
   try {
-    await teardowns.get(id)?.();
+    for (const stop of teardowns.get(id) ?? []) await stop();
   } catch {
     /* lo que no se pudo apagar se borra igual */
   }

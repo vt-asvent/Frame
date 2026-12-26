@@ -3143,6 +3143,10 @@ const DICT: Record<string, string> = {
   "Desde: {date}": "С: {date}",
   "Fechas que no se entendieron: {n} (por ejemplo, «{example}»). Esas filas entran sin fecha.": "Непонятые даты: {n} (например, «{example}»). Эти строки войдут без даты.",
   " · ya está en Frame con otra fecha": " · уже есть в Frame с другой датой",
+  "Se muestran {n} de {total}: afina la búsqueda para ver los demás.": "Показано {n} из {total}: уточни поиск, чтобы увидеть остальные.",
+  "Cada cuenta baja hasta 2 000 archivos o 5 GB al día: esto lleva {n} días. Vuelve a pulsar «Descargar» cada día y sigue donde quedó.": "Каждый аккаунт скачивает до 2000 файлов или 5 ГБ в день: на это уйдёт дней: {n}. Нажимай «Скачать» каждый день — загрузка продолжится с того же места.",
+  "Avance borrado: empiezas de cero": "Прогресс стёрт: начинаешь с нуля",
+  "Pantalla completa": "Во весь экран",
 };
 
 export default DICT;

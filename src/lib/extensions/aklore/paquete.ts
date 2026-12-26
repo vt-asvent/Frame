@@ -67,11 +67,32 @@ const DONE_KEY = 'paqueteHecho';
 const versionOf = (item: BibItem) => `${item.id}:${item.modified ?? ''}:${item.size}`;
 const readDone = () => extRead<Record<string, string>>(AKLORE, DONE_KEY, {});
 
-/** Cuántos de esos archivos faltan por bajar (o cambiaron desde que se bajaron). */
+/** Los archivos que faltan por bajar (o cambiaron desde que se bajaron). */
 export function packPending(items: readonly BibItem[]): BibItem[] {
   const done = readDone();
   return items.filter((it) => done[it.key] !== versionOf(it));
 }
+
+/** Lo bajado que la persona borró de Descargas vuelve a faltar: el recuerdo no sustituye al disco. */
+export async function checkPack(items: readonly BibItem[]): Promise<void> {
+  if (!isTauri()) return;
+  const done = readDone();
+  const bySubject = new Map<string, BibItem[]>();
+  for (const it of items) if (done[it.key]) bySubject.set(it.subject, [...(bySubject.get(it.subject) ?? []), it]);
+  let gone = false;
+  for (const [subject, list] of bySubject) {
+    const there = await invoke<boolean[]>('library_files_there', { subject, fileNames: list.map(fileNameOf) }).catch(() => null);
+    list.forEach((it, i) => {
+      if (there?.[i] !== false) return;
+      delete done[it.key];
+      gone = true;
+    });
+  }
+  if (gone && state.status !== 'running') extWrite(AKLORE, DONE_KEY, done);
+}
+
+/** El tope de la nube por cuenta y día (nube-ia, descargas.ts): cuántos días lleva bajar esto. */
+export const packDays = (items: readonly BibItem[]): number => Math.max(1, Math.ceil(items.length / 2000), Math.ceil(items.reduce((sum, it) => sum + it.size, 0) / 5e9));
 
 /** Lo que viaja de la página al núcleo en cada mensaje: un archivo grande entero no cabe (y menos en un celular). */
 const TROZO = 4 * 1_048_576;
@@ -81,19 +102,18 @@ async function saveOne(item: BibItem, signal: AbortSignal): Promise<number> {
   const blob = await (await fromCloud(`/app/biblioteca/archivo/${encodeURIComponent(item.id)}?lote=1`, signal)).blob();
   if (!isTauri()) browserDownload(blob, fileNameOf(item));
   else {
-    // El primer trozo crea el archivo (o reemplaza el de una bajada anterior); los demás se añaden.
     for (let from = 0; from === 0 || from < blob.size; from += TROZO) {
       if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-      await invoke('save_file_in_folder', { subject: item.subject, fileName: fileNameOf(item), dataBase64: await blobToBase64(blob.slice(from, from + TROZO)), append: from > 0 });
+      await invoke('save_file_in_folder', { subject: item.subject, fileName: fileNameOf(item), dataBase64: await blobToBase64(blob.slice(from, from + TROZO)), first: from === 0, last: from + TROZO >= blob.size });
     }
   }
   return blob.size;
 }
 
-/** Baja lo que falte de `items`. Si ya hay una descarga en marcha, no hace nada. */
-export function startPack(items: readonly BibItem[]): void {
+/** Baja lo que falte de `items` (con `all`, todos: los eligió la persona). Si ya hay una descarga en marcha, no hace nada. */
+export function startPack(items: readonly BibItem[], all = false): void {
   if (state.status === 'running' || demoOn()) return;
-  const queue = packPending(items);
+  const queue = all ? [...items] : packPending(items);
   if (queue.length === 0) {
     set({ ...IDLE, status: 'done', total: items.length, done: items.length });
     return;
@@ -133,9 +153,10 @@ export function startPack(items: readonly BibItem[]): void {
   };
 
   void Promise.all([worker(), worker()]).then(() => {
+    if (controller !== mine) return; // la Biblioteca se desinstaló: no queda nada suyo
+    controller = null;
     extWrite(AKLORE, DONE_KEY, done);
     if (state.done > 0) trackEvent('library_download', { n: state.done });
-    if (controller === mine) controller = null;
     const left = queue.length - state.done;
     set({
       status: left === 0 ? 'done' : 'stopped',
@@ -153,9 +174,8 @@ export function resetPack(): void {
   if (state.status !== 'running') set(IDLE);
 }
 
-onExtensionTeardown(`${AKLORE}:paquete`, () => {
+onExtensionTeardown(AKLORE, () => {
   stopPack();
-  state = IDLE;
-  extWrite(AKLORE, DONE_KEY, null);
-  extWrite(AKLORE, 'paqueteExtras', null);
+  controller = null;
+  set(IDLE);
 });
