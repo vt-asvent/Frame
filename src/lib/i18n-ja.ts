@@ -3121,6 +3121,7 @@ const DICT: Record<string, string> = {
   "Cuando te venga bien, desde el icono de descarga junto a tu perfil.": "都合のよいときに、プロフィール横のダウンロードアイコンから。",
   "La actualización no se instaló": "アップデートはインストールされませんでした",
   "Frame sigue en la {version}. Puedes volver a intentarlo.": "Frameは{version}のままです。もう一度お試しください。",
+  "días seguidos": "日連続",
 };
 
 export default DICT;

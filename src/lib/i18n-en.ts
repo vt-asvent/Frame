@@ -3123,6 +3123,7 @@ const EN: Record<string, string> = {
   "Cuando te venga bien, desde el icono de descarga junto a tu perfil.": "Whenever it suits you, from the download icon next to your profile.",
   "La actualización no se instaló": "The update wasn’t installed",
   "Frame sigue en la {version}. Puedes volver a intentarlo.": "Frame is still on {version}. You can try again.",
+  "días seguidos": "days in a row",
 };
 
 export default EN;

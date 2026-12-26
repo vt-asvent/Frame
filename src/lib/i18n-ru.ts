@@ -3121,6 +3121,7 @@ const DICT: Record<string, string> = {
   "Cuando te venga bien, desde el icono de descarga junto a tu perfil.": "Когда будет удобно — через значок загрузки рядом с профилем.",
   "La actualización no se instaló": "Обновление не установилось",
   "Frame sigue en la {version}. Puedes volver a intentarlo.": "Frame осталась на версии {version}. Можно попробовать ещё раз.",
+  "días seguidos": "дней подряд",
 };
 
 export default DICT;
