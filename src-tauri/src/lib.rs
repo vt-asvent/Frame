@@ -1490,6 +1490,7 @@ pub fn run() {
             ordenes::schedule_wake,
             close_mini_timer,
             focus_main_window,
+            main_window::rest,
             ordenes::save_report_file,
             ordenes::save_file_copy,
             ordenes::save_file_in_folder,

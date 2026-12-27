@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { isWatched, onWatched } from '@/lib/attention';
 import { cn } from '@/lib/utils';
 
 /** Velocidad constante del desplazamiento: los nombres largos no tardan
@@ -93,20 +94,30 @@ export default function MarqueeText({
     const halfWidth = track.scrollWidth / 2;
     if (halfWidth <= 0) return;
 
-    animationRef.current = track.animate(
-      [{ transform: 'translateX(0)' }, { transform: `translateX(-${halfWidth}px)` }],
-      {
-        duration: (halfWidth / SPEED_PX_PER_SEC) * 1000,
-        iterations: Infinity,
-        easing: 'linear',
-      }
-    );
-
-    return () => {
+    const stop = () => {
       animationRef.current?.cancel();
       animationRef.current = null;
     };
-  }, [overflows, text]);
+    const start = () => {
+      animationRef.current = track.animate(
+        [{ transform: 'translateX(0)' }, { transform: `translateX(-${halfWidth}px)` }],
+        {
+          duration: (halfWidth / SPEED_PX_PER_SEC) * 1000,
+          iterations: Infinity,
+          easing: 'linear',
+        }
+      );
+      if (pauseOnHover && viewportRef.current?.matches(':hover')) animationRef.current.pause();
+    };
+    // Sin nadie usando Frame, se queda en su principio.
+    if (isWatched()) start();
+    const ignore = onWatched((watched) => (watched ? start() : stop()));
+
+    return () => {
+      ignore();
+      stop();
+    };
+  }, [overflows, text, pauseOnHover]);
 
   const handleEnter = useCallback(() => {
     if (pauseOnHover) animationRef.current?.pause();

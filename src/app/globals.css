@@ -121,9 +121,13 @@
   from { transform: translate3d(0, 0, 0) scale(0.95); }
   to { transform: translate3d(11%, -13%, 0) scale(1.22); }
 }
-/* Lo que solo adorna se mueve mientras se mira Frame (lib/attention.ts). */
-[data-away] .frame-decor {
+/* Lo que solo adorna se mueve mientras alguien usa Frame (lib/attention.ts): lo que deriva o brilla se queda donde está; lo que
+   desfila o late, en su sitio. Sigue girando lo que dice que algo está en marcha. */
+[data-away] :is(.frame-decor, [class*='animate-session-glow']) {
   animation-play-state: paused !important;
+}
+[data-away] :is([class*='animate-marquee'], [class*='animate-pulse'], [class*='animate-ping']) {
+  animation: none !important;
 }
 /* «Reducir movimiento»: nada se mueve por adorno ni por llamar la atención, y los recuadros aparecen sin deslizarse. Sigue girando
    lo que dice que algo está en marcha. */

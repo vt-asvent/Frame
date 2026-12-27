@@ -159,6 +159,21 @@ pub fn create(app: &tauri::App, theme: Option<&str>) -> tauri::Result<WebviewWin
     })
 }
 
+/// Con nadie usándola (lib/attention.ts), el motor web suelta la memoria que esta página no necesita para seguir: la música, el reloj y la
+/// sincronización siguen.
+#[tauri::command]
+pub fn rest(webview: tauri::Webview, resting: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL};
+    use windows::core::Interface;
+    let level = if resting { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+    let _ = webview.with_webview(move |webview| {
+        // SAFETY: en su hilo, con sus propios objetos. Un motor anterior a 2023 no lo tiene, y sigue como siempre.
+        if let Ok(core) = unsafe { webview.controller().CoreWebView2() }.and_then(|core| core.cast::<ICoreWebView2_19>()) {
+            let _ = unsafe { core.SetMemoryUsageTargetLevel(level) };
+        }
+    });
+}
+
 /// ¿Con el ajuste propio o sin él? Lo preferido, salvo que otro motor tenga la
 /// carpeta abierta de la otra forma y no se vaya a tiempo: entonces, la suya.
 fn choose(preferred: bool, engine: impl Fn() -> Option<bool>, patience: Duration) -> bool {

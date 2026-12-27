@@ -106,6 +106,8 @@ export default function WeatherCard() {
   const [place, setPlace] = useState<WeatherPlace | null>(() => loadWeatherPlace());
   const [weather, setWeather] = useState<WeatherData | null>(() => loadWeatherCache(place));
   const [isLoading, setIsLoading] = useState(false);
+  /** No contestó: se dice, y no se sigue esperando (hay red, pero no llega a internet; o el servicio está caído). */
+  const [unanswered, setUnanswered] = useState(false);
   const [isPickerOpen, setPickerOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<WeatherPlace[]>([]);
@@ -123,11 +125,13 @@ export default function WeatherCard() {
     async (p: WeatherPlace) => {
       if (!navigator.onLine) return; // offline: se queda la caché
       setIsLoading(true);
+      setUnanswered(false);
       try {
         const next = await fetchWeather(p);
         lastForecast = { key: spotOf(p), at: Date.now() };
         if (placeRef.current && spotOf(placeRef.current) === next.at) setWeather(next);
       } catch (e: any) {
+        setUnanswered(true);
         // Con uno guardado que aún dice algo de ahora, no hace falta interrumpir a nadie.
         const kept = loadWeatherCache(p);
         if (!kept || !forecastNow(kept).now) toast({ variant: 'destructive', title: tr('Clima'), description: errorText(e) });
@@ -311,7 +315,7 @@ export default function WeatherCard() {
 
   // De lo guardado, lo que vale ahora y en este lugar.
   const seen = weather && weather.at === placeKey ? forecastNow(weather) : null;
-  const waiting = isLoading || (!weather && navigator.onLine);
+  const waiting = isLoading || (!weather && !unanswered && navigator.onLine);
 
   return (
     <>

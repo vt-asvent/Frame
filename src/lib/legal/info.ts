@@ -208,7 +208,7 @@ ${A ? `Cada versión se instala como un archivo APK. Frame lo descarga por ti de
 
 **${appVersion} — ${releaseDate}**
 
-*2.0.7:* **pesa la cuarta parte menos**: la misma Frame, con todas sus funciones e imágenes, en una descarga de ${A ? '8,7 MB en lugar de 12,0' : '7,4 MB en lugar de 9,5'}${A ? '' : ' · **guardar música ya no para la pantalla**: al bajar canciones, al importarlas o la primera vez que se abre tras actualizar'}.
+*2.0.7:* **pesa la cuarta parte menos**: la misma Frame, con todas sus funciones e imágenes, en una descarga de ${A ? '8,7 MB en lugar de 12,0' : '7,4 MB en lugar de 9,5'} · **abre antes**${A ? '' : ': la ventana sale en cuanto la pulsas, ya con tu tema'} · **en reposo casi no gasta**: olas y adornos descansan si llevas un rato sin tocarla${A ? '' : ' · **guardar música ya no para la pantalla**: al bajar canciones, al importarlas o la primera vez que se abre tras actualizar'}.
 
 *2.0.6:* **las tildes, siempre en su sitio**: en algunos equipos Frame podía abrirse leyendo mal las letras con tilde y la ñ («MatemÃ¡tica») y dejarlas así en tus otros dispositivos.
 

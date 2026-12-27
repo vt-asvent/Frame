@@ -201,7 +201,7 @@ ${A ? `Each version is installed as an APK file. Frame downloads it for you from
 
 **${appVersion} — ${releaseDate}**
 
-*2.0.7:* **a quarter lighter**: the same Frame, with all its features and pictures, in a ${A ? '8.7 MB download instead of 12.0' : '7.4 MB download instead of 9.5'}${A ? '' : ' · **saving music no longer freezes the screen**: when downloading songs, when importing them or the first time it opens after updating'}.
+*2.0.7:* **a quarter lighter**: the same Frame, with all its features and pictures, in a ${A ? '8.7 MB download instead of 12.0' : '7.4 MB download instead of 9.5'} · **it opens sooner**${A ? '' : ': the window appears the moment you click it, already in your theme'} · **it uses almost nothing at rest**: waves and decorations pause when you haven’t touched it for a while${A ? '' : ' · **saving music no longer freezes the screen**: when downloading songs, when importing them or the first time it opens after updating'}.
 
 *2.0.6:* **accented letters, always right**: on some devices Frame could open misreading letters with accents or other alphabets (“MatemÃ¡tica”) and leave them like that on your other devices.
 
