@@ -76,11 +76,12 @@ export async function manejar(c) {
     recargar: async () => { const cargada = new Promise((ok) => c.al((m) => m.method === 'Page.loadEventFired' && ok())); await c.pedir('Page.reload'); await cargada; },
     antesDeTodo: (guion) => c.pedir('Page.addScriptToEvaluateOnNewDocument', { source: guion }),
     texto: () => ev('document.body.innerText'),
-    /** Clic de verdad en el centro del primer elemento visible que cumpla (y que diga `texto`, si se da). */
+    /** Clic de verdad en el centro del primer elemento visible que cumpla (y que diga `texto`, si se da), cuando está quieto y nada lo tapa. */
     clic: async (selector, texto = null) => {
       const { x, y } = await hasta(`(() => { const t = ${JSON.stringify(texto)};
         const e = [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !e.disabled && (!t || [e.innerText, e.title, e.getAttribute('aria-label')].some((s) => s?.includes(t))); });
-        if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+        if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+        const antes = window.__donde; window.__donde = [e, x, y]; return antes?.[0] === e && antes[1] === x && antes[2] === y && e.contains(document.elementFromPoint(x, y)) ? { x, y } : null; })()`);
       await raton(x, y);
     },
     escribir: async (texto) => { await c.pedir('Input.insertText', { text: texto }); await espera(60); },
@@ -97,7 +98,7 @@ export async function abrirNavegador({ ancho = 1366, alto = 768, args = [], movi
   // Sin adivinar en qué está escrita una página que no lo dice, como el motor de Android: aquí tampoco puede pasar por buena.
   mkdirSync(path.join(perfil, 'Default'));
   writeFileSync(path.join(perfil, 'Default/Preferences'), JSON.stringify({ webkit: { webprefs: { uses_universal_detector: false } }, intl: { charset_default: 'windows-1252' } }));
-  const proceso = spawn(programa, ['--headless=new', `--user-data-dir=${perfil}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
+  const proceso = spawn(programa, ['--headless=new', '--force-prefers-no-reduced-motion', `--user-data-dir=${perfil}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
     '--mute-audio', '--disable-background-networking', '--disable-sync', '--disable-component-update', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', `--window-size=${ancho},${alto}`, ...args, 'about:blank'], { stdio: 'ignore' });
   const nota = path.join(perfil, 'DevToolsActivePort');
   let puerto = '';
