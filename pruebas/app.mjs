@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { abrirNavegador, espera, politica } from './navegador.mjs';
+import { adelantado } from './reloj.mjs';
 
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = process.env.DIST ?? path.join(raiz, 'dist');
@@ -47,7 +48,7 @@ export async function abrirApp(datos = {}, { claves = {}, args = [], ancho, alto
     puerto = await new Promise((ok, mal) => { programa.stdout.once('data', (d) => ok(+String(d))); programa.once('error', mal); });
   };
   await arrancar();
-  const guion = `${semilla(datos, acceso ? { ...claves, userProfile: undefined } : claves)}\n${antes}`;
+  const guion = `${adelantado}${semilla(datos, acceso ? { ...claves, userProfile: undefined } : claves)}\n${antes}`;
   const p = await nav.pagina(`http://127.0.0.1:${puerto}/${bases && '__falla'}`, { antes: guion });
   if (bases) {
     await p.ev(bases);

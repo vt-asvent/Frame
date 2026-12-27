@@ -2,7 +2,7 @@
 //   node pruebas/carga.mjs [--ver]          (ver app.mjs)
 import { abrirApp, espera, mirar, tarea, terminar, YO } from './app.mjs';
 
-const dia = (n) => new Date(Date.UTC(2026, 11, 25, 17) - n * 864e5);
+const dia = (n) => new Date(Date.now() - n * 864e5);
 const cursos = Array.from({ length: 14 }, (_, i) => ({ id: `c${i}`, name: `Asignatura ${i}`, order: i }));
 const de = (n) => cursos[n % 14];
 const N = { canciones: 5000, sesiones: 5000, culminadas: 3000, tareas: 120, recursos: 800, eventos: 900, dias: 1800 };

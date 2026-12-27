@@ -1,6 +1,7 @@
 // Todas las pruebas que caben en este equipo, varias a la vez, y un resumen. Lo mismo que corre GitHub en cada push.
 //   node pruebas/todas.mjs            todo
 //   node pruebas/todas.mjs relevo ia  solo las que se llamen así (con «+»: que además digan esto)
+//   FUTURO=400 node pruebas/todas.mjs con el reloj 400 días por delante: ninguna caduca (reloj.mjs)
 // Con el repositorio privado al lado (../Frame Movil), también la capa de Android. Con FRAME_PG (un Postgres 17 con postgrest y
 // safeupdate), las de la nube. Con la interfaz compilada (npx vite build) y el almacén (cargo build --release --example servir, en
 // src-tauri/comun; o SERVIR=…), las que abren Frame entera en un navegador: «pantalla/…», de una en una.
@@ -8,14 +9,14 @@ import { spawn } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const movil = path.resolve(raiz, '../Frame Movil');
 const conMovil = existsSync(path.join(movil, 'src')) && existsSync(path.join(movil, 'node_modules'));
 const TSC = path.join(raiz, 'node_modules/typescript/bin/tsc');
 const DE_PANTALLA = ['acceso', 'tildes', 'enlaces', 'raras', 'reposo', 'datos', 'mudanza', 'grabacion', 'musica', 'carga', 'almacen/pagina'];
-const APARTE = new Set(['app', 'interfaz', ...DE_PANTALLA, 'navegador', 'modulo', 'disco', 'semilla-203', 'todas', 'avisos-android', 'programa']);
+const APARTE = new Set(['app', 'interfaz', ...DE_PANTALLA, 'navegador', 'modulo', 'disco', 'reloj', 'semilla-203', 'todas', 'avisos-android', 'programa']);
 const deCarpeta = (dir) => readdirSync(path.join(raiz, dir)).filter((f) => f.endsWith('.mjs')).map((f) => f.slice(0, -4));
 
 const tareas = [['tipos', TSC, '--noEmit'], ['tipos del panel', TSC, '--noEmit', '-p', 'metricas']];
@@ -50,7 +51,7 @@ const libre = { 'nube/': Promise.resolve(), 'pantalla/': Promise.resolve() };
 async function correr([nombre, ...orden]) {
   const lanzar = () => new Promise((fin) => {
     const t = Date.now();
-    const p = spawn(process.execPath, orden, { cwd: raiz, env: { ...process.env, ...(nombre.endsWith('(Android)') ? { CAPA: movil } : {}), ...(nombre.endsWith(', cupos') ? { PERSONAS: '40' } : {}), ...(nombre.startsWith('pantalla/') ? { DIST: orden[1], SERVIR: servir } : {}) } });
+    const p = spawn(process.execPath, orden, { cwd: raiz, env: { ...process.env, ...(process.env.FUTURO ? { NODE_OPTIONS: `--import=${pathToFileURL(path.join(raiz, 'pruebas/reloj.mjs'))}` } : {}), ...(nombre.endsWith('(Android)') ? { CAPA: movil } : {}), ...(nombre.endsWith(', cupos') ? { PERSONAS: '40' } : {}), ...(nombre.startsWith('pantalla/') ? { DIST: orden[1], SERVIR: servir } : {}) } });
     let dice = '';
     p.stdout.on('data', (d) => (dice += d));
     p.stderr.on('data', (d) => (dice += d));

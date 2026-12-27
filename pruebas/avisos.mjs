@@ -13,6 +13,8 @@ const hora = (ms) => new Date(ms).toLocaleString('sv').slice(5, 16);
 const tarea = (id, mas) => ({ id, courseId: 'c', name: `Tarea ${id}`, courseName: 'Historia', progress: 0, order: 0, dueDate: null, reminderEnabled: true, reminderTime: '18:00', reminderDays: [], reminderRepeatMinutes: 0, ...mas });
 const evento = (id, mas) => ({ id, title: `Evento ${id}`, date: '2026-12-28', kind: 'evento', ...mas });
 const ahora = a('2026-12-25T10:00:00'); // viernes
+let reloj = ahora;
+Date.now = () => reloj; // lo dado hace mucho se olvida
 
 try {
   pon('localEvents', []);
@@ -67,6 +69,7 @@ try {
   pon('tasks', [tarea('t1', { reminderTime: '18:00' })]);
   mirar('si se pasa para las seis, vuelve a sonar hoy', !wasGiven(givenReminders(YO), remindersOf(YO, a('2026-12-25T10:05:00'))[0]) && hora(remindersOf(YO, a('2026-12-25T10:05:00'))[0].at) === '12-25 18:00');
   guardado.delete(`remindersGiven_${YO}`);
+  reloj = a('2026-12-25T19:00:00');
   guardado.set(`taskReminderLastSent_tasks_${YO}`, JSON.stringify({ t1: '2026-12-25#0' }));
   guardado.set(`localEventReminderSent_localEvents_${YO}`, JSON.stringify({ 'r#e1#2026-12-25#0': Date.now() }));
   pon('tasks', [tarea('t1')]);

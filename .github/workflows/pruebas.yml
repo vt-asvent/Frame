@@ -23,6 +23,9 @@ jobs:
       - run: npm run metricas
         env: { VITE_SUPABASE_URL: 'https://ejemplo.supabase.co', VITE_SUPABASE_ANON_KEY: prueba }
       - run: node pruebas/todas.mjs
+      # Y dentro de más de un año: una prueba caducada no puede impedir publicar un arreglo urgente.
+      - run: node pruebas/todas.mjs
+        env: { FUTURO: 400 }
   pantalla:
     # Frame entera en un navegador, sobre el almacén de verdad: perder el trabajo, grabar, la música, cinco años de datos.
     runs-on: windows-latest
@@ -37,6 +40,8 @@ jobs:
       - run: cargo build --release --example servir
         working-directory: src-tauri/comun
       - run: node pruebas/todas.mjs pantalla
+      - run: node pruebas/todas.mjs pantalla
+        env: { FUTURO: 400 }
   nube-ia:
     runs-on: ubuntu-latest
     timeout-minutes: 15
