@@ -12,8 +12,9 @@ jobs:
   actualizar:
     strategy:
       fail-fast: false
-      matrix: { desde: '${{ fromJSON(inputs.desde) }}' }
-    runs-on: windows-latest
+      # El Windows de ahora y el de la familia del 10, que aún tiene mucha gente.
+      matrix: { desde: '${{ fromJSON(inputs.desde) }}', sistema: [windows-latest, windows-2022] }
+    runs-on: ${{ matrix.sistema }}
     timeout-minutes: 20
     env:
       DESDE: ${{ matrix.desde }}
