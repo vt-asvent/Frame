@@ -1,0 +1,27 @@
+# El camino entero de quien actualiza, con lo publicado: instala una versión vieja, pulsa «Actualizar ahora» y mira que esté todo.
+# Lo lanza scripts/publicar.mjs al publicar una versión de Windows; si sale mal, la retira.
+name: Actualizar de verdad
+on:
+  workflow_dispatch:
+    inputs:
+      hasta: { description: 'La versión publicada', required: true, type: string }
+      desde: { description: 'Desde cuáles («ella misma»: su propio actualizador)', type: string, default: '["1.7.2", "1.9.8", "2.0.2", "2.0.6", "ella misma"]' }
+permissions:
+  contents: read
+jobs:
+  actualizar:
+    strategy:
+      fail-fast: false
+      matrix: { desde: '${{ fromJSON(inputs.desde) }}' }
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      DESDE: ${{ matrix.desde }}
+      HASTA: ${{ inputs.hasta }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - shell: bash
+        run: node pruebas/actualizar-de-verdad.mjs "$([ "$DESDE" = 'ella misma' ] && echo "$HASTA" || echo "$DESDE")" "$HASTA"

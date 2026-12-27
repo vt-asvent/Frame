@@ -6,11 +6,15 @@
 //   node scripts/publicar.mjs android [--notas "…"]
 //   node scripts/publicar.mjs web ["qué cambió"]              la página y su espejo
 //   node scripts/publicar.mjs comprobar [windows|android] [versión]   lo publicado, como lo ve cualquiera (sin claves)
+//   node scripts/publicar.mjs llegan [versión]                una máquina limpia instala versiones viejas y se actualiza a la publicada
+//   node scripts/publicar.mjs vigente <versión>               cuál se ofrece en Windows: para retirar una, la anterior
 //   node scripts/publicar.mjs viejas [--quitar]               los instaladores de versiones viejas (sin --quitar, solo la lista)
 //   … --ensayo                                                 hace todas las comprobaciones y no sube nada
 //
 // Nadie ve una versión a medias: el release nace como borrador, se suben sus archivos, GitHub dice la huella de cada uno y,
 // solo si es la del disco, se hace visible. Y nunca se obliga a actualizar: MINIMA no se toca al publicar.
+// En Windows, además, una máquina limpia se actualiza a la recién publicada como lo hará la gente; si no llega entera, se
+// vuelve a ofrecer la anterior.
 import { execFileSync } from 'node:child_process';
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -45,6 +49,9 @@ const exigir = (bien, porque) => {
 // ---------------------------------------------------------------- compilar
 
 const raizDe = (app) => (app === 'windows' ? RAIZ : MOVIL);
+/** Lo que no entra en lo compilado: cambiarlo no obliga a compilar otra vez. */
+const APARTE = /^(pruebas|\.github|nube-ia|supabase|copia)\/|^scripts\/publicar\.mjs$|\.md$/;
+const mismoCodigo = (repo, uno, otro) => git(repo, 'diff', '--name-only', uno, otro).split('\n').every((f) => !f || APARTE.test(f));
 const versionDe = (app) => json(path.join(raizDe(app), 'src-tauri/tauri.conf.json')).version;
 const artefactoDe = (app) => (app === 'windows' ? path.join(RAIZ, `src-tauri/target/release/bundle/nsis/Frame_${versionDe(app)}_x64-setup.exe`) : APK);
 /** De qué código salió lo compilado. */
@@ -106,9 +113,11 @@ function certificadoDe(apk) {
   return /certificate SHA-256 digest: ([0-9a-f]{64})/.exec(dice)?.[1];
 }
 
+const casaDe = (repo) => /github\.com[:/](.+?)(?:\.git)?$/.exec(git(repo, 'remote', 'get-url', 'origin'))[1];
+
 /** Las pruebas de GitHub sobre este mismo código, hasta que terminen: si alguna falla, no se publica. */
 async function probado(repo) {
-  const [, casa] = /github\.com[:/](.+?)(?:\.git)?$/.exec(git(repo, 'remote', 'get-url', 'origin'));
+  const casa = casaDe(repo);
   const commit = git(repo, 'rev-parse', 'HEAD');
   for (let vez = 0; ; vez++) {
     const { workflow_runs: pasos } = await github('GET', `/repos/${casa}/actions/runs?head_sha=${commit}&event=push&per_page=50`);
@@ -144,7 +153,7 @@ async function listo(app) {
   const bytes = readFileSync(artefacto), acta = json(actaDe(app)), codigo = codigoDe(app);
   exigir(acta.sha256 === huella(bytes) && acta.version === version, 'El archivo no es el del acta: hay que compilar otra vez');
   exigir(!acta.prueba, 'Se compiló para pruebas (EXTRA): hay que compilar otra vez');
-  exigir(Object.entries(codigo).every(([de, commit]) => acta[de] === commit), `Se compiló con otro código (${JSON.stringify(acta)}): hay que compilar otra vez`);
+  exigir(Object.entries(codigo).every(([de, commit]) => acta[de] && mismoCodigo(de === 'movil' ? MOVIL : RAIZ, acta[de], commit)), `Se compiló con otro código (${JSON.stringify(acta)}): hay que compilar otra vez`);
   const firma = app === 'windows' ? readFileSync(`${artefacto}.sig`, 'utf8').trim() : null;
   exigir(app === 'windows' ? firmaBuena(bytes, firma) : certificadoDe(artefacto) === CERTIFICADO, 'La firma no es la de Frame: nadie podría actualizar');
 
@@ -221,7 +230,44 @@ function publicarWeb(mensaje, cambiar = () => undefined) {
 
 const verHuella = (archivo) => `\`\`\`powershell\nGet-FileHash .\\${archivo} -Algorithm SHA256\n\`\`\``;
 
+/** Lo que dice la página de la versión de Windows. */
+function fichaDeWindows(web, { version, date, size, sha256 }) {
+  const pagina = path.join(web, 'index.html');
+  writeFileSync(path.join(web, 'version.json'), `${JSON.stringify({ version, date, size, sha256 }, null, 2)}\n`);
+  writeFileSync(pagina, readFileSync(pagina, 'utf8').replace(/(<span data-size>)[^<]*/g, `$1${Math.round(size / 1048576)} MB`)); // lo que se lee antes de que cargue version.json
+}
+
+/** Cuál se ofrece en Windows. Quien ya instaló otra se queda en ella: los datos valen de una a otra desde la 2.0.4. */
+async function vigente(version) {
+  let suya;
+  for (const { de } of CASAS) {
+    const release = await github('GET', `/repos/${de}/frame-app/releases/tags/v${version}`);
+    await github('PATCH', `/repos/${de}/frame-app/releases/${release.id}`, { make_latest: 'true' });
+    suya ??= release;
+  }
+  const { size, digest } = suya.assets.find((a) => a.name === `Frame_${version}_x64-setup.exe`);
+  publicarWeb(`Se ofrece Frame ${version} para Windows`, (web) => fichaDeWindows(web, { version, date: suya.published_at, size, sha256: digest.replace('sha256:', '') }));
+  di(`Windows: ahora se ofrece la ${version}`);
+}
+
+/** ¿Llega la gente a esta versión, y entera? Una máquina limpia de GitHub instala versiones viejas, trabaja en ellas y pulsa «Actualizar ahora». */
+async function llegan(version, desde) {
+  const flujo = `/repos/${casaDe(RAIZ)}/actions/workflows/actualizar.yml`, antes = Date.now() - 10_000;
+  await github('POST', `${flujo}/dispatches`, { ref: 'main', inputs: { hasta: version, ...(desde && { desde: JSON.stringify(desde) }) } });
+  di(`Una máquina limpia se actualiza a la ${version} como lo hará la gente`);
+  for (let vez = 0; vez < 90; vez++) {
+    await new Promise((sigue) => setTimeout(sigue, 20_000));
+    const suya = (await github('GET', `${flujo}/runs?event=workflow_dispatch&per_page=5`)).workflow_runs.find((r) => Date.parse(r.created_at) > antes);
+    if (suya?.status === 'completed') {
+      di(`${suya.conclusion === 'success' ? 'Llega entera' : 'NO llega entera'}: ${suya.html_url}`);
+      return suya.conclusion === 'success';
+    }
+  }
+  return false;
+}
+
 async function publicar(app, { notas = '', ensayo }) {
+  const anterior = await anunciada(app).catch(() => null);
   const { version, bytes, sha256, firma } = await listo(app);
   if (ensayo) return di('Ensayo: todo cuadra. No se subió nada.');
   const cuando = new Date().toISOString().replace(/\.\d+Z/, 'Z');
@@ -253,13 +299,10 @@ async function publicar(app, { notas = '', ensayo }) {
     }
   }
   publicarWeb(`Frame ${version} para ${app === 'windows' ? 'Windows' : 'Android'}`, (web) => {
+    if (app === 'windows') return fichaDeWindows(web, { version, date: cuando, size: bytes.length, sha256 });
     const escribir = (archivo, texto) => writeFileSync(path.join(web, archivo), texto);
     const mega = `${Math.round(bytes.length / 1048576)} MB`;
     const indice = readFileSync(path.join(web, 'index.html'), 'utf8');
-    if (app === 'windows') {
-      escribir('version.json', `${JSON.stringify({ version, date: cuando, size: bytes.length, sha256 }, null, 2)}\n`);
-      return escribir('index.html', indice.replace(/(<span data-size>)[^<]*/g, `$1${mega}`)); // lo que se lee antes de que cargue version.json
-    }
     const apk = `https://github.com/vt-asvent/frame-app/releases/download/android-v${version}/Frame-Android.apk`;
     escribir('android.json', `${JSON.stringify({ version, minimum: MINIMA.android, url: apk, sha256, size: bytes.length, date: cuando }, null, 2)}\n`);
     escribir('index.html', indice.replace(/(<span data-size-android>)[^<]*/g, `$1${mega}`).replace(/https:\/\/github\.com\/[\w-]+\/frame-app\/releases\/download\/android-v[\d.]+\/Frame-Android\.apk/g, apk));
@@ -267,10 +310,20 @@ async function publicar(app, { notas = '', ensayo }) {
   // GitHub tarda un par de minutos en servir la página nueva.
   for (let vez = 1; vez <= 8; vez++) {
     const mal = await comprobar(app, version, vez < 8);
-    if (!mal) return di(`Frame ${version} para ${app}: publicada y comprobada desde fuera`);
+    if (!mal) break;
+    exigir(vez < 8, 'Publicada, pero desde fuera algo no cuadra (arriba, en rojo)');
     await new Promise((sigue) => setTimeout(sigue, 30_000));
   }
-  throw new Error('Publicada, pero desde fuera algo no cuadra (arriba, en rojo)');
+  if (app === 'windows') {
+    const otra = anterior && anterior !== version ? anterior : null;
+    const desde = [...new Set(['2.0.2', otra, 'ella misma'].filter(Boolean))];
+    // Dos veces: que un tropiezo de GitHub no retire una versión buena.
+    if (!(await llegan(version, desde)) && !(await llegan(version, desde))) {
+      if (otra) await vigente(otra);
+      throw new Error(`Quien se actualiza no llega entero a la ${version}${otra ? `: se vuelve a ofrecer la ${otra}` : ''}`);
+    }
+  }
+  di(`Frame ${version} para ${app}: publicada y comprobada desde fuera`);
 }
 
 // ---------------------------------------------------------------- mirar desde fuera
@@ -352,6 +405,11 @@ try {
     const mensaje = !dato || dato.startsWith('--') ? 'La página, al día' : dato;
     if (ensayo) di(`Ensayo: ${git(CASAS[1].web, 'status', '--short') || 'nada que publicar'}`);
     else publicarWeb(mensaje);
+  }
+  else if (que === 'llegan') exigir(await llegan(dato ?? (await anunciada('windows'))), 'Quien se actualiza no llega entero');
+  else if (que === 'vigente') {
+    exigir(/^\d\.\d\.\d$/.test(dato ?? ''), 'Di cuál: node scripts/publicar.mjs vigente 2.0.6');
+    await vigente(dato);
   }
   else if (que === 'viejas') await viejas(process.argv.includes('--quitar'));
   else if (que === 'comprobar') {

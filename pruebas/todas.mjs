@@ -16,7 +16,7 @@ const movil = path.resolve(raiz, '../Frame Movil');
 const conMovil = existsSync(path.join(movil, 'src')) && existsSync(path.join(movil, 'node_modules'));
 const TSC = path.join(raiz, 'node_modules/typescript/bin/tsc');
 const DE_PANTALLA = ['acceso', 'tildes', 'enlaces', 'raras', 'reposo', 'datos', 'mudanza', 'grabacion', 'musica', 'carga', 'almacen/pagina'];
-const APARTE = new Set(['app', 'interfaz', ...DE_PANTALLA, 'navegador', 'modulo', 'disco', 'reloj', 'semilla-203', 'todas', 'avisos-android', 'programa']);
+const APARTE = new Set(['actualizar-de-verdad', 'app', 'interfaz', ...DE_PANTALLA, 'navegador', 'modulo', 'disco', 'reloj', 'semilla-203', 'todas', 'avisos-android', 'programa']);
 const deCarpeta = (dir) => readdirSync(path.join(raiz, dir)).filter((f) => f.endsWith('.mjs')).map((f) => f.slice(0, -4));
 
 const tareas = [['tipos', TSC, '--noEmit'], ['tipos del panel', TSC, '--noEmit', '-p', 'metricas']];
