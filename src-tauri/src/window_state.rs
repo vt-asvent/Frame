@@ -11,15 +11,14 @@
 //! - Se guarda en `%APPDATA%\com.frame.app\window-state.json` cada vez que
 //!   cambia (con un respiro de 1,5 s) y al cerrar. Así sobrevive también a
 //!   un cierre brusco o a la actualización, que cierra la app sin preguntar.
-//! - La ventana nace oculta (`visible: false`) y se muestra ya colocada: no
-//!   se ve el salto desde el tamaño de fábrica.
+//! - La ventana nace ya así: no se ve el salto desde el tamaño de fábrica.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
-use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, Runtime, WebviewWindow, Window};
+use tauri::{AppHandle, LogicalSize, Manager, Monitor, PhysicalPosition, Runtime, WebviewWindow, WebviewWindowBuilder, Window};
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 pub struct WindowState {
@@ -94,15 +93,20 @@ pub fn capture<R: Runtime>(window: &Window<R>) {
     }
     if *guard != Some(st) {
         *guard = Some(st);
-        DIRTY.store(true, Ordering::SeqCst);
+        if !DIRTY.swap(true, Ordering::SeqCst) {
+            let app = window.app_handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(1500));
+                save(&app);
+            });
+        }
     }
 }
 
-/// ¿Se ve la barra de título en algún monitor? Basta un trozo de 120 × 24 px
+/// El monitor donde se ve la barra de título. Basta un trozo de 120 × 24 px
 /// lógicos dentro del área de trabajo para poder agarrarla y moverla.
-fn title_bar_visible<R: Runtime>(window: &WebviewWindow<R>, st: &WindowState) -> bool {
-    let Ok(monitors) = window.available_monitors() else { return false };
-    monitors.iter().any(|m| {
+fn home(monitors: tauri::Result<Vec<Monitor>>, st: &WindowState) -> Option<Monitor> {
+    monitors.ok()?.into_iter().find(|m| {
         let scale = m.scale_factor();
         let area = m.work_area();
         let (ax, ay) = (area.position.x as f64, area.position.y as f64);
@@ -115,43 +119,49 @@ fn title_bar_visible<R: Runtime>(window: &WebviewWindow<R>, st: &WindowState) ->
     })
 }
 
-/// Coloca la ventana como se cerró y la muestra. Se llama una vez, en `setup`.
-pub fn restore<R: Runtime>(window: &WebviewWindow<R>) {
-    let app = window.app_handle().clone();
-    let saved = load(&app);
+/// La ventana, como se cerró. La primera vez, en el centro y con el tamaño de tauri.conf.json.
+pub fn as_it_was<'a, R: Runtime, M: Manager<R>>(window: WebviewWindowBuilder<'a, R, M>, app: &AppHandle<R>) -> WebviewWindowBuilder<'a, R, M> {
+    let saved = load(app);
     *STATE.lock().unwrap_or_else(|e| e.into_inner()) = saved;
-    if let Some(st) = saved {
-        if title_bar_visible(window, &st) {
-            // Primero la posición (lleva la ventana a su monitor, con su
-            // escala) y después el tamaño lógico.
-            let _ = window.set_position(PhysicalPosition::new(st.x, st.y));
-            let _ = window.set_size(LogicalSize::new(st.width, st.height));
-        } else {
-            // El monitor de antes ya no está: al principal, sin pasarse de él.
-            let monitor = window.primary_monitor().ok().flatten();
-            let (mut w, mut h) = (st.width, st.height);
-            if let Some(m) = &monitor {
-                let area = m.work_area().size.to_logical::<f64>(m.scale_factor());
-                w = w.min(area.width * 0.9);
-                h = h.min(area.height * 0.9);
-                let pos = m.work_area().position;
-                let _ = window.set_position(PhysicalPosition::new(pos.x + 40, pos.y + 40));
-            }
-            let _ = window.set_size(LogicalSize::new(w.max(MIN_W), h.max(MIN_H)));
-            let _ = window.center();
-        }
-        if st.fullscreen {
-            let _ = window.set_fullscreen(true);
-        } else if st.maximized {
-            let _ = window.maximize();
-        }
-    }
-    let _ = window.show();
-    let _ = window.set_focus();
+    let Some(st) = saved else { return window.center() };
+    let window = if let Some(m) = home(app.available_monitors(), &st) {
+        let scale = m.scale_factor();
+        window.position(st.x as f64 / scale, st.y as f64 / scale).inner_size(st.width, st.height)
+    } else {
+        // El monitor de antes ya no está: al principal, sin pasarse de él.
+        let area = app.primary_monitor().ok().flatten().map(|m| m.work_area().size.to_logical::<f64>(m.scale_factor()));
+        let (w, h) = area.map_or((st.width, st.height), |a| (st.width.min(a.width * 0.9), st.height.min(a.height * 0.9)));
+        window.inner_size(w.max(MIN_W), h.max(MIN_H)).center()
+    };
+    window.fullscreen(st.fullscreen).maximized(st.maximized && !st.fullscreen)
+}
 
-    // Escritor en segundo plano: guarda con un respiro tras cada cambio.
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_millis(1500));
-        save(&app);
-    });
+/// Al crearla, el sitio se dice en píxeles lógicos, y entre monitores de distinta escala puede errar. Si no nació donde
+/// se cerró, se lleva.
+pub fn settle<R: Runtime>(window: &WebviewWindow<R>) {
+    let Some(st) = *STATE.lock().unwrap_or_else(|e| e.into_inner()) else { return };
+    let Some(m) = home(window.available_monitors(), &st) else { return };
+    let filled = st.maximized || st.fullscreen;
+    let there = if filled {
+        window.current_monitor().ok().flatten().is_some_and(|now| now.position() == m.position())
+    } else {
+        let size = LogicalSize::new(st.width, st.height).to_physical::<u32>(m.scale_factor());
+        window.outer_position().is_ok_and(|p| p == PhysicalPosition::new(st.x, st.y)) && window.inner_size().is_ok_and(|s| s == size)
+    };
+    if there {
+        return;
+    }
+    if filled {
+        let _ = window.set_fullscreen(false);
+        let _ = window.unmaximize();
+    }
+    // Primero la posición (lleva la ventana a su monitor, con su
+    // escala) y después el tamaño lógico.
+    let _ = window.set_position(PhysicalPosition::new(st.x, st.y));
+    let _ = window.set_size(LogicalSize::new(st.width, st.height));
+    if st.fullscreen {
+        let _ = window.set_fullscreen(true);
+    } else if st.maximized {
+        let _ = window.maximize();
+    }
 }

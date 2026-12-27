@@ -16,7 +16,7 @@ const pages: Record<string, () => Promise<{ default: ComponentType }>> = {
   '/temporizador': () => import('@/app/(main)/temporizador/page'),
   '/calendario': () => import('@/app/(main)/calendario/page'),
   '/youtube': () => import('@/app/(main)/youtube/page'),
-  '/music': () => import('@/app/(main)/music/page'),
+  '/music': () => import('@/components/music/MusicLibrary'),
   '/music/anadir': () => import('@/app/(main)/music/anadir/page'),
   '/playlists': () => import('@/app/(main)/playlists/page'),
   '/cursos': () => import('@/app/(main)/cursos/page'),

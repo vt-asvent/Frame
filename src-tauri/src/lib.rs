@@ -1519,17 +1519,8 @@ pub fn run() {
             media_controls::declare_identity(&app.config().identifier);
             finish_forgetting_embeds(app.handle());
             ordenes::preparar(ordenes::Sistema { descargas: downloads, grabaciones: recordings, abrir: open_file, enlace: open_link, vuelta_de_google: google_answered });
-            comun::almacen::app::abrir(app.path().app_local_data_dir()?.join("datos"));
-            let window = main_window::create(app)?;
-
-            // Lo justo para que quepa en media pantalla de cualquier portátil, sea cual sea el monitor donde se abrió.
-            let _ = window.set_min_size(Some(tauri::LogicalSize::new(540.0, 400.0)));
-            // Tal como se cerró (1.7.3): tamaño, posición, maximizada o
-            // pantalla completa. Nace oculta y aquí se muestra ya colocada.
-            window_state::restore(&window);
-            if let Ok(hwnd) = window.hwnd() {
-                set_titlebar_icon(hwnd.0 as isize);
-            }
+            let theme = comun::almacen::app::abrir(app.path().app_local_data_dir()?.join("datos"));
+            main_window::create(app, theme.as_deref())?;
 
             // Vigilante del borde izquierdo para el vistazo al horario. Nace
             // apagado: lo enciende el frontend cuando hay imagen guardada.
@@ -1583,17 +1574,3 @@ pub fn run() {
         });
 }
 
-/// Icono pequeño de la barra de título (1.7.6): el mismo logo con margen, para que no se vea más grande que el texto
-/// «Frame». La barra de tareas sigue con el del programa, sin margen.
-fn set_titlebar_icon(hwnd: isize) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{CreateIconFromResourceEx, SendMessageW, ICON_SMALL, LR_DEFAULTCOLOR, WM_SETICON};
-    // Windows lee un PNG tal cual, como los que lleva dentro cualquier icono.
-    let png = include_bytes!("../icons/titlebar.png");
-    // SAFETY: los bytes viven lo que el programa, y Windows los copia; 0x30000 es la única versión que hay de este formato.
-    unsafe {
-        let icon = CreateIconFromResourceEx(png.as_ptr(), png.len() as u32, 1, 0x0003_0000, 64, 64, LR_DEFAULTCOLOR);
-        if !icon.is_null() {
-            SendMessageW(hwnd as _, WM_SETICON, ICON_SMALL as usize, icon as isize);
-        }
-    }
-}

@@ -267,6 +267,12 @@ impl Almacen {
         todo
     }
 
+    /// Un texto suelto de una caja.
+    pub fn dato(&self, caja: &str, clave: &str) -> Option<String> {
+        let _turno = self.turno.lock().unwrap();
+        diario::abrir(&self.raiz.join(caja)).ok()?.0.mapa.remove(clave)
+    }
+
     /// Cuántos lotes se han escrito desde que se abrió.
     pub(super) fn lotes(&self) -> u64 {
         self.turno.lock().unwrap().n

@@ -22,6 +22,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tauri::{Manager, Runtime, WebviewWindow, WebviewWindowBuilder};
 
+use crate::window_state;
+
 /// Las ventanas que enseñan la interfaz de Frame y comparten lo guardado (crate `comun`).
 const OWN: &[&str] = &["main", "minitimer", "schedulepeek"];
 
@@ -89,11 +91,37 @@ pub fn frame_window<'a, R: Runtime, M: Manager<R>>(
     comun::almacen::app::con_datos(builder, app, label, OWN)
 }
 
-/// Crea la ventana principal de tauri.conf.json (`"create": false`).
-pub fn create(app: &tauri::App) -> tauri::Result<WebviewWindow> {
+/// Lo que se ve hasta que la página pinta: su mismo fondo (`--background` de globals.css).
+fn backdrop(theme: Option<&str>) -> tauri::webview::Color {
+    match theme {
+        Some("light") => LIGHT,
+        Some("system") if apps_are_light() => LIGHT,
+        _ => DARK, // el de fábrica
+    }
+}
+
+const LIGHT: tauri::webview::Color = tauri::webview::Color(236, 232, 223, 255);
+const DARK: tauri::webview::Color = tauri::webview::Color(27, 27, 29, 255);
+
+/// ¿Tiene Windows las aplicaciones en claro?
+fn apps_are_light() -> bool {
+    use windows_sys::{w, Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD}};
+    let (mut light, mut size) = (1u32, 4u32);
+    // SAFETY: escribe como mucho los cuatro bytes de `light`.
+    unsafe {
+        RegGetValueW(HKEY_CURRENT_USER, w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"), w!("AppsUseLightTheme"), RRF_RT_REG_DWORD, std::ptr::null_mut(), (&raw mut light).cast(), &mut size);
+    }
+    light != 0
+}
+
+/// Crea la ventana principal de tauri.conf.json (`"create": false`). Nace a la vista, como se cerró y con el fondo de la página: encender
+/// el motor web dura medio segundo, y no hay por qué esperarlo sin ver nada. `theme`: el elegido en Frame.
+pub fn create(app: &tauri::App, theme: Option<&str>) -> tauri::Result<WebviewWindow> {
     let config = app.config().app.windows.iter().find(|w| w.label == "main").ok_or(tauri::Error::WindowNotFound)?;
     let build = || {
-        frame_window(WebviewWindowBuilder::from_config(app.handle(), config)?, app.handle(), "main")
+        // El logo de la barra de título lleva margen (1.7.6): si no, se ve más grande que el texto «Frame». La barra de tareas usa el del programa.
+        let builder = WebviewWindowBuilder::from_config(app.handle(), config)?.icon(tauri::include_image!("icons/titlebar.png"))?.background_color(backdrop(theme));
+        frame_window(window_state::as_it_was(builder, app.handle()), app.handle(), "main")
             .on_page_load(|_, _| READY.store(true, Ordering::SeqCst))
             .build()
     };
@@ -126,6 +154,7 @@ pub fn create(app: &tauri::App) -> tauri::Result<WebviewWindow> {
         TUNED.store(false, Ordering::SeqCst);
         build()
     }).inspect(|window| {
+        window_state::settle(window);
         crate::links::listen(window, OWN);
     })
 }
@@ -174,6 +203,10 @@ fn engine_command(command: &str, folder: &Path) -> Option<bool> {
 
 /// ¿Hay ya un motor web con esa carpeta abierta? ¿Lleva el ajuste propio?
 fn engine_in(folder: &Path) -> Option<bool> {
+    // Mientras un motor tiene abierta la carpeta hay en ella un cerrojo, que se va con él: sin cerrojo no hace falta mirar programa a programa.
+    if !folder.join("lockfile").exists() {
+        return None;
+    }
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
@@ -246,6 +279,24 @@ mod tests {
         assert_eq!(engine_command(&line("a", FOLDER, "--type=renderer"), folder), None);
         assert_eq!(engine_command("msedgewebview2.exe --flag", folder), None);
         assert_eq!(data_dir_of(r"x --user-data-dir=C:\sin\comillas --otro"), Some(r"C:\sin\comillas"));
+    }
+
+    #[test]
+    fn the_backdrop_is_the_one_of_the_page() {
+        // `--background: 40 27% 90%;`, el claro y el oscuro, en ese orden.
+        let css = include_str!("../../src/app/globals.css");
+        let of = |line: &str| {
+            let n: Vec<f64> = line.trim_end_matches(';').split_whitespace().map(|p| p.trim_end_matches('%').parse().unwrap()).collect();
+            let (h, s, l) = (n[0], n[1] / 100.0, n[2] / 100.0);
+            let part = |k: f64| {
+                let k = (k + h / 30.0) % 12.0;
+                ((l - s * l.min(1.0 - l) * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0)) * 255.0).round() as u8
+            };
+            tauri::webview::Color(part(0.0), part(8.0), part(4.0), 255)
+        };
+        let page: Vec<_> = css.lines().filter_map(|l| l.trim().strip_prefix("--background: ")).map(of).collect();
+        assert_eq!(page, [LIGHT, DARK]);
+        assert_eq!([backdrop(None), backdrop(Some("dark")), backdrop(Some("light"))], [DARK, DARK, LIGHT]);
     }
 
     #[test]

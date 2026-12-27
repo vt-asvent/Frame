@@ -1,11 +1,10 @@
-import { Suspense } from 'react';
 import { useSearchParams } from '@/lib/navigation';
 import CourseDetailsClient from './CourseDetailsClient';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { BookOpen } from 'lucide-react';
 import { tr } from '@/lib/i18n';
 
-function CourseContent() {
+export default function CoursesPage() {
   const searchParams = useSearchParams();
   const courseId = searchParams.get('id');
 
@@ -30,12 +29,4 @@ function CourseContent() {
   }
 
   return <CourseDetailsClient id={courseId} />;
-}
-
-export default function CoursesPage() {
-  return (
-    <Suspense fallback={<div className="p-8 text-center">{tr('Cargando la asignatura…')}</div>}>
-      <CourseContent />
-    </Suspense>
-  );
 }

@@ -1,11 +1,10 @@
-import { Suspense } from 'react';
 import { useSearchParams } from '@/lib/navigation';
 import PlaylistDetailsClient from './PlaylistDetailsClient';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Music } from 'lucide-react';
 import { tr } from '@/lib/i18n';
 
-function PlaylistContent() {
+export default function PlaylistsPage() {
   const searchParams = useSearchParams();
   const playlistId = searchParams.get('id');
 
@@ -30,12 +29,4 @@ function PlaylistContent() {
   }
 
   return <PlaylistDetailsClient id={playlistId} />;
-}
-
-export default function PlaylistsPage() {
-  return (
-    <Suspense fallback={<div className="p-8 text-center">{tr('Cargando la playlist…')}</div>}>
-      <PlaylistContent />
-    </Suspense>
-  );
 }

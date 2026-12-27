@@ -3,7 +3,7 @@
 //! Los datos viajan dentro de `index.html`, y lo que se guarda vuelve por la misma dirección de la página. Las ventanas de
 //! Frame comparten lo guardado: lo que escribe una se les dice a las demás, como hacía `localStorage`.
 
-use super::{Almacen, Puente, RUTA, VER};
+use super::{Almacen, Puente, EQUIPO, RUTA, VER};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -12,9 +12,11 @@ use tauri::{AppHandle, Manager, Runtime, WebviewWindowBuilder};
 
 static PUENTE: OnceLock<Puente> = OnceLock::new();
 
-/// Una vez, antes de crear ninguna ventana. `datos`: la carpeta de esta app en la que guardar.
-pub fn abrir(datos: PathBuf) {
+/// Una vez, antes de crear ninguna ventana. `datos`: la carpeta de esta app en la que guardar. Devuelve el tema elegido (lib/theme.ts),
+/// para el fondo de la ventana.
+pub fn abrir(datos: PathBuf) -> Option<String> {
     let puente = PUENTE.get_or_init(|| Puente::nuevo(Almacen::abrir(datos)));
+    let tema = puente.almacen().dato(EQUIPO, "frameTheme");
     std::thread::spawn(|| puente.preparar());
     // La copia de cada día, sin estorbar al arranque ni depender de que Frame se cierre.
     std::thread::spawn(|| loop {
@@ -24,6 +26,7 @@ pub fn abrir(datos: PathBuf) {
         }
         std::thread::sleep(Duration::from_secs(3600));
     });
+    tema
 }
 
 /// Al salir, o cuando el sistema se la va a llevar: lo último, al plato del disco.

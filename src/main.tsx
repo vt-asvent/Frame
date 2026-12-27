@@ -1,5 +1,5 @@
 import '@/app/globals.css';
-import React, { lazy, Suspense } from 'react';
+import React, { type ComponentType } from 'react';
 import ReactDOM from 'react-dom/client';
 import { Router } from '@/lib/navigation';
 import { isTauri } from '@tauri-apps/api/core';
@@ -14,14 +14,6 @@ import { startPlatform } from '@/lib/start';
 import { initZoom } from '@/lib/zoom';
 import WaitingForData from '@/components/layout/WaitingForData';
 import TextFieldMenu, { openTextFieldMenu, textFieldAt } from '@/components/layout/TextFieldMenu';
-
-// Cada ventana carga SOLO lo suyo: la flotante de Estudio y el vistazo al
-// horario no necesitan la app entera (ni la nube, ni las interfaces), y la
-// principal arranca leyendo lo justo para pintar Inicio.
-const App = lazy(() => import('./App'));
-const None = () => null;
-const MiniTimerWindow = IS_ANDROID ? None : lazy(() => import('@/components/temporizador/MiniTimerWindow'));
-const SchedulePeekWindow = IS_ANDROID ? None : lazy(() => import('@/components/schedule/SchedulePeekWindow'));
 
 type ErrorInput = Parameters<typeof import('@/lib/error-report').reportError>[0];
 const reportError = (input: ErrorInput) =>
@@ -142,36 +134,42 @@ if (!isMiniTimerWindow && !isSchedulePeekWindow) {
 
 mark('react-montado');
 
+// Cada ventana carga SOLO lo suyo: la flotante de Estudio y el vistazo al
+// horario no necesitan la app entera (ni la nube, ni las interfaces), y la
+// principal arranca leyendo lo justo para pintar Inicio.
+const loadView = (): Promise<{ default: ComponentType }> =>
+  !IS_ANDROID && isMiniTimerWindow
+    ? import('@/components/temporizador/MiniTimerWindow')
+    : !IS_ANDROID && isSchedulePeekWindow
+      ? import('@/components/schedule/SchedulePeekWindow')
+      : import('./App');
+
 /** Raíz suscrita al idioma: al cambiarlo, toda la interfaz se repinta en el
  *  acto (el árbol se crea aquí dentro, así que nada se queda sin repintar). */
-function LangRoot() {
+function LangRoot({ View }: { View: ComponentType }) {
   useLang();
   return (
     // Última línea de defensa: envuelve TODO, contextos incluidos, para que
     // ningún fallo pueda dejar la ventana en blanco y sin explicación.
     <RootErrorBoundary>
-      <Suspense fallback={null}>
-        {isMiniTimerWindow ? (
-          <MiniTimerWindow />
-        ) : isSchedulePeekWindow ? (
-          <SchedulePeekWindow />
-        ) : (
-          <Router>
-            <App />
-          </Router>
-        )}
-      </Suspense>
+      {isMiniTimerWindow || isSchedulePeekWindow ? <View /> : <Router><View /></Router>}
       <TextFieldMenu />
     </RootErrorBoundary>
   );
 }
 
+const root = ReactDOM.createRoot(document.getElementById('root')!);
+const show = (view: React.ReactNode) => root.render(<React.StrictMode>{view}</React.StrictMode>);
+
 // El diccionario del idioma guardado se carga antes del primer pintado: nunca
-// se ve un parpadeo en el otro idioma.
-void Promise.all([prepareLang(), store?.deAntes ? recovered : null, mended]).finally(() => {
-  ReactDOM.createRoot(document.getElementById('root')!).render(
-    <React.StrictMode>
-      {locked || missing ? <WaitingForData store={store} /> : <LangRoot />}
-    </React.StrictMode>
-  );
-});
+// se ve un parpadeo en el otro idioma. Y la interfaz antes de montarla: con
+// `lazy`, React pone antes un hueco vacío y no lo cambia hasta 300 ms después.
+void Promise.all([prepareLang(), store?.deAntes ? recovered : null, mended])
+  .catch(() => undefined)
+  .then(() => {
+    if (locked || missing) return show(<WaitingForData store={store} />);
+    return loadView().then(
+      ({ default: View }) => show(<LangRoot View={View} />),
+      (error) => show(<LangRoot View={() => { throw error; }} />)
+    );
+  });

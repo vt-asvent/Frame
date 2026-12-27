@@ -18,9 +18,9 @@
         "title": "Frame",
         "width": 1280,
         "height": 800,
+        "minWidth": 540,
+        "minHeight": 400,
         "resizable": true,
-        "center": true,
-        "visible": false,
         "dragDropEnabled": false
       }
     ],

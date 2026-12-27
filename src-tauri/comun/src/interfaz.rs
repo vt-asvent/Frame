@@ -66,6 +66,12 @@ impl Paquete {
         (datos.len() == entero).then_some(datos)
     }
 
+    /// Deja abierto el bloque del arranque, que es el primero: el motor web tarda en encenderse más de lo que esto dura.
+    fn adelantar(&self) {
+        let del_primero = self.indice.lines().find_map(|linea| linea.strip_prefix("0 ")?.splitn(3, ' ').nth(2));
+        let _ = del_primero.and_then(|nombre| self.leer(nombre));
+    }
+
     pub fn leer(&self, nombre: &str) -> Option<Cow<'static, [u8]>> {
         let (bloque, desde, bytes) = self.sitio(nombre)?;
         let Some(bloque) = bloque else {
@@ -141,5 +147,7 @@ pub fn poner<R: Runtime>(context: &mut Context<R>, bytes: &'static [u8]) {
         }
     }
     let html = context.set_assets(Box::new(Nada));
-    context.set_assets(Box::new(Interfaz { paquete: Paquete::new(bytes), html }));
+    let paquete = Paquete::new(bytes);
+    std::thread::spawn(move || paquete.adelantar());
+    context.set_assets(Box::new(Interfaz { paquete, html }));
 }

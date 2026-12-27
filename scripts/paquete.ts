@@ -38,6 +38,19 @@ export function paquete(): Plugin {
       };
       for (const chunk of Object.values(bundle)) if (chunk.type === 'chunk' && (chunk.isEntry || chunk.name === 'App')) visit(chunk.fileName);
     },
+    /** Todo eso se pide de una vez con la página. Si no, cada trozo espera al que lo nombra, y son tres viajes de ida y vuelta. Las
+     *  ventanas pequeñas (la flotante de Estudio y el vistazo al horario) no lo necesitan. */
+    transformIndexHtml: {
+      order: 'post',
+      handler: () => {
+        const files = [...first].filter((name) => name.endsWith('.js')).map((name) => `/${name}`);
+        return [{
+          tag: 'script',
+          children: `if((window.__TAURI_INTERNALS__?.metadata?.currentWebview?.label??'main')==='main')for(const href of ${JSON.stringify(files)})document.head.append(Object.assign(document.createElement('link'),{rel:'modulepreload',href}))`,
+          injectTo: 'head-prepend',
+        }];
+      },
+    },
     closeBundle() {
       if (first.size === 0) return; // la compilación falló antes
       const dist = path.join(root, 'dist');
@@ -48,7 +61,7 @@ export function paquete(): Plugin {
         .filter((name) => name !== 'index.html' && statSync(path.join(dist, name)).isFile())
         // Los parecidos, seguidos.
         .sort((a, b) => path.extname(a).localeCompare(path.extname(b)) || a.localeCompare(b));
-      const blocks = [...new Set(names.map(blockOf))].filter((block) => block !== '-').sort();
+      const blocks = ['inicio', ...new Set(names.map(blockOf).filter((block) => block !== '-' && block !== 'inicio').sort())];
       const lines: string[] = [];
       const parts: Buffer[] = [];
       const pack = (block: string, index: string): Buffer => {

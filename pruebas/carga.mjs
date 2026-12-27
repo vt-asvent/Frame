@@ -20,7 +20,8 @@ const datos = {
   songs: Array.from({ length: N.canciones }, (_, i) => ({ id: `s${i}`, title: `Canción ${i}`, artist: `Artista ${i % 300}`, album: `Álbum ${i % 700}`, fileName: `Cancion ${i}.mp3`, seq: i, duration: 200, owner: YO, isFavorite: i % 9 === 0 })),
   playlists: Array.from({ length: 12 }, (_, p) => ({ id: `p${p}`, name: `Lista ${p}`, order: p, songIds: Array.from({ length: p ? 80 : 1000 }, (_, i) => `s${(i * 7 + p) % N.canciones}`), createdAt: dia(p).toISOString() })),
 };
-const VIGIA = `window.__largas = []; new PerformanceObserver((l) => l.getEntries().forEach((e) => window.__largas.push([Math.round(e.startTime), Math.round(e.duration)]))).observe({ type: 'longtask', buffered: true });`;
+const VIGIA = `window.__largas = []; new PerformanceObserver((l) => l.getEntries().forEach((e) => window.__largas.push([Math.round(e.startTime), Math.round(e.duration)]))).observe({ type: 'longtask', buffered: true });
+  new MutationObserver((_, o) => { if (document.querySelector('main')) { window.__vista = performance.now(); o.disconnect(); } }).observe(document, { childList: true, subtree: true });`;
 const t0 = Date.now();
 const app = await abrirApp(datos, { antes: VIGIA });
 /** Los topes son los de esta laptop en calma. Si ahora va más lenta (otros programas, el calor), suben lo mismo que tarda de más un
@@ -46,6 +47,10 @@ try {
   await espera(2500);
   const largas = await app.ev(`window.__largas`);
   mirar(`abrir: ${largas.reduce((a, [, d]) => a + d, 0)} ms ocupada, la vez más larga ${Math.max(0, ...largas.map(([, d]) => d))}`, Math.max(0, ...largas.map(([, d]) => d)) <= 900);
+  // React retiene 300 ms lo que llega detrás de un hueco vacío: la interfaz se monta ya cargada (main.tsx).
+  const hueco = await app.ev(`(() => { const cargada = Math.max(...performance.getEntriesByType('resource').filter((r) => /\\/App-/.test(r.name)).map((r) => r.responseEnd)); return Math.round(window.__vista - cargada - window.__largas.filter(([t]) => t >= cargada && t < window.__vista).reduce((a, [, d]) => a + d, 0)); })()`);
+  await calibrar();
+  mirar(`abrir: ${hueco} ms de brazos cruzados con la interfaz ya cargada`, hueco < 100 + 30 * lenta);
   for (const ruta of ['/tareas', '/habitos', '/temporizador', '/calendario', '/cursos', '/music', '/playlists?id=p0', '/settings', '/']) await mide(`ir a ${ruta}`, () => app.ev(`location.hash = '#${ruta}'`), 500);
   await app.ve('/music');
   await mide('marcar un corazón', () => app.ev(`[...document.querySelectorAll('.cursor-pointer')][0]?.click()`).then(() => espera(600)).then(() => app.ev(`document.querySelector('button[title="Favorita"]')?.click()`)), 120);
