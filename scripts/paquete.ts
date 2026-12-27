@@ -18,7 +18,7 @@ import type { Plugin } from 'vite';
 // index.html no entra: Tauri lo prepara (política de seguridad) y lo guarda él, solo.
 // ============================================================
 
-const AS_IS = /\.(webp|woff2|webm|ogg)$/;
+const AS_IS = /\.(avif|webp|woff2|webm|ogg)$/;
 
 export function paquete(): Plugin {
   let root = '';

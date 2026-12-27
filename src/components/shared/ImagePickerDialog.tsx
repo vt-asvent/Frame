@@ -11,6 +11,7 @@ import type { ImageSource } from '@/lib/image-refs';
 import {
   NATIVE_PICTURE_CATEGORIES,
   nativePictureToDataUrl,
+  pictureFile,
   type NativePictureCategory,
 } from '@/lib/native-pictures';
 import { EchoHeader } from '@/components/shared/EchoWord';
@@ -160,7 +161,7 @@ export default function ImagePickerDialog({
                 )}
               >
                 <img
-                  src={pic.src}
+                  src={pictureFile(pic.src)}
                   alt={pic.label}
                   loading="lazy"
                   // `decoding="async"`: la tablet descomprime la imagen sin

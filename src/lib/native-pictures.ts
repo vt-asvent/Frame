@@ -1,10 +1,14 @@
 import { tr } from '@/lib/i18n';
 
 // ============================================================
-// Galería de imágenes NATIVA de Frame (89 imágenes desde la 1.6.4): WebP de
-// hasta 1280 px en `public/native_pictures/<categoría>/`, empaquetadas con la
-// app. Este manifiesto es la única fuente de verdad de qué hay en cada
-// categoría — si se agregan imágenes, se registran aquí.
+// Galería de imágenes NATIVA de Frame (89 imágenes desde la 1.6.4): de hasta
+// 1280 px en `public/native_pictures/<categoría>/`, empaquetadas con la app.
+// Este manifiesto es la única fuente de verdad de qué hay en cada categoría —
+// si se agregan imágenes, se registran aquí.
+//
+// El nombre de una foto acaba siempre en `.webp`: así la llaman lo guardado,
+// la nube y las versiones anteriores. El archivo es AVIF, que a igual imagen
+// pesa una quinta parte menos (`pictureFile`).
 // ============================================================
 
 interface NativePicture {
@@ -144,10 +148,16 @@ export const NATIVE_PICTURE_CATEGORIES: NativePictureCategory[] = [
   },
 ];
 
+/** Las que no ganan nada en AVIF. */
+const AS_NAMED = new Set([`${base}/espacio/cumbre-estrellada.webp`, `${base}/espacio/nubes-y-estrellas.webp`]);
+
+/** El archivo de una foto de la galería, a partir de su nombre. */
+export const pictureFile = (src: string): string => (AS_NAMED.has(src) ? src : src.replace(/\.webp$/, '.avif'));
+
 /** Convierte un asset nativo a data-URL: así la imagen elegida se guarda
  *  igual que una subida por el usuario (IndexedDB) y sobrevive a respaldos. */
 export async function nativePictureToDataUrl(src: string): Promise<string> {
-  const response = await fetch(src);
+  const response = await fetch(pictureFile(src));
   // Sin esta comprobación, una ruta inexistente guardaba como "imagen" la
   // página de error del servidor.
   if (!response.ok) throw new Error(tr('La imagen no está disponible.'));

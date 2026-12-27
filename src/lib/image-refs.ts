@@ -1,7 +1,7 @@
 import { IS_ANDROID } from '@/lib/platform';
 import { deleteImage, imageRecord, saveImage, tagOf } from '@/data/images';
 import { fingerprint } from '@/lib/profile-scope';
-import { nativePictureToDataUrl } from '@/lib/native-pictures';
+import { nativePictureToDataUrl, pictureFile } from '@/lib/native-pictures';
 import { CLOUD_APPLIED_EVENT } from '@/lib/supabase/sync';
 import { logNotification } from '@/lib/notification-log';
 import { inBothLangs, tr } from '@/lib/i18n';
@@ -117,7 +117,7 @@ async function renderRecipe(ref: ImageRef): Promise<string | null> {
     const element = new Image();
     element.onload = () => resolve(element);
     element.onerror = () => resolve(null);
-    element.src = ref.src!;
+    element.src = pictureFile(ref.src!);
   });
   if (!image) return null;
   const [x, y, w, h] = ref.crop;

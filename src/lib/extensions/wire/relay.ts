@@ -1776,7 +1776,7 @@ async function send(
     blob = ref ? await readFile('imagen', ref.id, inv.uid).catch(() => null) : null;
     if (!ref || !blob) return null;
     const entity = entityOfImage(inv.uid, ref.id);
-    name = safeName(`${tr('Imagen')} · ${entity?.name ?? ref.id}`) + (blob.type === 'image/png' ? '.png' : blob.type === 'image/webp' ? '.webp' : '.jpg');
+    name = safeName(`${tr('Imagen')} · ${entity?.name ?? ref.id}`) + (/^image\/(png|webp|avif)$/.test(blob.type) ? `.${blob.type.slice(6)}` : '.jpg');
   } else {
     const n = inv.noteFiles.get(job.key);
     blob = n ? await readFile('documento', n.id, inv.uid, n.fileName).catch(() => null) : null;
