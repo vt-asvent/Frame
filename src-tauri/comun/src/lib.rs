@@ -6,6 +6,7 @@
 pub mod almacen;
 pub mod disco;
 pub mod fallo;
+pub mod guardas;
 #[cfg(feature = "app")]
 pub mod interfaz;
 #[cfg(feature = "app")]

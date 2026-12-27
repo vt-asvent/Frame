@@ -306,7 +306,7 @@ async function authorizeOnce({ scopes, prompt, loginHint, offline }: AuthorizeOp
     });
 
     // La escucha, ANTES de abrir nada. Quince minutos: crear una cuenta de Google nueva lleva su tiempo.
-    const waiter = invoke<Record<string, string>>('oauth_wait_callback', { port, timeoutSecs: 900 });
+    const waiter = invoke<Record<string, string>>('oauth_wait_callback', { port, state, timeoutSecs: 900 });
     const busy = await Promise.race([waiter.then(() => null, String), sleep(250).then(() => null)]);
     if (busy) {
       lastError = busy;
