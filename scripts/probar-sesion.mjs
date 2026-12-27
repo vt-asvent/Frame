@@ -273,6 +273,7 @@ function device({ seed = {}, quota = Infinity } = {}) {
     clearInterval,
     queueMicrotask,
     crypto: globalThis.crypto,
+    Date: globalThis.Date, // el de la prueba (pruebas/reloj.mjs), y no el que trae cada equipo de mentira
     TextEncoder,
     TextDecoder,
     btoa,
