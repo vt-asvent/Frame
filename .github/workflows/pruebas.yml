@@ -62,5 +62,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
+      # En Windows, también la sincronización de archivos: doscientas historias al azar de entre dos y diez equipos.
       - run: cargo test --release
         working-directory: src-tauri/comun
+        env: { HISTORIAS: 200 }

@@ -32,9 +32,6 @@ import {
 import { EXTENSION_PANELS, ThirdPartyPanel } from '@/components/extensions/extension-panels';
 import { errorText, tr } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import { markWireJustInstalled, WireSection } from '@/components/extensions/wire/WireViews';
-import { DevicesCard } from '@/components/settings/DevicesCard';
-import { WIRE } from '@/lib/extensions/wire/relay';
 import { useCatalog } from '@/lib/extensions/remote-catalog';
 import { easedMask } from '@/lib/eased-fade';
 
@@ -61,8 +58,7 @@ const PREVIEWS: Record<string, string> = Object.fromEntries(
 //   instalada abre la aceptación de permisos.
 // - Tocar la tarjeta abre su propia interfaz (1.8.0, como la de una
 //   asignatura: oculta el resto): el logo grande con lo básico al lado y,
-//   debajo, lo suyo (el funcionamiento en vivo de Wire, las opciones de
-//   Animaciones…), sus permisos y desinstalar.
+//   debajo, lo suyo, sus permisos y desinstalar.
 // - Lo que aporta una extensión activa vive en su sitio natural (Descargar en
 //   Música, la Biblioteca en la barra lateral), no aquí.
 // - La Biblioteca (1.9.4) no pasa por el recuadro de permisos: al activarla
@@ -201,7 +197,6 @@ export default function ExtensionsCenter() {
       toast({ variant: 'destructive', title: tr('No se pudo guardar'), description: tr('No hay espacio en el equipo para guardarlo.') });
       return;
     }
-    if (pending.manifest.id === WIRE && !pending.previous) markWireJustInstalled();
     toast({
       title: pending.previous ? tr('{name} actualizada', { name: pending.manifest.name }) : tr('{name} instalada', { name: pending.manifest.name }),
     });
@@ -292,7 +287,7 @@ export default function ExtensionsCenter() {
           <AlertDialogHeader>
             <AlertDialogTitle>{tr('¿Desinstalar {name}?', { name: removing ? manifestOf(removing)?.name ?? '' : '' })}</AlertDialogTitle>
             <AlertDialogDescription>
-              {tr('Se borra todo lo que guardó en este equipo: sus ajustes, la carpeta elegida y sus llaves. Lo que trajo a Frame (tareas, fechas, canciones) se queda. Puedes volver a instalarla cuando quieras.')}
+              {tr('Se borra todo lo que guardó en este equipo: sus ajustes, la carpeta elegida y sus llaves. Lo que trajo a Frame (las canciones) se queda. Puedes volver a instalarla cuando quieras.')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -442,17 +437,12 @@ function ExtensionPage({ row, onBack, onToggle, onRemove }: { row: Row; onBack: 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <section className="min-w-0 space-y-4">
           {on && Panel ? (
-            <>
-              <Panel id={row.id} manifest={manifest} />
-              {row.id === WIRE && <WireSection />}
-            </>
+            <Panel id={row.id} manifest={manifest} />
           ) : (
             <p className="rounded-xl border border-dashed border-border/60 p-6 text-center text-sm text-muted-foreground">
               {entry ? tr('Desactivada: no hace nada y conserva sus ajustes.') : tr('Actívala para instalarla; antes verás los permisos que pide.')}
             </p>
           )}
-          {/* Los equipos de la cuenta y su sincronización (1.9.9: aquí y no en Ajustes). */}
-          {row.id === WIRE && <DevicesCard />}
         </section>
 
         <aside className="space-y-3 self-start rounded-xl border border-border/60 bg-card p-4">

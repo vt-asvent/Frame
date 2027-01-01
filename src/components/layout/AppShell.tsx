@@ -2,9 +2,8 @@ import { lazy, Suspense, useEffect, useState, useSyncExternalStore, type ReactNo
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { ChevronRight, ChevronUp, Music } from 'lucide-react';
 import ReconnectDialog from '@/components/auth/ReconnectDialog';
-import AppBackdrop from '@/components/extensions/animaciones/Backdrops';
+import AppBackground from '@/components/extensions/background/AppBackground';
 import IaRuntime from '@/components/extensions/ia/IaRuntime';
-import WireRuntime from '@/components/extensions/wire/WireRuntime';
 import AppCloseGuard from '@/components/layout/AppCloseGuard';
 import BootReport from '@/components/layout/BootReport';
 import ConnectionNotice from '@/components/layout/ConnectionNotice';
@@ -15,6 +14,7 @@ import { SidebarContent } from '@/components/layout/SidebarContent';
 import MusicDownloadsRuntime from '@/components/music/MusicDownloadsRuntime';
 import MusicPlayer from '@/components/music/MusicPlayer';
 import SyncIssuesDialog from '@/components/sync/SyncIssuesDialog';
+import { SyncFilesOffer } from '@/components/settings/SyncFilesCard';
 import StudyVideoHost from '@/components/temporizador/StudyVideoHost';
 import { Button } from '@/components/ui/button';
 import { useCourse } from '@/context/CourseContext';
@@ -267,12 +267,12 @@ export default function AppShell({ children, userProfile }: { children: ReactNod
   const [lacksTerms] = useState(() => !!userProfile && !hasAccepted(userProfile.id));
 
   return (
-    // El color de fondo lo pone <body>: liso (1.6.8, Diego), salvo que la extensión Animaciones pinte detrás. En
-    // Android la altura real la fija #root, que ya descuenta las barras del sistema.
+    // El color de fondo lo pone <body>: liso (1.6.8, Diego), salvo que la persona ponga detrás su imagen. En Android la
+    // altura real la fija #root, que ya descuenta las barras del sistema.
     <div className="relative flex h-screen text-foreground android:h-full">
-      <AppBackdrop />
-      {/* La franja de la barra de estado lleva el color de la cabecera; sin ella, los fondos de Animaciones asomaban
-          por encima de Frame (2.0.2). Donde Android no dibuja debajo de esa barra, no ocupa nada. */}
+      <AppBackground />
+      {/* La franja de la barra de estado lleva el color de la cabecera (2.0.2). Donde Android no dibuja debajo de esa
+          barra, no ocupa nada. */}
       {IS_ANDROID && <div aria-hidden className="pointer-events-none fixed inset-x-0 top-0 z-30 bg-background" style={{ height: 'var(--safe-top, 0px)' }} />}
       <Sidebar userProfile={userProfile} />
       <NavPanel userProfile={userProfile} />
@@ -286,7 +286,7 @@ export default function AppShell({ children, userProfile }: { children: ReactNod
         {hasAccount && <ConnectionNotice uid={userProfile.id} />}
         <div className="flex-1 flex flex-col min-h-0">
           {/* `relative` envuelve SOLO el área con scroll, siempre por encima del reproductor de música.
-              `data-frame-content`: aquí va la imagen de fondo de Animaciones (1.8.0). */}
+              `data-frame-content`: aquí va la imagen de fondo de la persona (AppBackground). */}
           <div data-frame-content className="relative flex min-h-0 flex-1 flex-col">
             <div className="flex-1 overflow-y-auto">
               {/* h-full: las interfaces incrustadas (Calendario, Gmail, YouTube, Drive) se centran verticalmente en el
@@ -317,10 +317,11 @@ export default function AppShell({ children, userProfile }: { children: ReactNod
           reserva el hueco). */}
       <StudyVideoHost />
 
-      {/* Lo que sigue en marcha aunque se cambie de interfaz: Wire (música, imágenes propias y adjuntos entre los
-          equipos de la cuenta), la cola de «Añadir música» y, en la computadora, el puente con las IA y la despedida
-          al cerrar. */}
-      {(hasAccount || !IS_ANDROID) && <WireRuntime />}
+      {/* En otro dispositivo de la cuenta se sincronizan los archivos, y en este no: se ofrece una vez. */}
+      {hasAccount && <SyncFilesOffer userProfile={userProfile} />}
+
+      {/* Lo que sigue en marcha aunque se cambie de interfaz: la cola de «Añadir música» y, en la computadora, el puente
+          con las IA y la despedida al cerrar. */}
       {(hasAccount || !IS_ANDROID) && <MusicDownloadsRuntime />}
       {!IS_ANDROID && <IaRuntime />}
       {!IS_ANDROID && <AppCloseGuard />}

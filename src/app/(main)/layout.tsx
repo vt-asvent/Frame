@@ -48,7 +48,8 @@ import { startSyncCheck } from '@/lib/sync-check';
 import { startRecordingsSweep } from '@/lib/recordings-sync';
 import { startDevices } from '@/lib/devices';
 import { resetSyncStatus } from '@/lib/sync-status';
-import { startImageSync } from '@/lib/image-sync';
+import { startImageRestore } from '@/lib/image-sync';
+import { startSyncFiles } from '@/lib/sync-files';
 import { clearSessionLost, markSessionLost } from '@/lib/connection-status';
 import { startSessionGuard } from '@/lib/supabase/session-guard';
 import { consumeIntentionalSignOut, uploadUsername, waitingUsername } from '@/lib/supabase/auth';
@@ -118,8 +119,8 @@ function MainApp({ children, userProfile }: { children: ReactNode; userProfile: 
     // En vivo: sube al cambiar algo, avisa a los otros dispositivos por
     // Realtime y baja en cuanto ellos avisan (lib/supabase/live-sync.ts).
     const stopLiveSync = startLiveSync(uid);
-    // Y las imágenes de la cuenta (foto de perfil, horario): lib/image-sync.ts.
-    const stopImageSync = startImageSync(uid);
+    // Las fotos que subió una versión anterior, si aquí faltan: lib/image-sync.ts.
+    const stopImageRestore = startImageRestore(uid);
     // 1.6.8: las de asignaturas, colecciones y playlists por referencia; los
     // ajustes que siguen a la cuenta (idioma, proporción, ciudad del clima); y
     // el verificador de lo que no está sincronizado (la campana).
@@ -134,7 +135,7 @@ function MainApp({ children, userProfile }: { children: ReactNode; userProfile: 
 
     return () => {
       stopLiveSync();
-      stopImageSync();
+      stopImageRestore();
       stopImageRefs();
       stopSettings();
       stopSyncCheck();
@@ -148,6 +149,10 @@ function MainApp({ children, userProfile }: { children: ReactNode; userProfile: 
       if (storedSessionUserId() === uid) void pushToCloud(uid);
     };
   }, [syncUid]);
+
+  // «Sincronizar datos»: los archivos, por el Google Drive de la persona (lib/sync-files.ts).
+  const email = userProfile.email ?? '';
+  useEffect(() => (syncUid && email ? startSyncFiles(syncUid, email) : undefined), [syncUid, email]);
 
   /** `resumed`: sigue abierta, y su rastro en el disco es el de ahora. */
   const handleSessionHandled = (resumed: boolean) => {

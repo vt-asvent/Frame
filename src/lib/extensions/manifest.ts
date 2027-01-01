@@ -8,9 +8,8 @@ import { tr } from '@/lib/i18n';
 // Las de TERCEROS son solo datos: Frame lee su manifiesto y NUNCA ejecuta
 // código suyo dentro de la app. Lo que una extensión de terceros puede aportar
 // está cerrado en `contributes`: una fuente de música (la página de un
-// programa que corre en este mismo equipo) o un «mod» de apariencia (colores,
-// una imagen de fondo, parámetros de una animación de Frame). Si pide algo que
-// Frame no entiende, no se instala.
+// programa que corre en este mismo equipo). Si pide algo que Frame no
+// entiende, no se instala.
 //
 // Los permisos se muestran y se aceptan al instalar; lo que aporta una
 // extensión exige los permisos que necesita (una fuente de música, por
@@ -38,11 +37,6 @@ import { tr } from '@/lib/i18n';
 //         "args": ["--tray"],
 //         "minVersion": "1.2.0"
 //       }
-//     },
-//     "appearance": {                       // permiso «appearance»
-//       "accent": { "name": "Menta", "light": "#2F8F6B", "dark": "#8FD3B6" },
-//       "background": { "name": "Mi fondo", "image": "data:image/webp;base64,…", "dim": 0.6 },
-//       "animation": { "name": "Constelación lenta", "base": "constelacion", "params": { "speed": 0.5 } }
 //     }
 //   }
 // }
@@ -51,38 +45,20 @@ import { tr } from '@/lib/i18n';
 export const MANIFEST_FORMAT = 1;
 /** Un manifiesto es texto corto: más que esto no es un manifiesto. */
 const MAX_MANIFEST_BYTES = 64 * 1024;
-/** Con una imagen de fondo dentro (data URI), hasta esto. */
-const MAX_MOD_BYTES = 4 * 1024 * 1024;
 
 export type PermissionId =
-  | 'tasks.write'
-  | 'calendar.write'
   | 'music.write'
-  | 'music.read'
   | 'files.pick'
   | 'local.app'
-  | 'google.drive'
   | 'data.read'
   | 'data.write'
   | 'appearance'
   | 'school.account';
 
 export const PERMISSIONS: Record<PermissionId, { title: () => string; detail: () => string }> = {
-  'tasks.write': {
-    title: () => tr('Crear tareas'),
-    detail: () => tr('Añade tareas a tu lista. No cambia ni borra las que ya tienes.'),
-  },
-  'calendar.write': {
-    title: () => tr('Añadir fechas al calendario'),
-    detail: () => tr('Crea fechas en tu calendario de Frame.'),
-  },
   'music.write': {
     title: () => tr('Añadir canciones'),
     detail: () => tr('Copia canciones a tu biblioteca de Música.'),
-  },
-  'music.read': {
-    title: () => tr('Leer tu música y tus archivos'),
-    detail: () => tr('Usa tus canciones y adjuntos para llevarlos a tus otros equipos.'),
   },
   'files.pick': {
     title: () => tr('Leer lo que tú elijas'),
@@ -91,10 +67,6 @@ export const PERMISSIONS: Record<PermissionId, { title: () => string; detail: ()
   'local.app': {
     title: () => tr('Mostrar un programa de este equipo'),
     detail: () => tr('Muestra dentro de Frame la página de un programa que tienes abierto aquí. Ese programa no ve tus datos de Frame.'),
-  },
-  'google.drive': {
-    title: () => tr('Google Drive'),
-    detail: () => tr('Solo los archivos que crea Frame en tu Drive: no ve ni toca los demás.'),
   },
   'data.read': {
     title: () => tr('Leer tus datos de estudio'),
@@ -106,7 +78,7 @@ export const PERMISSIONS: Record<PermissionId, { title: () => string; detail: ()
   },
   appearance: {
     title: () => tr('Cambiar el aspecto de Frame'),
-    detail: () => tr('Añade colores, fondos o animaciones que tú eliges en Ajustes. No toca tus datos.'),
+    detail: () => tr('Pone detrás del contenido la imagen que tú elijas. No toca tus datos.'),
   },
   'school.account': {
     title: () => tr('Tu correo institucional'),
@@ -169,21 +141,8 @@ function extensionApp(value: unknown): ExtensionApp | null {
 const MUSIC_ENGINES = ['yt-mp3/1'] as const;
 type MusicEngine = (typeof MUSIC_ENGINES)[number];
 
-/** Animaciones de Frame que un mod puede variar (extensión Animaciones). */
-const ANIMATION_BASES = ['constelacion', 'olas', 'aurora', 'matrix', 'mosaico', 'boreal', 'tipoaurora'] as const;
-export type AnimationBase = (typeof ANIMATION_BASES)[number];
-
-export interface AppearanceContribution {
-  accent?: { name: string; light: string; dark: string };
-  /** Imagen como data URI (png, jpeg o webp); `dim` (0–0,9) la vela para que el texto se lea. */
-  background?: { name: string; image: string; dim: number };
-  /** Una variante de una animación de Frame: solo números y colores. */
-  animation?: { name: string; base: AnimationBase; params: Record<string, number | string> };
-}
-
 export interface ExtensionContributions {
   musicSource?: MusicSourceContribution;
-  appearance?: AppearanceContribution;
 }
 
 export interface ExtensionManifest {
@@ -204,18 +163,8 @@ const EXTENSION_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*){1,
 const RESERVED_PREFIXES = ['frame.', 'asvent.'];
 const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 
-/** Lo que cada aportación necesita que el manifiesto pida. */
-const NEEDS: Record<keyof ExtensionContributions, PermissionId[]> = {
-  musicSource: ['music.write', 'files.pick', 'local.app'],
-  appearance: ['appearance'],
-};
-
-/** Permisos que una extensión de terceros puede pedir (el resto son de las oficiales). */
-const THIRD_PARTY_PERMISSIONS = new Set<PermissionId>(['music.write', 'files.pick', 'local.app', 'appearance']);
-
-const HEX = /^#[0-9a-fA-F]{6}$/;
-const IMAGE_DATA = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
-const PARAM_KEY = /^[a-zA-Z][a-zA-Z0-9]{0,23}$/;
+/** Los permisos que necesita una fuente de música: los únicos que puede pedir una extensión de terceros. */
+const THIRD_PARTY_PERMISSIONS: PermissionId[] = ['music.write', 'files.pick', 'local.app'];
 
 type ManifestResult = { ok: true; manifest: ExtensionManifest } | { ok: false; error: string };
 
@@ -257,60 +206,12 @@ function folderHint(raw: unknown): FolderHint | null | undefined {
   return { base, path: clean };
 }
 
-function appearance(raw: unknown): AppearanceContribution | string {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return tr('«appearance» no es válido.');
-  const a = raw as Record<string, unknown>;
-  const other = Object.keys(a).filter((key) => !['accent', 'background', 'animation'].includes(key));
-  if (other.length > 0) return tr('La extensión aporta cosas que esta versión de Frame no sabe usar: {fields}.', { fields: other.join(', ') });
-  const out: AppearanceContribution = {};
-  if (a.accent !== undefined) {
-    const c = a.accent as Record<string, unknown> | null;
-    const name = text(c?.name, 30);
-    if (!c || !name || typeof c.light !== 'string' || !HEX.test(c.light) || typeof c.dark !== 'string' || !HEX.test(c.dark)) {
-      return tr('El color del mod necesita nombre y dos tonos, «light» y «dark», como #2F8F6B.');
-    }
-    out.accent = { name, light: c.light.toUpperCase(), dark: c.dark.toUpperCase() };
-  }
-  if (a.background !== undefined) {
-    const b = a.background as Record<string, unknown> | null;
-    const name = text(b?.name, 30);
-    if (!b || !name || typeof b.image !== 'string' || !IMAGE_DATA.test(b.image)) {
-      return tr('El fondo del mod necesita nombre y una imagen PNG, JPEG o WebP incrustada (data:image/…;base64).');
-    }
-    const dim = b.dim === undefined ? 0.5 : Number(b.dim);
-    if (!Number.isFinite(dim) || dim < 0 || dim > 0.9) return tr('«dim» del fondo debe ir de 0 a 0,9.');
-    out.background = { name, image: b.image, dim };
-  }
-  if (a.animation !== undefined) {
-    const n = a.animation as Record<string, unknown> | null;
-    const name = text(n?.name, 30);
-    if (!n || !name || !(ANIMATION_BASES as readonly string[]).includes(String(n.base))) {
-      return tr('La animación del mod necesita nombre y una base de Frame: {bases}.', { bases: ANIMATION_BASES.join(', ') });
-    }
-    const params: Record<string, number | string> = {};
-    if (n.params !== undefined) {
-      if (!n.params || typeof n.params !== 'object' || Array.isArray(n.params)) return tr('Los parámetros de la animación no son válidos.');
-      const entries = Object.entries(n.params as Record<string, unknown>);
-      if (entries.length > 12) return tr('La animación admite 12 parámetros como mucho.');
-      for (const [key, value] of entries) {
-        if (!PARAM_KEY.test(key)) return tr('Parámetro de animación no válido: {key}.', { key });
-        if (typeof value === 'number' && Number.isFinite(value)) params[key] = value;
-        else if (typeof value === 'string' && HEX.test(value)) params[key] = value.toUpperCase();
-        else return tr('Los parámetros de la animación solo pueden ser números o colores (#RRGGBB).');
-      }
-    }
-    out.animation = { name, base: n.base as AnimationBase, params };
-  }
-  if (!out.accent && !out.background && !out.animation) return tr('«appearance» está vacío.');
-  return out;
-}
-
 /**
  * Valida un manifiesto de TERCEROS (el de un archivo). Devuelve un error
  * claro, en el idioma de Frame, si algo no cuadra.
  */
 export function parseManifest(raw: string): ManifestResult {
-  if (raw.length > MAX_MOD_BYTES) return fail(tr('El archivo es demasiado grande para ser una extensión (4 MB como mucho).'));
+  if (raw.length > MAX_MANIFEST_BYTES) return fail(tr('El archivo es demasiado grande para ser una extensión.'));
   let data: unknown;
   try {
     data = JSON.parse(raw.replace(/^﻿/, ''));
@@ -356,7 +257,7 @@ export function parseManifest(raw: string): ManifestResult {
 
   if (!Array.isArray(m.permissions)) return fail(tr('Falta la lista de permisos («permissions»).'));
   const permissions = [...new Set(m.permissions)] as PermissionId[];
-  const strange = permissions.filter((p) => !THIRD_PARTY_PERMISSIONS.has(p));
+  const strange = permissions.filter((p) => !THIRD_PARTY_PERMISSIONS.includes(p));
   if (strange.length > 0) {
     return fail(tr('La extensión pide permisos que Frame no da a extensiones de terceros: {permissions}.', { permissions: strange.join(', ') }));
   }
@@ -367,7 +268,7 @@ export function parseManifest(raw: string): ManifestResult {
       return fail(tr('«contributes» no es válido.'));
     }
     const c = m.contributes as Record<string, unknown>;
-    const other = Object.keys(c).filter((key) => key !== 'musicSource' && key !== 'appearance');
+    const other = Object.keys(c).filter((key) => key !== 'musicSource');
     if (other.length > 0) return fail(tr('La extensión aporta cosas que esta versión de Frame no sabe usar: {fields}.', { fields: other.join(', ') }));
     if (c.musicSource !== undefined) {
       const s = c.musicSource as Record<string, unknown> | null;
@@ -396,24 +297,10 @@ export function parseManifest(raw: string): ManifestResult {
         ...(app ? { app } : {}),
       };
     }
-    if (c.appearance !== undefined) {
-      const look = appearance(c.appearance);
-      if (typeof look === 'string') return fail(look);
-      contributes.appearance = look;
-    }
   }
-  if (!contributes.musicSource && !contributes.appearance) return fail(tr('La extensión no aporta nada que Frame sepa usar.'));
-  // Sin imagen de fondo, un manifiesto es texto corto.
-  if (!contributes.appearance?.background && raw.length > MAX_MANIFEST_BYTES) {
-    return fail(tr('El archivo es demasiado grande para ser una extensión.'));
-  }
-  for (const [kind, needs] of Object.entries(NEEDS) as [keyof ExtensionContributions, PermissionId[]][]) {
-    if (!contributes[kind]) continue;
-    const missing = needs.filter((p) => !permissions.includes(p));
-    if (missing.length > 0) {
-      return fail(tr('A la extensión le faltan permisos para lo que aporta: {permissions}.', { permissions: missing.join(', ') }));
-    }
-  }
+  if (!contributes.musicSource) return fail(tr('La extensión no aporta nada que Frame sepa usar.'));
+  const missing = THIRD_PARTY_PERMISSIONS.filter((p) => !permissions.includes(p));
+  if (missing.length > 0) return fail(tr('A la extensión le faltan permisos para lo que aporta: {permissions}.', { permissions: missing.join(', ') }));
 
   return {
     ok: true,

@@ -353,13 +353,18 @@ pub fn mover(de: &Path, a: &Path) -> io::Result<()> {
     con_paciencia(|| fs::rename(de, a))
 }
 
+/// Lo escrito, al plato del disco. En las pruebas no: ahí no se va la luz, y son miles de archivos.
+pub fn al_plato(f: &File) -> io::Result<()> {
+    if cfg!(test) { Ok(()) } else { f.sync_all() }
+}
+
 /// Un archivo entero o el de antes, nunca medio.
 pub fn escribir(ruta: &Path, bytes: &[u8]) -> io::Result<()> {
     let nuevo = ruta.with_extension("nuevo");
     let hecho = (|| {
         let mut f = File::create(&nuevo)?;
         f.write_all(bytes)?;
-        f.sync_all()
+        al_plato(&f)
     })();
     hecho.and_then(|()| mover(&nuevo, ruta)).inspect_err(|_| {
         let _ = fs::remove_file(&nuevo);

@@ -13,7 +13,6 @@ import { startQuickRecording } from '@/lib/quick-recording';
 import { useRecorder } from '@/data/recorder';
 import type { UserProfile } from '@/types';
 import { tr, useLang } from '@/lib/i18n';
-import { ChromePattern, useChromePattern } from '@/components/extensions/animaciones/Mosaic';
 
 /**
  * Aviso para que el layout abra la barra lateral como panel. Cuando la
@@ -280,17 +279,13 @@ export default function Header({ userProfile }: HeaderProps) {
     return () => window.removeEventListener('keydown', handleShortcut);
   }, []);
 
-  const chromePattern = useChromePattern('cabecera');
-
   // Para el saludo: el nombre de pila si lo hay; el invitado, sin nombre.
   const greetName = userProfile && !userProfile.isGuest
     ? userProfile.firstNames?.trim() || userProfile.username
     : undefined;
 
   return (
-    <header className={cn('flex h-[60px] flex-shrink-0 items-center justify-between gap-3 border-b bg-background px-4 android:h-16 android:px-3', chromePattern && 'relative isolate')}>
-      {/* Figuras de Animaciones detrás de la cabecera (1.8.0), si el usuario las puso aquí. */}
-      {chromePattern && <ChromePattern chrome={chromePattern} size={180} />}
+    <header className="flex h-[60px] flex-shrink-0 items-center justify-between gap-3 border-b bg-background px-4 android:h-16 android:px-3">
       {/* Los dos extremos miden lo mismo: así la frase queda centrada de verdad. En Android, sin la barra
           lateral fija (menos de 1024 px), el izquierdo lleva además el botón del menú: dos botones de dedo
           a cada lado, justos. En Windows, igual con la ventana a menos de 768 px. */}

@@ -70,6 +70,9 @@
 @layer base {
   html {
     overflow-x: clip;
+    /* La app no es una página: al arrastrar más allá del final no rebota ni se estira entera, con su fondo y sus letras. Solo
+       vale aquí: en `body` el motor web no lo mira. */
+    overscroll-behavior: none;
   }
   * {
     @apply border-border;
@@ -165,14 +168,6 @@ html:not(.dark) :is(.text-yellow-400, .text-yellow-500, .text-amber-500, .text-a
 }
 html:not(.dark) :is(.text-red-300, .text-red-400, .text-red-500, .text-rose-500, .text-red-500\/80, .text-red-500\/90) {
   color: hsl(0 72% 42%);
-}
-
-/* Mosaico de figuras (extensión Animaciones, 1.8.0): la capa sobra una
-   baldosa por cada lado y se mueve una baldosa entera en diagonal, así que el
-   bucle no tiene costura. Solo transform. */
-@keyframes frame-mosaic-drift {
-  from { transform: translate3d(0, 0, 0); }
-  to { transform: translate3d(var(--tile), var(--tile), 0); }
 }
 
 /* Nombre de la asignatura repetido al fondo de su cabecera: deriva de izquierda

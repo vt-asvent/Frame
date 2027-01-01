@@ -38,7 +38,7 @@ enum Primera {
 }
 
 /// Lo largo que puede ser el nombre de un documento: Word lo abre donde está, y Excel no admite una ruta de más de 218 letras.
-fn nombre_max(raiz: &std::path::Path) -> usize {
+pub(crate) fn nombre_max(raiz: &std::path::Path) -> usize {
     if !cfg!(windows) {
         return 150;
     }
@@ -52,7 +52,7 @@ fn iguales(a: &str, b: &str) -> bool {
 }
 
 /// Treinta y dos letras al azar, del generador del sistema.
-fn al_azar() -> String {
+pub(crate) fn al_azar() -> String {
     let mut bytes = [0u8; 16];
     #[cfg(windows)]
     {
@@ -134,6 +134,13 @@ impl Puente {
             "olvidar" => self.almacen.olvidar(cuerpo).map(|()| 0),
             "vaciar" => self.almacen.vaciar().map(|()| 0),
             "archivo" => self.archivo(cuerpo),
+            // A sus otros equipos hay que decirles que lo borró la persona, y no que se perdió.
+            #[cfg(any(windows, target_os = "android"))]
+            "quitar-archivo" => self
+                .sitio(cuerpo.trim_end())
+                .and_then(|s| crate::reparto::quitar_y_decirlo(&self.almacen.carpeta(cuerpo.split('/').next().unwrap_or_default()), &s.clave(), || s.quitar()))
+                .map(|()| 1),
+            #[cfg(not(any(windows, target_os = "android")))]
             "quitar-archivo" => self.sitio(cuerpo.trim_end()).and_then(|s| s.quitar()).map(|()| 1),
             "adoptar-canciones" => self.adoptar(cuerpo).map(|()| 1),
             "pasar-archivos" => self.pasar(cuerpo).map(|()| 1),

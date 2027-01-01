@@ -12,7 +12,7 @@ import { intlLocale } from '@/lib/i18n';
 // Cada horario es la foto que el usuario sube para un MES («Noviembre»; si
 // hay varios en el mismo mes, «Noviembre 1», «Noviembre 2»…) y las clases que
 // Frame lee de ella (timetable-read.ts). Viaja entre dispositivos: las fichas
-// en el respaldo (`timetables`, colección por id) y la foto con image-sync
+// en el respaldo (`timetables`, colección por id) y la foto con sync-files
 // (`timetableImage_<id>`). La foto única de antes (`scheduleImage`) pasa a ser
 // el primer horario, sin copiarla: su ficha la nombra.
 //
@@ -310,7 +310,7 @@ const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? c
 export async function addTimetable(uid: string, month: string, dataUrl: string): Promise<Timetable> {
   const id = newId();
   const timetable: Timetable = { id, month, createdAt: Date.now(), image: timetableImageKey(id), classes: [], read: 'pending' };
-  // La ficha antes que la foto: image-sync solo sube la foto de un horario que ya es de este perfil.
+  // La ficha antes que la foto: una foto que no nombra ninguna ficha no va a los demás equipos.
   writeTimetables(uid, [...readTimetables(uid), timetable]);
   try {
     await saveImage(timetable.image, dataUrl, { who: uid });

@@ -1860,7 +1860,7 @@ async function devicesAcross() {
   check(rowIn(laptop, tablet)?.sync?.issues?.song === 3, `le faltan 3 canciones (${JSON.stringify(rowIn(laptop, tablet)?.sync?.issues)})`);
   await until(() => allSynced(laptop, [laptop, phone]), 10_000);
   check(allSynced(laptop, [laptop, phone]), 'los que sí las tienen, al día');
-  // Llegan a la tablet (por Wire, o importándolas): deja de faltarle nada, sin esperar a la ronda de 2 min.
+  // Llegan a la tablet (por Drive, o importándolas): deja de faltarle nada, sin esperar a la ronda de 2 min.
   const tabletSongs = songs.map((song, index) => ({ ...song, id: `T${index + 1}` }));
   setLibrary(tablet, tabletSongs);
   tablet.frame.devices.library(tabletSongs.map((song) => song.id));

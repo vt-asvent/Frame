@@ -3,17 +3,15 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { DriveLogo } from '@/components/integrations/DriveIcon';
 import GoogleEmbed from '@/components/integrations/GoogleEmbed';
-import { useExtensionOn } from '@/lib/extensions/store';
-import { useWireStatus, WIRE } from '@/lib/extensions/wire/relay';
 import { navigate } from '@/lib/navigation';
 import { tr } from '@/lib/i18n';
+import { useSyncFiles } from '@/lib/sync-files';
 
 // Interfaz "Drive" (1.8.0): el Google Drive REAL incrustado, a sangre, igual
-// que Classroom y Gmail, con la cuenta conectada en la extensión Wire. Sale en
-// el menú (bajo Classroom) solo con Wire activa.
+// que Classroom y Gmail, con la cuenta por la que se sincronizan los archivos.
+// Sale en el menú (bajo Classroom) con «Sincronizar datos» encendido.
 export default function DrivePage() {
-  const wireOn = useExtensionOn(WIRE);
-  const { account } = useWireStatus();
+  const files = useSyncFiles();
 
   const notice = (text: string, action?: { label: string; href: string }) => (
     <Card className="mx-4 my-auto flex flex-wrap items-center gap-3 p-4 md:mx-8">
@@ -31,15 +29,13 @@ export default function DrivePage() {
     <div className="flex h-full min-h-0 flex-col py-4">
       {!isTauri()
         ? notice(tr('El recuadro de Drive integrado está disponible en la app de escritorio Frame.'))
-        : !wireOn
-          ? notice(tr('Drive aparece aquí con la extensión Wire activa.'), { label: tr('Abrir Wire'), href: '/extensiones?ext=frame.wire' })
-          : !account
-            ? notice(tr('Conecta tu cuenta de Google en Wire para ver aquí su Drive.'), { label: tr('Abrir Wire'), href: '/extensiones?ext=frame.wire' })
-            : (
-              <Card className="flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-none border-x-0">
-                <GoogleEmbed kind="drive" account={account} heightClass="min-h-0 flex-1" />
-              </Card>
-            )}
+        : !files?.on
+          ? notice(tr('Tu Drive aparece aquí con «Sincronizar datos» activado.'), { label: tr('Abrir Ajustes'), href: '/settings' })
+          : (
+            <Card className="flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-none border-x-0">
+              <GoogleEmbed kind="drive" account={files.email} heightClass="min-h-0 flex-1" />
+            </Card>
+          )}
     </div>
   );
 }

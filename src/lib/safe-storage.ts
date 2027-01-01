@@ -58,7 +58,7 @@ type SaveFailure = 'storage' | 'disk' | 'blocked';
 /** `undone`: el cambio que lo pidió volvió atrás. Si no, Frame lo tiene en memoria y sigue intentando guardarlo. */
 type FailureListener = (why: SaveFailure, undone: boolean) => void;
 let failureListener: FailureListener | null = null;
-/** Se dice una vez y no más hasta pasados diez minutos: Wire y el almacén reintentan sin parar. */
+/** Se dice una vez y no más hasta pasados diez minutos: el almacén reintenta sin parar. */
 let saidAt = -Infinity;
 const announce = (why: SaveFailure, undone: boolean): void => {
   if (performance.now() - saidAt < 600_000) return;

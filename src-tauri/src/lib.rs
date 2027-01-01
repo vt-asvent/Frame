@@ -8,7 +8,9 @@ mod media_controls;
 mod actualizar;
 mod shell;
 pub mod ia_bridge;
+pub mod sincronizar;
 use comun::ordenes;
+use comun::reparto::app as sync_files;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use tauri::{Emitter, Manager};
 
@@ -335,7 +337,7 @@ const NEW_WINDOW_LINKS_JS: &str = r#"
 /// el correo ni las clases de quien usó Frame antes (1.6.7).
 const EMBED_LABELS: [&str; 4] = ["gmail-embed", "youtube-embed", "classroom-embed", "drive-embed"];
 static EMBED_PROFILE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-/// La cuenta con que se abrió Drive (la de Wire, 1.8.0): si cambia, se vuelve
+/// La cuenta con que se abrió Drive: si cambia, se vuelve
 /// a abrir con la nueva.
 static DRIVE_ACCOUNT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
@@ -519,7 +521,7 @@ fn embed_service(kind: &str) -> Option<(&'static str, &'static str, &'static [&'
         "gmail" => Some(("gmail-embed", "https://mail.google.com/", &["mail.google.com"])),
         "youtube" => Some(("youtube-embed", "https://www.youtube.com/", &["www.youtube.com", "youtube.com", "m.youtube.com"])),
         "classroom" => Some(("classroom-embed", "https://classroom.google.com/", &["classroom.google.com"])),
-        // Drive (1.8.0, con Wire): los documentos que abre en otra ventana van
+        // Drive: los documentos que abre en otra ventana van
         // al navegador, como los enlaces de Classroom.
         "drive" => Some(("drive-embed", "https://drive.google.com/drive/my-drive", &["drive.google.com"])),
         _ => None,
@@ -614,7 +616,7 @@ async fn google_embed_update(
         }
         wants[slot] = Some(EmbedWant { seq, visible, x, y, w, h, since });
     }
-    // Solo Drive se abre con una cuenta concreta: la conectada en Wire.
+    // Solo Drive se abre con una cuenta concreta: por la que se sincronizan los archivos.
     let account = if kind == "drive" {
         account.map(|a| a.trim().to_string()).filter(|a| !a.is_empty() && a.len() <= 320)
     } else {
@@ -632,7 +634,7 @@ async fn google_embed_update(
     }
 
     if let Some(webview) = app.get_webview(label) {
-        // Otra cuenta en Wire: Drive se vuelve a abrir con ella.
+        // Otra cuenta: Drive se vuelve a abrir con ella.
         if visible && kind == "drive" {
             let mut last = DRIVE_ACCOUNT.lock().map_err(|e| e.to_string())?;
             if *last != account {
@@ -1398,9 +1400,19 @@ fn remove_download_leftovers(app: &tauri::AppHandle) {
     }
 }
 
-/// Donde queda escrito por qué se cayó el programa: junto a sus datos.
-fn failure_folder(identifier: &str) -> std::path::PathBuf {
-    std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, std::path::PathBuf::from).join(identifier)
+/// Las pruebas con el .exe usan otra identidad: otra carpeta de datos y otro cerrojo. Así conviven con la Frame abierta de quien las lanza.
+fn test_identity() -> Option<String> {
+    std::env::var("FRAME_IDENTIDAD").ok().filter(|id| id.starts_with("com.frame.app."))
+}
+
+/// La carpeta de Frame en este equipo.
+fn home() -> std::path::PathBuf {
+    std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, std::path::PathBuf::from).join(test_identity().as_deref().unwrap_or("com.frame.app"))
+}
+
+/// Donde guarda el trabajo de cada persona.
+pub fn data_folder() -> std::path::PathBuf {
+    home().join("datos")
 }
 
 /// Antes, sin motor web o con los datos bloqueados, se pulsaba el icono y no pasaba nada.
@@ -1423,14 +1435,13 @@ fn tell_it_cannot_open(what: &str) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Las pruebas con el .exe usan otra identidad: otra carpeta de datos y otro
-    // cerrojo. Así conviven con la Frame abierta de quien las lanza.
     let mut context: tauri::Context = tauri::generate_context!();
     comun::interfaz::poner(&mut context, include_bytes!("../../interfaz/interfaz.bin"));
-    if let Some(id) = std::env::var("FRAME_IDENTIDAD").ok().filter(|id| id.starts_with("com.frame.app.")) {
+    if let Some(id) = test_identity() {
         context.config_mut().identifier = id;
     }
-    comun::fallo::vigilar(failure_folder(&context.config().identifier), |what| {
+    // Donde queda escrito por qué se cayó el programa: junto a sus datos.
+    comun::fallo::vigilar(home(), |what| {
         if !main_window::opened() {
             tell_it_cannot_open(what);
         }
@@ -1465,13 +1476,9 @@ pub fn run() {
             music_import,
             music_pick_release,
             extensions::ext_forget,
-            extensions::ext_device_name,
             extensions::ext_music_folder_pick,
             extensions::ext_music_folder,
             extensions::ext_music_folder_scan,
-            extensions::ext_secret_set,
-            extensions::ext_secret_get,
-            extensions::ext_secret_delete,
             extensions::ext_app_launch,
             extensions::ext_app_install,
             extensions::ext_app_download_installer,
@@ -1505,6 +1512,13 @@ pub fn run() {
             ordenes::open_stored_file,
             ordenes::save_stored_copy,
             rescue_edited_notes,
+            sync_files::sync_files_user,
+            sync_files::sync_files_on,
+            sync_files::sync_files_inherit,
+            sync_files::sync_files_off,
+            sync_files::sync_files_now,
+            sync_files::sync_files_jobs,
+            sync_files::sync_files_done,
             ordenes::save_recording,
             ordenes::rename_recording_file,
             reveal_recording,
@@ -1520,7 +1534,8 @@ pub fn run() {
             media_controls::declare_identity(&app.config().identifier);
             finish_forgetting_embeds(app.handle());
             ordenes::preparar(ordenes::Sistema { descargas: downloads, grabaciones: recordings, abrir: open_file, enlace: open_link, vuelta_de_google: google_answered });
-            let theme = comun::almacen::app::abrir(app.path().app_local_data_dir()?.join("datos"));
+            sincronizar::preparar(app.handle(), data_folder());
+            let theme = comun::almacen::app::abrir(data_folder());
             main_window::create(app, theme.as_deref())?;
 
             // Vigilante del borde izquierdo para el vistazo al horario. Nace
@@ -1571,6 +1586,7 @@ pub fn run() {
         .run(|_, event| {
             if let tauri::RunEvent::Exit = event {
                 comun::almacen::app::al_plato();
+                sincronizar::al_salir();
             }
         });
 }

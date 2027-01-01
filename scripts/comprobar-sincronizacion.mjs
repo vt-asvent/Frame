@@ -4,8 +4,9 @@
 //
 //   node scripts/comprobar-sincronizacion.mjs
 //
-// Qué mira: las claves `nombre_<uid>` que el código escribe en el almacenamiento y la lista de lo que viaja con la
-// cuenta (`SCOPED_KEYS`, storage-snapshot.ts) y de lo que se fusiona registro a registro (`COLLECTION_KEYS`).
+// Qué mira: las claves `nombre_<uid>` que el código escribe en el almacenamiento, las listas de la persona (`READ`,
+// data/stored.ts), lo que viaja con la cuenta (`SCOPED_KEYS`, storage-snapshot.ts) y lo que se fusiona registro a registro
+// (`COLLECTION_KEYS`).
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,16 +17,15 @@ const src = path.join(root, 'src');
 /** Cómo viaja cada clave por usuario, o por qué no viaja. */
 const COBERTURA = {
   // --- Con la cuenta (la nube de Frame): están en SCOPED_KEYS ---
-  // --- Por Wire (el Drive del usuario): archivos que no caben en la cuenta ---
-  noteFile: 'wire · archivo de un recurso (la ficha viaja en `notes`)',
-  taskFile: 'wire · adjunto de una tarea o evento (la ficha viaja en `tasks` y `localEvents`)',
-  courseImage: 'imágenes · de la galería por su código (`imageRefs`); propia, por Wire',
-  spaceImage: 'imágenes · de la galería por su código (`imageRefs`); propia, por Wire',
-  playlistImage: 'imágenes · de la galería por su código (`imageRefs`); propia, por Wire',
-  profileAvatar: 'imágenes · foto de perfil, por la nube (`syncedImages`, image-sync.ts)',
-  timetableImage: 'imágenes · foto del horario, por la nube (`syncedImages`, image-sync.ts)',
+  // --- Por el Google Drive del usuario («Sincronizar datos», sync-files.ts): los archivos ---
+  noteFile: 'drive · archivo de un recurso (la ficha viaja en `notes`)',
+  songs: 'drive · la música: la canción entera, con su portada y su letra',
+  courseImage: 'drive · la propia; la de la galería, por su código (`imageRefs`)',
+  spaceImage: 'drive · la propia; la de la galería, por su código (`imageRefs`)',
+  playlistImage: 'drive · la propia; la de la galería, por su código (`imageRefs`)',
+  profileAvatar: 'drive · foto de perfil',
+  timetableImage: 'drive · foto del horario',
   scheduleImage: 'retirada · el horario anterior a la 1.9.0; solo se migra',
-  lyrics: 'wire · la letra viaja con su canción la primera vez (ficha de datos del relevo)',
   // --- Contabilidad de la propia sincronización: es de cada equipo por definición ---
   lastSyncedSnapshot: 'equipo · foto de la última sincronización',
   syncCursor: 'equipo · qué versión de la nube vio este equipo',
@@ -33,8 +33,13 @@ const COBERTURA = {
   syncForeign: 'equipo · copia de lo que la nube trae de versiones más nuevas',
   syncMeta: 'equipo · marcas y lápidas ya fusionadas',
   syncStatus: 'equipo · último intento de sincronizar',
-  imageSyncBase: 'equipo · qué imágenes se subieron o bajaron aquí',
-  imageSyncDeleted: 'equipo · imágenes borradas aquí, hasta avisar a la nube',
+  syncAhead: 'equipo · qué llegó de otro equipo antes que a la nube',
+  syncOthers: 'equipo · con qué otros equipos se habló hace poco',
+  nameToUpload: 'equipo · el nombre elegido sin conexión, hasta que suba',
+  loreUsed: 'equipo · la Biblioteca se activó aquí: al apagarla hay que decirlo',
+  imageSyncBase: 'equipo · qué fotos de versiones anteriores ya se bajaron aquí',
+  syncFilesOffered: 'equipo · ya se ofreció «Sincronizar datos» aquí',
+  songsRemoved: 'equipo · canciones que la persona borró aquí: a sus playlists no les faltan',
   pendingPurge: 'equipo · archivos de lo borrado aquí que aún hay que limpiar',
   antes: 'equipo · textos que una IA reemplazó, para recuperarlos',
   imageRefsNotified: 'equipo · avisos de imágenes ya enseñados',
@@ -47,11 +52,15 @@ const COBERTURA = {
   sessionNotes: 'equipo · anotaciones de la sesión en curso; al terminar pasan a `studySessions`, que viaja',
   timetableSelected: 'equipo · qué horario se está mirando',
   recordingSettings: 'equipo · tope de minutos de la grabadora',
+  recordingDrafts: 'equipo · grabaciones que se cortaron aquí y aún se pueden rescatar',
+  gradeSkips: 'equipo · días que se cerraron sin meta de estudio',
+  listening: 'equipo · cuánto sonó cada cosa aquí',
+  looseFiles: 'equipo · archivos que ya no nombra nadie, y desde cuándo',
+  termsAccepted: 'equipo · qué términos se aceptaron aquí',
   notificationsSeen: 'equipo · avisos ya vistos en esta campana',
   frameNotificationLog: 'equipo · registro de avisos de este equipo',
   frameNotificationCleared: 'equipo · hasta dónde se limpió ese registro',
-  taskReminderLastSent: 'equipo · cada equipo da sus propios recordatorios',
-  localEventReminderSent: 'equipo · cada equipo da sus propios recordatorios',
+  remindersGiven: 'equipo · cada equipo da sus propios recordatorios',
   weatherCache: 'equipo · caché del clima',
   weatherPlace: 'cuenta · la ciudad elegida a mano viaja dentro de `appSettings` (account-settings.ts); esta es su copia local',
   weatherPlaceImages: 'equipo · caché de fotos de la ciudad',
@@ -62,14 +71,15 @@ const COBERTURA = {
   telemetryDaily: 'equipo · métricas de uso',
   telemetryLastSync: 'equipo · métricas de uso',
   telemetryQueue: 'equipo · métricas de uso',
-  notionImported: 'equipo · qué exportación de Notion ya se trajo aquí, para no repetirla (solo en Frame móvil; en Windows lo guarda la extensión)',
-  // --- Retiradas: la fusión las descarta (RETIRED_KEYS) ---
-  classSessions: 'retirada · clases, invisibles desde la 1.6.6',
-  schedules: 'retirada · horario de clases anterior a la 1.9.0',
+  // --- La mudanza de la 2.0.4: qué se trajo ya de las bases de antes en este equipo ---
+  filesMoved: 'equipo · los archivos',
+  filesLate: 'equipo · cuándo se volvió de una versión anterior',
+  listeningMoved: 'equipo · cuánto sonó cada cosa',
+  musicDownloaded: 'equipo · qué canciones se bajaron ya',
+  songsAgain: 'equipo · la biblioteca, otra vez',
+  movedRows: 'equipo · qué fichas había',
 };
 
-/** Claves que solo existen en una de las dos apps (este archivo es el mismo en las dos). */
-const SOLO_EN_UNA = new Set(['notionImported']);
 /** Lo que el buscador toma por clave y no lo es (un nombre de registro de Google en google/auth.ts). */
 const NO_SON_CLAVES = new Set(['http']);
 
@@ -93,6 +103,8 @@ for (const file of files) {
   }
 }
 
+for (const [, name] of (/const READ = \{([\s\S]*?)\n\};/.exec(readFileSync(path.join(src, 'data/stored.ts'), 'utf8'))?.[1] ?? '').matchAll(/^  ([A-Za-z]+):/gm)) if (!found.has(name)) found.set(name, ['src/data/stored.ts']);
+
 const listOf = (file, name) => {
   const text = readFileSync(path.join(src, file), 'utf8');
   const body = new RegExp(`const ${name} = \\[([\\s\\S]*?)\\] as const`).exec(text)?.[1] ?? '';
@@ -111,12 +123,12 @@ for (const key of scoped) {
 for (const key of collections) if (!scoped.includes(key)) errors.push(`«${key}» se fusiona como colección pero no está en SCOPED_KEYS: nunca viajaría`);
 for (const [key, where] of found) {
   if (scoped.includes(key) || key in COBERTURA || NO_SON_CLAVES.has(key)) continue;
-  errors.push(`«${key}_<uid>» (${[...new Set(where)].slice(0, 2).join(', ')}) no está clasificada: ¿viaja con la cuenta, por Wire o es de este equipo?`);
+  errors.push(`«${key}_<uid>» (${[...new Set(where)].slice(0, 2).join(', ')}) no está clasificada: ¿viaja con la cuenta, por Drive o es de este equipo?`);
 }
-for (const key of Object.keys(COBERTURA)) if (!found.has(key) && !SOLO_EN_UNA.has(key)) errors.push(`«${key}» está en COBERTURA pero el código ya no la usa: quítala`);
+for (const key of Object.keys(COBERTURA)) if (!found.has(key)) errors.push(`«${key}» está en COBERTURA pero el código ya no la usa: quítala`);
 
 const count = (prefix) => Object.values(COBERTURA).filter((why) => why.startsWith(prefix)).length;
-console.log(`Con la cuenta: ${scoped.length} claves (${collections.size} colecciones) · por Wire o imágenes: ${count('wire') + count('imágenes')} · de cada equipo: ${count('equipo')} · retiradas: ${count('retirada')}`);
+console.log(`Con la cuenta: ${scoped.length} claves (${collections.size} colecciones) · por Drive: ${count('drive')} · de cada equipo: ${count('equipo')} · retiradas: ${count('retirada')}`);
 if (errors.length) {
   for (const error of errors) console.log(`  ✗ ${error}`);
   console.log(`\n${errors.length} sin resolver.`);

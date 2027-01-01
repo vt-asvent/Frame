@@ -1,5 +1,5 @@
 // Un día de 200 estudiantes contra los cupos gratuitos de Cloudflare: el Worker de verdad, contando lo que lee, escribe y pide.
-// Son de toda la cuenta: también cuentan Wire y los demás.
+// Son de toda la cuenta: también cuentan las demás apps.
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { type Arnes, crearArnes, cuenta, DRIVE, sesion } from './ayuda';
 

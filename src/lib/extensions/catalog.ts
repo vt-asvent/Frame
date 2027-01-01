@@ -1,4 +1,5 @@
 import { tr } from '@/lib/i18n';
+import { BACKGROUND } from './ext-data';
 import { MANIFEST_FORMAT, type ExtensionManifest } from './manifest';
 
 // ============================================================
@@ -7,7 +8,7 @@ import { MANIFEST_FORMAT, type ExtensionManifest } from './manifest';
 // Las de terceros entran por archivo (manifest.ts) y son solo datos.
 // ============================================================
 
-export type OfficialId = 'frame.notion' | 'frame.wire' | 'frame.animaciones' | 'frame.aklore' | 'frame.ia';
+export type OfficialId = typeof BACKGROUND | 'frame.aklore' | 'frame.ia';
 
 interface OfficialExtension {
   id: OfficialId;
@@ -38,30 +39,11 @@ const official = (
 
 export const OFFICIAL_EXTENSIONS: OfficialExtension[] = [
   {
-    id: 'frame.wire',
+    id: BACKGROUND,
     manifest: official(
-      'frame.wire',
-      'Wire',
-      () =>
-        tr('Lleva tus canciones, adjuntos e imágenes propias a tus otros equipos usando tu Google Drive como relevo. Cuando todos los tienen, se borran de Drive, salvo lo que marques para siempre.'),
-      ['google.drive', 'music.read', 'music.write']
-    ),
-  },
-  {
-    id: 'frame.notion',
-    manifest: official(
-      'frame.notion',
-      'Notion',
-      () => tr('Trae tus tareas y fechas desde una exportación de Notion, sin cuentas ni claves. Al volver a importar no se duplica nada.'),
-      ['files.pick', 'tasks.write', 'calendar.write']
-    ),
-  },
-  {
-    id: 'frame.animaciones',
-    manifest: official(
-      'frame.animaciones',
-      () => tr('Animaciones'),
-      () => tr('Elige animaciones de fondo (vuelve la constelación), pon tu propia imagen de fondo y usa mods de apariencia.'),
+      BACKGROUND,
+      () => tr('Fondo de la app'),
+      () => tr('Pon una imagen tuya detrás del contenido de Frame, con el encuadre y la claridad que elijas.'),
       ['appearance', 'files.pick']
     ),
   },

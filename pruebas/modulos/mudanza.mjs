@@ -86,8 +86,6 @@ zona('Los documentos que la 2.0.3 dejó enlazados');
   let app = await abrir();
   await app.entrar(ANA);
   mirar('ninguno cuenta como «no está aquí»', (await app.adjuntos.hasAttachment('a1', ANA)) && (await app.adjuntos.hasAttachment('a2', ANA)));
-  await app.adjuntos.storeAttachmentCopy('a2', new File(['versión 1, de hace un mes'], 'Ensayo.docx'), ANA); // Wire
-  mirar('y una copia que llegue de otro equipo no los sustituye', (await (await app.adjuntos.readAttachment('a2', true, ANA)).text()) === 'versión 7, la de hoy');
   localStorage.setItem(`filesMoved_${ANA}`, String(Date.now() - 40 * DIA));
   app = await abrir();
   await app.entrar(ANA);

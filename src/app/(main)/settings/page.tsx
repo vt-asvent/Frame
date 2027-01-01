@@ -40,8 +40,7 @@ import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMe
 import AvatarCropper from '@/components/auth/AvatarCropper';
 import AccountMenu from '@/components/settings/AccountCard';
 import { ExtensionsButton } from '@/components/settings/ExtensionsEntry';
-import { useContributions, useExtensionOn } from '@/lib/extensions/store';
-import { ANIMACIONES, effectiveLook, useLook } from '@/lib/extensions/animaciones';
+import { SyncFilesCard } from '@/components/settings/SyncFilesCard';
 import ProfileStats from '@/components/settings/ProfileStats';
 import ReportCenter from '@/components/settings/ReportCenter';
 import { APP_VERSION } from '@/lib/version';
@@ -184,11 +183,6 @@ function CustomAccentButton({ selected, onApply }: { selected: boolean; onApply:
 
 function AccentSelector() {
   const [accent, setAccentState] = useState<AccentId>(() => getAccent());
-  // Con el color de un mod (extensión Animaciones), este queda guardado debajo.
-  const animaciones = useExtensionOn(ANIMACIONES);
-  const mods = useContributions('appearance');
-  const look = useLook();
-  const modAccent = animaciones && !!effectiveLook(look, mods).accentFrom;
   return (
     <div className="flex flex-col items-center gap-2">
       <p className="font-bold text-muted-foreground text-xs">{tr('Color')}</p>
@@ -225,7 +219,6 @@ function AccentSelector() {
           }}
         />
       </div>
-      {modAccent && <p className="max-w-[11rem] text-center text-[10px] leading-tight text-muted-foreground">{tr('Ahora manda el color de un mod (Extensiones › Animaciones).')}</p>}
     </div>
   );
 }
@@ -681,6 +674,7 @@ export default function SettingsPage() {
         <div className={cn('grid gap-4 pt-6 md:grid-cols-2', IS_ANDROID ? 'grid-cols-2 gap-3 md:gap-4' : 'grid-cols-1')}>
           <AdvancedModeCard />
           <ExtensionsButton userProfile={userProfile} />
+          <SyncFilesCard userProfile={userProfile} />
         </div>
 
         {/* Metas diarias (minutos) y escala AD/A/B/C: modo Avanzado. Las

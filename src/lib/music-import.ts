@@ -1,4 +1,5 @@
 import { fileOf } from '@/data/files';
+import { stored } from '@/data/stored';
 import { probeAudio } from '@/lib/audio-probe';
 import { readAudioTags, type AudioTags } from '@/lib/audio-tags';
 import { shrinkCover } from '@/lib/cover-shrink';
@@ -16,13 +17,13 @@ import {
   type SongLyrics,
 } from '@/lib/lyrics';
 import { AUDIO_EXTENSIONS, baseName, companionFinder, dirName } from '@/lib/music-match';
-import { bringAudio, readPicked, type PickedFile, type PickedSource } from '@/lib/music-source';
+import { bringAudio, pickMusic, readPicked, releasePickedMusic, type PickedFile, type PickedSource } from '@/lib/music-source';
 import { dropSongFiles, hasSongAudio, saveSongAudio, songAudio } from '@/lib/music-store';
 import { IS_ANDROID } from '@/lib/platform';
 import { foldName, resolveSongName, withoutTrack } from '@/lib/song-names';
 import type { Song } from '@/types';
 
-export { keepScreenOn, pickMusic, releasePickedMusic, type PickedSource } from '@/lib/music-source';
+export { keepScreenOn, type PickedSource } from '@/lib/music-source';
 
 // ============================================================
 // «Importar» (Música): canciones o carpetas que el usuario ya tiene.
@@ -123,6 +124,28 @@ function audioEnd(file: PickedFile): string {
 }
 
 // ------------------------------------------------------------
+// Elegir
+// ------------------------------------------------------------
+
+let chosen: PickedSource | null = null;
+
+/** Lo elegido deja de poder leerse. */
+export async function dropChosen(): Promise<void> {
+  const last = chosen;
+  chosen = null;
+  if (last) await releasePickedMusic(last);
+}
+
+/**
+ * Abre el selector. null si se canceló. Lo de la vez anterior se suelta ANTES: Windows guarda un solo permiso, y soltarlo después
+ * quitaba el de ahora (de la 2.0.4 a la 2.0.8 no entraba ninguna canción del disco).
+ */
+export async function chooseMusic(folder: boolean): Promise<PickedSource | null> {
+  await dropChosen();
+  return (chosen = await pickMusic(folder));
+}
+
+// ------------------------------------------------------------
 // Lectura
 // ------------------------------------------------------------
 
@@ -167,6 +190,9 @@ async function imageFileDataUrl(file: PickedFile): Promise<string> {
 
 interface ImportEntry {
   song: Song;
+  /** En una carpeta exportada, el id que tenía: solo para sus playlists. Aquí lleva uno nuevo, porque con aquel otro dispositivo puede
+   *  tener la misma canción, o haberla borrado. */
+  origin?: string;
   audio: PickedFile;
   /** Cómo termina su archivo. */
   end: string;
@@ -276,8 +302,9 @@ export async function planMusicImport(source: PickedSource, library: Song[]): Pr
       taken.add(cleanName.toLowerCase());
       const near = companions(audio);
       plan.entries.push({
+        origin: entry.id,
         song: {
-          id: entry.id,
+          id: crypto.randomUUID(),
           title: entry.title,
           artist: entry.artist,
           album: entry.album,
@@ -295,7 +322,7 @@ export async function planMusicImport(source: PickedSource, library: Song[]): Pr
       });
       plan.bytes += Math.max(0, audio.size);
     }
-    const known = new Set([...plan.entries.map((e) => e.song.id), ...plan.existing.keys()]);
+    const known = new Set([...plan.entries.map((e) => e.origin), ...plan.existing.keys()]);
     plan.playlists = (manifest.playlists ?? [])
       .map((playlist) => ({ name: playlist.name, songIds: playlist.songIds.filter((id) => known.has(id)) }))
       .filter((playlist) => playlist.name.trim() && playlist.songIds.length > 0);
@@ -388,8 +415,19 @@ export async function storeImportedSongs(
   let batch: Song[] = [];
   const flush = async () => {
     if (batch.length === 0) return;
-    const ready = batch;
+    const ready: Song[] = [];
+    const library = stored(owner, 'songs');
+    for (const song of batch) {
+      const twin = library.find((other) => sameSong(other, song));
+      if (!twin) ready.push(song);
+      else {
+        // Mientras se copiaba llegó de otro dispositivo.
+        for (const [from, to] of outcome.ids) if (to === song.id) outcome.ids.set(from, twin.id);
+        await dropSongFiles(song.id, owner).catch(() => undefined);
+      }
+    }
     batch = [];
+    if (ready.length === 0) return;
     try {
       await onBatch(ready);
     } catch (error) {
@@ -416,13 +454,14 @@ export async function storeImportedSongs(
     }
     const entry = plan.entries[i];
     const song: Song = { ...entry.song, owner };
+    const origin = entry.origin ?? song.id;
     const label = baseName(song.fileName);
     const skip = (reason: string) => void outcome.skipped.push({ name: label, reason });
     onProgress(i, plan.entries.length, song.title || label);
 
     // Entró en un intento anterior de esta misma importación.
     if (all.some((other) => other.id === song.id)) {
-      outcome.ids.set(song.id, song.id);
+      outcome.ids.set(origin, song.id);
       outcome.imported++;
       continue;
     }
@@ -481,7 +520,7 @@ export async function storeImportedSongs(
 
     const twin = all.find((other) => sameSong(other, song));
     if (twin) {
-      outcome.ids.set(entry.song.id, twin.id);
+      outcome.ids.set(origin, twin.id);
       // La que estaba perdió su audio en este equipo: se queda con este.
       if (!hasSongAudio(twin)) await saveSongAudio(twin, file).catch(() => undefined);
       await discard(tr(twin.fileName.toLowerCase() === song.fileName.toLowerCase() ? 'ya está en tu biblioteca' : 'ya está en tu biblioteca con otro nombre de archivo'));
@@ -504,7 +543,7 @@ export async function storeImportedSongs(
 
     batch.push(song);
     all.push(song);
-    outcome.ids.set(entry.song.id, song.id);
+    outcome.ids.set(origin, song.id);
     outcome.imported++;
     if (song.picture) outcome.covers++;
     if (batch.length >= 15) await flush();

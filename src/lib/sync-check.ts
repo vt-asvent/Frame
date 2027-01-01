@@ -2,16 +2,16 @@ import { useSyncExternalStore } from 'react';
 import { format, parseISO } from 'date-fns';
 import { collectLocalData } from '@/lib/storage-snapshot';
 import { pendingChanges } from '@/lib/sync-merge';
-import { SYNC_RECHECK_EVENT, getSyncStatus, subscribeSyncStatus } from '@/lib/sync-status';
+import { onSyncFiles, syncFiles } from '@/lib/sync-files';
+import { getSyncStatus, subscribeSyncStatus } from '@/lib/sync-status';
 import { IMAGE_REFS_EVENT, entityOfImage, imageRefsReport } from '@/lib/image-refs';
-import { describeSongKey, isSongKey, libraryIds, subscribeLibrary } from '@/lib/song-keys';
+import { describeSongKey, isSongKey, libraryIds, removedHere, subscribeLibrary } from '@/lib/song-keys';
 import { hasAttachment } from '@/data/attachments';
 import { fileIds, hasFile } from '@/data/files';
 import { richNoteToLine } from '@/lib/rich-note';
 import { monthName } from '@/lib/timetable';
 import { CLOUD_APPLIED_EVENT } from '@/lib/supabase/sync';
 import { getConnectionState } from '@/lib/connection-status';
-import { songsDeclinedHere } from '@/lib/extensions/wire/relay';
 import { dateLocale, subscribeLang, tr } from '@/lib/i18n';
 
 // ============================================================
@@ -22,14 +22,12 @@ import { dateLocale, subscribeLang, tr } from '@/lib/i18n';
 //
 //   · cambios de aquí que aún no llegaron a la nube (sin conexión, o la
 //     sincronización falló: entonces también el motivo);
-//   · imágenes propias de asignaturas, colecciones o playlists que se
-//     eligieron en otro dispositivo (las imágenes propias no viajan);
 //   · imágenes de la galería que esta versión de Frame no tiene;
-//   · canciones de una playlist que no están en este dispositivo (viajan con
-//     Wire). Las que el usuario borró AQUÍ no cuentan (1.9.9): no le faltan,
-//     las quitó él; contarlas dejaba un aviso que nada podía quitar;
-//   · adjuntos de tareas, eventos y recursos, y el audio de las grabaciones
-//     (2.0.0), que se quedaron en el dispositivo donde se añadieron.
+//   · los archivos que se quedaron en otro dispositivo: imágenes propias,
+//     adjuntos, grabaciones. Viajan con «Sincronizar datos» (sync-files.ts): el
+//     motivo dice si falta activarlo o si ya vienen;
+//   · sin él, las canciones de una playlist que no están aquí. Las que el
+//     usuario borró AQUÍ no cuentan (1.9.9): no le faltan, las quitó él.
 //
 // La campana muestra cuántas son; al pulsar, un recuadro las enumera
 // (SyncIssuesDialog).
@@ -153,7 +151,13 @@ async function computeSyncIssues(uid: string): Promise<SyncIssue[]> {
     }
   }
 
-  // --- 3. Imágenes que no viajan ---
+  /** Por qué no está aquí un archivo que sí está en otro dispositivo. */
+  const synced = !!syncFiles()?.on;
+  const elsewhere = synced
+    ? tr('Está en otro de tus dispositivos: llegará solo cuando ese dispositivo tenga conexión.')
+    : tr('Está en otro de tus dispositivos. Activa «Sincronizar datos» en Ajustes y llegará solo.');
+
+  // --- 3. Imágenes ---
   const report = imageRefsReport();
   for (const ref of report.ownElsewhere) {
     const entity = entityOfImage(uid, ref.id);
@@ -163,7 +167,7 @@ async function computeSyncIssues(uid: string): Promise<SyncIssue[]> {
       kind: 'image',
       where: entity.where,
       what: tr('Imagen de «{name}»', { name: entity.name }),
-      why: tr('Es una imagen propia elegida en otro dispositivo: viaja con la extensión Wire. Sin Wire, elige una de la galería de Frame para verla en todos tus dispositivos.'),
+      why: elsewhere,
       route: entity.route,
     });
   }
@@ -181,7 +185,7 @@ async function computeSyncIssues(uid: string): Promise<SyncIssue[]> {
   }
 
   // --- 4. Canciones de las playlists que no están aquí ---
-  const library = libraryIds();
+  const library = synced ? null : libraryIds();
   if (library) {
     const playlists = Array.isArray(data.playlists) ? (data.playlists as { id?: string; name?: string; songIds?: unknown }[]) : [];
     const localPlaylists = (() => {
@@ -195,9 +199,9 @@ async function computeSyncIssues(uid: string): Promise<SyncIssue[]> {
       const local = localPlaylists.find((item) => item?.id === playlist.id);
       return Array.isArray(local?.songIds) ? (local!.songIds as unknown[]).filter((id): id is string => typeof id === 'string' && !library.has(id)) : [];
     };
-    const declined = await songsDeclinedHere(uid, playlists.flatMap(entriesOf).filter(isSongKey)).catch(() => new Set<string>());
+    const removed = removedHere(uid);
     for (const playlist of playlists) {
-      const entries = entriesOf(playlist).filter((entry) => !declined.has(entry));
+      const entries = entriesOf(playlist).filter((entry) => !removed.has(entry));
       const where = tr('Música · {name}', { name: playlist.name ?? '' });
       const route = playlist.id ? `/playlists?id=${encodeURIComponent(playlist.id)}` : '/music';
       let foreign = 0;
@@ -212,7 +216,7 @@ async function computeSyncIssues(uid: string): Promise<SyncIssue[]> {
           kind: 'song',
           where,
           what: artist ? `${title} — ${artist}` : title,
-          why: tr('La música viaja entre dispositivos con la extensión Wire. Sin Wire, importa esta canción aquí para que aparezca en la playlist.'),
+          why: elsewhere,
           route,
         });
       }
@@ -244,7 +248,7 @@ async function computeSyncIssues(uid: string): Promise<SyncIssue[]> {
           kind: 'attachment',
           where: group.where(row),
           what: attachment.label || tr('Archivo adjunto'),
-          why: tr('Los archivos adjuntos viajan con la extensión Wire; sin ella, se quedan en el dispositivo donde se añadieron.'),
+          why: elsewhere,
           route: group.route,
         });
       }
@@ -259,7 +263,7 @@ async function computeSyncIssues(uid: string): Promise<SyncIssue[]> {
       kind: 'attachment',
       where: tr('Asignaturas · {name}', { name: course?.name ?? '' }),
       what: short(String(note.fileName ?? richNoteToLine(String(note.content ?? '')))),
-      why: tr('Los archivos adjuntos viajan con la extensión Wire; sin ella, se quedan en el dispositivo donde se añadieron.'),
+      why: elsewhere,
       route: '/knowledge',
     });
   }
@@ -275,7 +279,7 @@ async function computeSyncIssues(uid: string): Promise<SyncIssue[]> {
         kind: 'attachment',
         where: tr('Grabaciones'),
         what: short(String(recording.name ?? '')),
-        why: tr('El audio de una grabación viaja con la extensión Wire; sin ella, se queda en el dispositivo donde se grabó.'),
+        why: elsewhere,
         route: '/',
       });
     }
@@ -346,10 +350,17 @@ export function startSyncCheck(uid: string): () => void {
   const onEvent = () => schedule();
   window.addEventListener(CLOUD_APPLIED_EVENT, onEvent);
   window.addEventListener(IMAGE_REFS_EVENT, onEvent);
-  window.addEventListener(SYNC_RECHECK_EVENT, onEvent);
+  // Un archivo que llega, o «Sincronizar datos» recién encendido.
+  let files = '';
+  const stopFiles = onSyncFiles(() => {
+    const now = syncFiles();
+    const next = `${now?.on}|${now?.down}|${now?.wait}`;
+    if (next !== files) onEvent();
+    files = next;
+  });
   const stopStatus = subscribeSyncStatus(onEvent);
   const stopLang = subscribeLang(onEvent);
-  // Una canción que llega (Wire, una importación) deja de faltar en sus playlists.
+  // Una canción que llega deja de faltar en sus playlists.
   const stopLibrary = subscribeLibrary(onEvent);
   const interval = window.setInterval(onEvent, 120_000);
   schedule(4000);
@@ -358,7 +369,7 @@ export function startSyncCheck(uid: string): () => void {
     window.clearInterval(interval);
     window.removeEventListener(CLOUD_APPLIED_EVENT, onEvent);
     window.removeEventListener(IMAGE_REFS_EVENT, onEvent);
-    window.removeEventListener(SYNC_RECHECK_EVENT, onEvent);
+    stopFiles();
     stopStatus();
     stopLang();
     stopLibrary();

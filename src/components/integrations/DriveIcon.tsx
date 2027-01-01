@@ -14,7 +14,7 @@ export function DriveLogo({ className }: { className?: string }) {
   );
 }
 
-// Ícono del sidebar para la interfaz Drive (con la extensión Wire, 1.8.0).
+// Ícono del sidebar para la interfaz Drive.
 export function DriveNavIcon({ className }: { className?: string }) {
   return <DriveLogo className={className} />;
 }

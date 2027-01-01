@@ -1,14 +1,12 @@
 import { useEffect, useState, type ComponentType } from 'react';
-import { FolderOpen, Music, Palette } from 'lucide-react';
+import { FolderOpen, Music } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import NotionImportDialog from '@/components/extensions/NotionImportDialog';
-import { WirePanel } from '@/components/extensions/wire/WireViews';
-import { AnimacionesPanel } from '@/components/extensions/animaciones/AnimacionesPanel';
+import { BackgroundPanel } from '@/components/extensions/background/BackgroundPanel';
 import { AkLorePanel } from '@/components/extensions/AkLorePanel';
 import { IaPanel } from '@/components/extensions/ia/IaPanel';
-import { NotionLogo } from '@/components/extensions/ExtensionIcons';
 import { useToast } from '@/hooks/use-toast';
 import type { OfficialId } from '@/lib/extensions/catalog';
+import { BACKGROUND } from '@/lib/extensions/ext-data';
 import type { ExtensionManifest } from '@/lib/extensions/manifest';
 import { pickSourceFolder, sourceFolder } from '@/lib/extensions/native';
 import { errorText, tr } from '@/lib/i18n';
@@ -20,26 +18,8 @@ import { errorText, tr } from '@/lib/i18n';
 
 type PanelProps = { id: string; manifest: ExtensionManifest };
 
-function NotionPanel() {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-          <NotionLogo className="mr-2 h-4 w-4" />
-          {tr('Importar de Notion…')}
-        </Button>
-        <span className="text-[11px] text-muted-foreground">{tr('Tareas o fechas de una base de datos exportada.')}</span>
-      </div>
-      <NotionImportDialog open={open} onOpenChange={setOpen} />
-    </>
-  );
-}
-
 export const EXTENSION_PANELS: Partial<Record<OfficialId, ComponentType<PanelProps>>> = {
-  'frame.notion': NotionPanel,
-  'frame.wire': WirePanel,
-  'frame.animaciones': AnimacionesPanel,
+  [BACKGROUND]: BackgroundPanel,
   'frame.aklore': AkLorePanel,
   'frame.ia': IaPanel,
 };
@@ -76,24 +56,13 @@ function SourceFolderRow({ id, manifest }: PanelProps) {
 
 /** Extensiones de terceros: dicen dónde se usa lo que aportan. */
 export function ThirdPartyPanel(props: PanelProps) {
-  const c = props.manifest.contributes ?? {};
   return (
     <div className="space-y-2">
-      {c.musicSource && (
-        <>
-          <p className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Music className="h-4 w-4 text-primary" />
-            {tr('Se usa en Música → Importar → Descargar.')}
-          </p>
-          <SourceFolderRow {...props} />
-        </>
-      )}
-      {c.appearance && (
-        <p className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Palette className="h-4 w-4 text-primary" />
-          {tr('Se elige en la extensión Animaciones y en Ajustes → Color de acento.')}
-        </p>
-      )}
+      <p className="flex items-center gap-2 text-xs text-muted-foreground">
+        <Music className="h-4 w-4 text-primary" />
+        {tr('Se usa en Música → Importar → Descargar.')}
+      </p>
+      <SourceFolderRow {...props} />
     </div>
   );
 }

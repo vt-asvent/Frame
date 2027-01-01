@@ -31,6 +31,8 @@ pub mod archivos;
 mod diario;
 mod puente;
 
+pub(crate) use diario::{al_plato, escribir, mover};
+pub(crate) use puente::{al_azar, nombre_max};
 pub use puente::{inyectar, Puente, RUTA, VER};
 
 use diario::{con_paciencia, Abierto, Cambio, Foto};
@@ -453,6 +455,12 @@ impl Almacen {
             let _ = diario::escribir(&reserva, &ruido);
         }
     }
+}
+
+/// Lo que guarda una caja, sin abrir el almacén ni esperar a quien escribe: se puede mirar en cualquier momento, también a mitad de
+/// una foto, porque siempre está la anterior con su diario.
+pub fn asomarse(raiz: &Path, caja: &str) -> Option<Mapa> {
+    diario::abrir(&raiz.join(caja)).ok().map(|(foto, _)| foto.mapa)
 }
 
 /// Otra foto de una caja y, si toca, la copia del día. Si no se puede, no pasa nada: sigue el diario.

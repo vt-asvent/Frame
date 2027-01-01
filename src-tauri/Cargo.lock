@@ -517,6 +517,7 @@ dependencies = [
  "jni",
  "libc",
  "serde_json",
+ "sha2",
  "tauri",
  "windows-sys 0.61.2",
 ]
@@ -1070,7 +1071,7 @@ dependencies = [
 
 [[package]]
 name = "frame"
-version = "2.0.7"
+version = "2.0.9"
 dependencies = [
  "base64 0.22.1",
  "comun",

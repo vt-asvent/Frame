@@ -4,7 +4,7 @@ import { CLOUD_APPLIED_EVENT, deletedIds } from '@/lib/sync-merge';
 
 // ============================================================
 // Grabaciones entre dispositivos (2.0.0). La ficha viaja con la cuenta
-// (storage-snapshot.ts) y el audio con Wire (relay.ts, clase `recording`).
+// (storage-snapshot.ts) y el audio con «Sincronizar datos» (sync-files.ts).
 // Aquí, lo que faltaba para que borrar en un equipo borre en todos: cuando la
 // ficha de una grabación tiene lápida (se borró aquí o llegó borrada de otro
 // equipo) y ya no está en este, su audio interno también se va.

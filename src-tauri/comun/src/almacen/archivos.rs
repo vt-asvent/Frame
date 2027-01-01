@@ -10,7 +10,7 @@
 //! Un archivo llega a trozos a `<nombre>.parte`, y toma su nombre cuando está entero y en el plato del disco: nunca hay
 //! medio. El de una grabación en curso va llegando mientras se graba; si Frame muere, ahí está lo grabado hasta entonces.
 
-use super::diario::{al_directorio, con_paciencia, mover};
+use super::diario::{al_directorio, al_plato, con_paciencia, mover};
 use super::{es_persona, Falla};
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -67,7 +67,7 @@ fn se_puede_enlazar(destino: &Path) -> bool {
     destino.is_absolute() && (cfg!(not(windows)) || !destino.to_string_lossy().starts_with(['\\', '/']))
 }
 
-fn sin_porcentajes(texto: &str) -> Option<String> {
+pub(crate) fn sin_porcentajes(texto: &str) -> Option<String> {
     let mut bytes = Vec::with_capacity(texto.len());
     let mut resto = texto.as_bytes();
     while let [primero, siguen @ ..] = resto {
@@ -82,12 +82,12 @@ fn sin_porcentajes(texto: &str) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-fn con_porcentajes(texto: &str) -> String {
+pub(crate) fn con_porcentajes(texto: &str) -> String {
     texto.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
 /// Lo que dice de quién es: hasta la primera `@` (de qué receta salió una imagen) o el primer punto.
-fn id_de(nombre: &str) -> &str {
+pub(crate) fn id_de(nombre: &str) -> &str {
     nombre.split(['@', '.']).next().unwrap_or_default()
 }
 
@@ -107,6 +107,11 @@ impl Sitio {
             _ => return None,
         };
         (nombre_real(&nombre) && nombre_real(&id) && !nombre.ends_with(PARTE)).then(|| Self { dir, clase: clase.into(), id, nombre })
+    }
+
+    /// Lo que es, se llame como se llame su archivo: `<clase>/<id>`.
+    pub fn clave(&self) -> String {
+        format!("{}/{}", self.clase, self.id)
     }
 
     fn parte(&self) -> PathBuf {
@@ -151,7 +156,7 @@ impl Sitio {
             f.seek(SeekFrom::End(0))?;
             f.write_all(bytes)?;
             match fin {
-                Some(_) => f.sync_all(),
+                Some(_) => al_plato(&f),
                 None if self.clase == EN_VIVO => f.sync_data(),
                 None => Ok(()),
             }
@@ -170,6 +175,24 @@ impl Sitio {
         // La fecha, ya con su nombre: a medias, una de hace años lo haría pasar por un resto que barrer.
         let _ = f.set_modified(UNIX_EPOCH + Duration::from_millis(cuando));
         Ok(())
+    }
+
+    /// Algo que llegó de otro equipo de la persona y ya está entero en `de`: ocupa su sitio con la fecha que tenía allí.
+    pub(crate) fn entregar(&self, de: &Path, cuando: u64) -> Result<(u64, u64), Falla> {
+        if self.es_enlace() {
+            return Err(Falla::Lote);
+        }
+        fs::create_dir_all(&self.dir)?;
+        #[cfg(windows)]
+        if CON_NOMBRE.contains(&self.clase.as_str()) {
+            let mut marca = de.as_os_str().to_owned();
+            marca.push(":Zone.Identifier");
+            let _ = fs::write(marca, "[ZoneTransfer]\r\nZoneId=3\r\n");
+        }
+        self.ocupar(de)?;
+        let f = OpenOptions::new().write(true).open(self.dir.join(&self.nombre))?;
+        let _ = f.set_modified(UNIX_EPOCH + Duration::from_millis(cuando));
+        Ok(medidas(&f.metadata()?))
     }
 
     /// Lo que ya está entero en `de` ocupa su sitio, y se va el que hubiera con el mismo id.
@@ -264,6 +287,11 @@ fn borrar(ruta: &Path) -> io::Result<()> {
 
 fn medidas(m: &fs::Metadata) -> (u64, u64) {
     (m.len(), m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64))
+}
+
+/// Cuánto mide y cuándo cambió (ms) un archivo de la persona. Nada, si no se deja mirar.
+pub(crate) fn medidas_de(ruta: &Path) -> Option<(u64, u64)> {
+    fs::metadata(ruta).ok().filter(|m| m.is_file()).map(|m| medidas(&m))
 }
 
 /// Lo que Word y otros dejan al lado de lo que tienen abierto.

@@ -8,9 +8,6 @@
 //!   usuario en el explorador de Windows. Después Frame puede volver a mirarla
 //!   (para traer lo nuevo que dejó, por ejemplo, el programa de descargas) sin
 //!   preguntar cada vez, pero SOLO esa: el comando no acepta rutas de fuera.
-//! - **Llaves** (`secret-<nombre>.bin`): la de Google Drive de Wire. Cifradas
-//!   con DPAPI, atadas al usuario de Windows: copiadas a otro equipo o a otra
-//!   cuenta de Windows no sirven.
 
 use crate::actualizar::{aparte, firmado};
 use crate::{walk_music, PickedSource, MAX_PICKED, PICKED};
@@ -31,10 +28,6 @@ fn valid_id(id: &str) -> bool {
                 && !part.contains("--")
                 && part.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
         })
-}
-
-fn valid_name(name: &str) -> bool {
-    !name.is_empty() && name.len() <= 32 && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
 fn ext_dir(app: &AppHandle, ext: &str) -> Result<PathBuf, String> {
@@ -62,12 +55,6 @@ pub fn ext_forget(app: AppHandle, ext: String) -> Result<(), String> {
         std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
     }
     Ok(())
-}
-
-/// Nombre del equipo (para la lista de equipos de Wire, en el Drive del propio usuario).
-#[tauri::command]
-pub fn ext_device_name() -> String {
-    std::env::var("COMPUTERNAME").ok().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "Windows".into())
 }
 
 // ------------------------------------------------------------
@@ -144,76 +131,6 @@ pub async fn ext_music_folder_scan(app: AppHandle, ext: String) -> Result<Option
     let allowed = files.iter().map(|f| PathBuf::from(&f.path)).collect();
     *PICKED.lock().map_err(|e| e.to_string())? = Some(allowed);
     Ok(Some(PickedSource { kind: "folder", name: folder_name(&root), more: files.len() >= MAX_PICKED, files }))
-}
-
-// ------------------------------------------------------------
-// Llaves cifradas (DPAPI)
-// ------------------------------------------------------------
-
-mod sealed {
-    use windows_sys::Win32::Foundation::LocalFree;
-    use windows_sys::Win32::Security::Cryptography::{
-        CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
-    };
-
-    fn run(data: &[u8], protect: bool) -> Result<Vec<u8>, String> {
-        let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
-        let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
-        // SAFETY: entradas válidas durante la llamada; la salida la reserva
-        // Windows y se libera con LocalFree tras copiarla.
-        let ok = unsafe {
-            if protect {
-                CryptProtectData(&input, std::ptr::null(), std::ptr::null(), std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
-            } else {
-                CryptUnprotectData(&input, std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
-            }
-        };
-        if ok == 0 || out.pbData.is_null() {
-            return Err("Windows no pudo proteger la llave.".into());
-        }
-        let bytes = unsafe { std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec() };
-        unsafe { LocalFree(out.pbData as _) };
-        Ok(bytes)
-    }
-
-    pub fn seal(plain: &str) -> Result<Vec<u8>, String> {
-        run(plain.as_bytes(), true)
-    }
-
-    pub fn open(sealed: &[u8]) -> Result<String, String> {
-        String::from_utf8(run(sealed, false)?).map_err(|_| "Llave dañada.".to_string())
-    }
-}
-
-fn secret_path(app: &AppHandle, ext: &str, name: &str) -> Result<PathBuf, String> {
-    if !valid_name(name) {
-        return Err("Nombre de llave no válido.".into());
-    }
-    Ok(ext_dir(app, ext)?.join(format!("secret-{name}.bin")))
-}
-
-#[tauri::command]
-pub fn ext_secret_set(app: AppHandle, ext: String, name: String, value: String) -> Result<(), String> {
-    let path = secret_path(&app, &ext, &name)?;
-    write_atomic(&path, &sealed::seal(&value)?)
-}
-
-#[tauri::command]
-pub fn ext_secret_get(app: AppHandle, ext: String, name: String) -> Result<Option<String>, String> {
-    let path = secret_path(&app, &ext, &name)?;
-    match std::fs::read(&path) {
-        Ok(bytes) => sealed::open(&bytes).map(Some),
-        Err(_) => Ok(None),
-    }
-}
-
-#[tauri::command]
-pub fn ext_secret_delete(app: AppHandle, ext: String, name: String) -> Result<(), String> {
-    let path = secret_path(&app, &ext, &name)?;
-    if path.exists() {
-        std::fs::remove_file(&path).map_err(|e| e.to_string())?;
-    }
-    Ok(())
 }
 
 // ------------------------------------------------------------

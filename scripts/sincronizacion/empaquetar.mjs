@@ -29,8 +29,8 @@ export function empaquetar(base = raiz, mas = {}) {
     format: 'iife',
     platform: 'browser',
     target: 'es2022',
-    // `import.meta.env`: el verificador (1.9.9) mira el relevo de Wire, que trae consigo el acceso de Google y sus
-    // variables de entorno; aquí no hay ninguna (Wire sin conectar, que es lo que se prueba).
+    // `import.meta.env`: el verificador mira cómo van los archivos (sync-files.ts), que trae consigo el acceso de Google y sus
+    // variables de entorno; aquí no hay ninguna (sin encender, que es lo que se prueba).
     define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}', __ANDROID__: 'false', __APP_VERSION__: '"0.0.0"', __BUILD_DATE__: '""' },
     logLevel: 'error',
     plugins: [{

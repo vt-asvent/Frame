@@ -375,7 +375,7 @@ async function comprobar(app, version, callado = false) {
 
 // ---------------------------------------------------------------- versiones viejas
 
-/** Los instaladores de versiones viejas de Frame. Se quedan las dos últimas de cada app y todo lo de Wire, que vive en la misma casa. */
+/** Los instaladores de versiones viejas de Frame. Se quedan las dos últimas de cada app y todo lo de las demás que viven en la misma casa. */
 async function viejas(quitar) {
   for (const { de } of CASAS) {
     const todos = [];

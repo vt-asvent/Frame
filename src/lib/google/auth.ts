@@ -9,7 +9,7 @@
 //   vuelva al frente y se repite hasta que Google conteste. Un código sirve una sola vez: si se gastó
 //   por el camino, se pide otro solo.
 //
-// Solo se pide la identidad; para Wire, además, los archivos que Frame cree en Drive.
+// Solo se pide la identidad; para «Sincronizar datos», además, los archivos que Frame cree en Drive.
 // ============================================================
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -29,7 +29,7 @@ const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 
 interface GoogleTokens {
   accessToken: string;
-  /** Solo con `offline` (Wire). */
+  /** Solo con `offline`. */
   refreshToken?: string;
   /** epoch ms en el que expira accessToken */
   expiresAt: number;
@@ -72,7 +72,7 @@ export type GoogleAuthStage =
   | 'retrying' // la red falló y se reintenta solo
   | 'finishing'; // se entra en la cuenta de Frame
 
-type GoogleAuthProgress = (stage: GoogleAuthStage, detail?: { attempt?: number }) => void;
+export type GoogleAuthProgress = (stage: GoogleAuthStage, detail?: { attempt?: number }) => void;
 
 /** Los botones «Cancelar» y «Volver a abrir Google» del acceso en curso. */
 let activeAuth: { cancel: () => void; reopen: () => void } | null = null;
@@ -273,7 +273,7 @@ interface AuthorizeOptions {
   prompt: string;
   /** Al volver a conectar una cuenta (ReconnectDialog), Google la trae ya elegida. */
   loginHint?: string;
-  /** Pide también el token de renovación. Solo Wire. */
+  /** Pide también el token de renovación. Solo «Sincronizar datos». */
   offline?: boolean;
 }
 
@@ -403,30 +403,26 @@ export async function googleSignIn(onProgress?: GoogleAuthProgress, { loginHint 
   return { ...(await identityOf(tokens)), idToken: tokens.idToken };
 }
 
-// --- Google Drive para Wire ---
+// --- El Drive de la persona («Sincronizar datos») ---
 //
-// Excepción a «nada se guarda», con permiso expreso al conectar Wire: el relevo trabaja en segundo
-// plano y necesita el token de RENOVACIÓN. No va a localStorage: el núcleo lo guarda cifrado (con DPAPI
-// en Windows, con el Keystore en Android) y se borra al desconectar.
+// Excepción a «nada se guarda», con permiso expreso: se sincroniza en segundo plano, y hace falta el token de RENOVACIÓN. No va
+// a localStorage: se le da al programa, que lo guarda cifrado (con DPAPI en Windows, con el Keystore en Android).
 
-/** Elige la cuenta de Google cuyo Drive hará de relevo. */
-export async function authorizeDrive(onProgress?: GoogleAuthProgress): Promise<{ email: string; accessToken: string; refreshToken: string; expiresAt: number }> {
-  const tokens = await authorize({ scopes: ['openid', 'email', DRIVE_SCOPE], prompt: 'select_account consent', offline: true }, onProgress);
-  const { accessToken, refreshToken, expiresAt, scope } = tokens;
-  // En su pantalla, Google deja desmarcar cada permiso: sin el de Drive no hay relevo.
-  if (!scope.split(/\s+/).includes(DRIVE_SCOPE)) throw new Error(forUser(tr('Falta el permiso de Google Drive. Vuelve a conectar y deja marcada su casilla.')));
-  if (!refreshToken) throw new Error(forUser(tr('Google no dio acceso sin conexión. Vuelve a intentarlo.')));
-  return { email: (await identityOf(tokens)).email, accessToken, refreshToken, expiresAt };
+/** Con qué entra el programa en el Drive de la persona. */
+interface DriveKey {
+  correo: string;
+  renueva?: string;
+  cliente: string;
+  secreto: string;
 }
+/** La de un permiso que el programa ya tiene guardado: todo menos el token. */
+export const driveKey = (correo: string): DriveKey => ({ correo, cliente: CLIENT_ID ?? '', secreto: CLIENT_SECRET ?? '' });
 
-/** Token de acceso nuevo a partir del de renovación. Si ese permiso ya no vale, el error lleva `invalid_grant`: el relevo lo reconoce y pide volver a conectar. */
-export async function refreshGoogleAccess(refreshToken: string): Promise<{ accessToken: string; expiresAt: number }> {
-  if (!CLIENT_ID) throw new Error(tr('Falta VITE_GOOGLE_CLIENT_ID en el archivo .env.'));
-  const json = await requestTokens({ refresh_token: refreshToken, grant_type: 'refresh_token' });
-  return { accessToken: json.access_token, expiresAt: Date.now() + (json.expires_in ?? 3600) * 1000 };
-}
-
-/** Retira el permiso en Google (lo mejor posible: si falla, la llave igual se borra aquí). */
-export async function revokeGoogleToken(token: string): Promise<void> {
-  await publicFetch('https://oauth2.googleapis.com/revoke', { method: 'POST', mode: 'no-cors', body: new URLSearchParams({ token }) }).catch(() => undefined);
+/** Le pide a la persona permiso para el Drive de su cuenta (`email`) o, si entró con un correo que no es de Google, de la que elija. */
+export async function authorizeDrive(email: string | null, onProgress?: GoogleAuthProgress): Promise<DriveKey> {
+  const tokens = await authorize({ scopes: ['openid', 'email', DRIVE_SCOPE], prompt: email ? 'consent' : 'select_account consent', loginHint: email ?? undefined, offline: true }, onProgress);
+  // En su pantalla, Google deja desmarcar cada permiso.
+  if (!tokens.scope.split(/\s+/).includes(DRIVE_SCOPE)) throw new Error(forUser(tr('Falta el permiso de Google Drive. Vuelve a intentarlo y deja marcada su casilla.')));
+  if (!tokens.refreshToken) throw new Error(forUser(tr('Google no dio acceso sin conexión. Vuelve a intentarlo.')));
+  return { ...driveKey((await identityOf(tokens)).email), renueva: tokens.refreshToken };
 }

@@ -11,6 +11,7 @@ pub use sistema::preparar;
 #[cfg(feature = "app")]
 pub mod ordenes;
 
+use std::io::Read;
 use std::time::{Duration, Instant};
 
 /// Con quién dice que habla. Sin la palabra «Android»: con ella, YouTube manda a su web para celulares, que no trae los datos.
@@ -35,8 +36,26 @@ pub struct Pedido<'a> {
 /// Adonde va lo que llega: el estado, cada trozo y, si se sabe, cuánto es todo. Si dice que no, se deja de pedir.
 type Saco<'a> = dyn FnMut(u16, &[u8], Option<u64>) -> Result<(), String> + 'a;
 
+/// Qué se pide y qué se manda: el verbo, y lo que alguien va dando (una canción que se lee del disco) con cuánto mide.
+pub struct Envio<'a> {
+    pub verbo: &'a str,
+    pub cuerpo: &'a mut dyn Read,
+    pub mide: u64,
+}
+
+/// Lo que contestaron: el estado y las cabeceras que se pidieron, en su orden (vacía la que no vino).
+type Respuesta = (u16, Vec<String>);
+
+/// Lo que se mandaba acabó antes de lo que se dijo: el archivo cambió mientras se leía.
+const A_MEDIAS: &str = "El archivo cambió mientras se leía.";
+
 /// El sitio de una dirección `https://sitio/…`, si es uno de estos.
 fn sitio_de<'a>(url: &'a str, sitios: &[&str]) -> Option<&'a str> {
+    // Un servidor de este equipo, solo en las pruebas (reparto/drive.rs).
+    #[cfg(test)]
+    if let Some(resto) = url.strip_prefix("http://").filter(|r| r.starts_with("127.0.0.1:")) {
+        return Some(&resto[..resto.find('/').unwrap_or(resto.len())]);
+    }
     let resto = url.strip_prefix("https://")?;
     let sitio = &resto[..resto.find(['/', '?', '#']).unwrap_or(resto.len())];
     let limpio = sitio.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') && !url.contains(|c: char| c.is_whitespace() || c.is_control());
@@ -51,17 +70,12 @@ pub fn pedir(pedido: &Pedido, saco: &mut Saco) -> Result<(u16, String), String> 
     loop {
         let sitio = sitio_de(&url, pedido.sitios).ok_or("Servicio no permitido.")?;
         let (mut van, mut son) = (0, None);
-        let (estado, a) = sistema::una(pedido, &url, sitio, &mut |estado, trozo, total| {
+        let (estado, a) = una(pedido, &url, sitio, None, &["Location"], fin, &mut |estado, trozo, total| {
             van += trozo.len() as u64;
             son = total;
-            if van.max(total.unwrap_or(0)) > pedido.tope {
-                return Err("La página es demasiado grande.".into());
-            }
-            if Instant::now() > fin {
-                return Err("Sin conexión.".into());
-            }
             saco(estado, trozo, total)
         })?;
+        let a = a.into_iter().next().unwrap_or_default();
         if !(300..400).contains(&estado) {
             // Hay servidores que cortan a medias y se despiden bien.
             return if son.is_some_and(|son| van < son) { Err("Sin conexión.".into()) } else { Ok((estado, url)) };
@@ -73,6 +87,27 @@ pub fn pedir(pedido: &Pedido, saco: &mut Saco) -> Result<(u16, String), String> 
         }
         url = a;
     }
+}
+
+/// Una sola petición, sin seguir redirecciones, con el tope y el plazo de `pedido`.
+fn una(pedido: &Pedido, url: &str, sitio: &str, envio: Option<Envio>, pide: &[&str], fin: Instant, saco: &mut Saco) -> Result<Respuesta, String> {
+    let mut van = 0;
+    sistema::una(pedido, url, sitio, envio, pide, &mut |estado, trozo, total| {
+        van += trozo.len() as u64;
+        if van.max(total.unwrap_or(0)) > pedido.tope {
+            return Err("La página es demasiado grande.".into());
+        }
+        if Instant::now() > fin {
+            return Err("Sin conexión.".into());
+        }
+        saco(estado, trozo, total)
+    })
+}
+
+/// Para hablar con una API: el verbo que sea, lo que haya que mandar y las cabeceras de la respuesta que interesan (`pide`).
+pub fn hablar(pedido: &Pedido, envio: Envio, pide: &[&str], saco: &mut Saco) -> Result<Respuesta, String> {
+    let sitio = sitio_de(pedido.url, pedido.sitios).ok_or("Servicio no permitido.")?;
+    una(pedido, pedido.url, sitio, Some(envio), pide, Instant::now() + pedido.plazo, saco)
 }
 
 /// Un archivo de GitHub, con tres intentos: un corte de la red o un 5xx no deja a nadie sin él.

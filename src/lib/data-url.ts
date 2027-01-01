@@ -1,4 +1,4 @@
-// Bytes ↔ texto. Las imágenes viajan por la nube y por Wire como `data:`, y su huella se calcula sobre ese texto.
+// Bytes ↔ texto. La huella de una imagen se calcula sobre ese texto.
 
 export function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {

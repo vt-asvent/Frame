@@ -37,10 +37,9 @@ import { useStoredImage } from '@/data/images';
 import { GmailNavIcon } from '@/components/integrations/GmailPanel';
 import { ClassroomNavIcon } from '@/components/integrations/ClassroomIcon';
 import { DriveNavIcon } from '@/components/integrations/DriveIcon';
-import { useExtensionOn } from '@/lib/extensions/store';
+import { useSyncFilesOn } from '@/lib/sync-files';
 import { YoutubeNavIcon } from '@/components/integrations/YoutubeIcon';
 import { tr } from '@/lib/i18n';
-import { ChromePattern, useChromePattern } from '@/components/extensions/animaciones/Mosaic';
 import { usernameLabel } from '@/lib/enum-labels';
 
 interface NavItem {
@@ -80,7 +79,7 @@ const navItems: NavItem[] = [
 /** Extensión «Biblioteca» (1.9.2): tras Calendario, para las cuentas que la activaron (1.9.4). */
 const akLoreItem: NavItem = { href: '/biblioteca', get label() { return tr('Biblioteca'); }, icon: Library, group: 1 };
 
-/** Extensión Wire (1.8.0): Drive, con la cuenta conectada en Wire, bajo Classroom. */
+/** El Drive de la persona, bajo Classroom, mientras sus archivos se sincronizan por él (Ajustes, «Sincronizar datos»). */
 const driveItem: NavItem = { href: '/drive', label: 'Drive', icon: DriveNavIcon, group: 2 };
 
 /** Los elementos del menú con los de las extensiones que tocan. */
@@ -129,7 +128,7 @@ export function SidebarContent({
 }) {
   const pathname = usePathname();
   const akLore = useAkLoreAccess(userProfile?.id) === 'allowed';
-  const drive = useExtensionOn('frame.wire') && !IS_ANDROID;
+  const drive = useSyncFilesOn() && !IS_ANDROID;
   const items = React.useMemo(() => menuItems(akLore, drive), [akLore, drive]);
   const {
     showAlert,
@@ -193,13 +192,10 @@ export function SidebarContent({
 
   const isSettingsActive = pathname === '/settings';
   const updateAvailable = useUpdateAvailable();
-  // Figuras de Animaciones detrás del menú (1.8.0), si el usuario las puso aquí.
-  const chromePattern = useChromePattern('lateral');
 
   return (
     <>
-      <div className={cn('flex flex-col flex-1 min-h-0 bg-card h-full', collapsed ? 'p-2' : 'p-4', chromePattern && 'relative isolate')}>
-        {chromePattern && <ChromePattern chrome={chromePattern} />}
+      <div className={cn('flex flex-col flex-1 min-h-0 bg-card h-full', collapsed ? 'p-2' : 'p-4')}>
         {/* Marca: siempre fija arriba, nunca se desplaza.
             `pt-2` al contraerse: el carril pasa de p-4 a p-2 y el logo se
             quedaba pegado al borde superior mientras abajo respiraba el doble.

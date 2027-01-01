@@ -20,17 +20,6 @@ export interface MetricsApp {
   access: AppAccess;
 }
 
-function WireLogo({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 1024 1024" className={className} aria-hidden>
-      <rect width="1024" height="1024" rx="232" fill="#1F1F22" />
-      <path d="M236 352 L376 704 L512 468 L648 704 L788 352" fill="none" stroke="#7591FF" strokeWidth="84" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="236" cy="352" r="62" fill="#FAFAFA" />
-      <circle cx="788" cy="352" r="62" fill="#FAFAFA" />
-    </svg>
-  );
-}
-
 export const METRICS_APPS: MetricsApp[] = [
   {
     id: 'frame',
@@ -38,13 +27,6 @@ export const METRICS_APPS: MetricsApp[] = [
     logo: <FrameLogo className="h-full w-full" />,
     tagline: 'Estudio · Windows y Android',
     access: { kind: 'inside' },
-  },
-  {
-    id: 'wire',
-    name: 'Wire',
-    logo: <WireLogo className="h-full w-full" />,
-    tagline: 'Notas y Drive · escritorio y Android',
-    access: { kind: 'link', href: 'https://wire.vtasvent.workers.dev/panel/', note: 'Su panel propio, con su propio código, mientras se integra.' },
   },
   {
     id: 'chaski-go',

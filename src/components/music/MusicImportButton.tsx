@@ -27,11 +27,11 @@ import { useCourse } from '@/context/CourseContext';
 import { activeProfileId } from '@/lib/active-profile';
 import { useToast } from '@/hooks/use-toast';
 import {
+  chooseMusic,
+  dropChosen,
   formatBytes,
   keepScreenOn,
-  pickMusic,
   planMusicImport,
-  releasePickedMusic,
   storeImportedSongs,
   type ImportOutcome,
   type MusicImportPlan,
@@ -78,14 +78,8 @@ export default function MusicImportButton({ variant = 'button' }: { variant?: 'b
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
   const stopRef = useRef(false);
 
-  const picked = useRef<PickedSource | null>(null);
-  const release = () => {
-    void releasePickedMusic(picked.current);
-    picked.current = null;
-  };
-
   const finish = () => {
-    release();
+    void dropChosen();
     setStage('idle');
     setPlan(null);
     setOutcome(null);
@@ -96,14 +90,12 @@ export default function MusicImportButton({ variant = 'button' }: { variant?: 'b
     // El selector de Android tapa el recuadro y, al volver de una carpeta grande, recorrerla tarda unos segundos.
     if (IS_ANDROID) setStage('reading');
     try {
-      const source = await pickMusic(folder);
+      const source = await chooseMusic(folder);
       if (!source) return setStage('idle');
-      release();
-      picked.current = source;
       if (source.more) toast({ title: tr('Son demasiados archivos de una vez'), description: tr('Se leyeron los primeros {n}. Importa el resto carpeta por carpeta.', { n: source.files.length }), duration: 15_000 });
       await importFrom(source, false);
     } catch (error) {
-      release();
+      void dropChosen();
       setStage('idle');
       toast({ variant: 'destructive', title: tr('No se pudo abrir'), description: errorText(error).slice(0, 160) });
     }
@@ -116,7 +108,7 @@ export default function MusicImportButton({ variant = 'button' }: { variant?: 'b
       const next = await planMusicImport(source, songs);
       // Nada nuevo, ni playlists ni letras que poner al día: no hay nada que confirmar.
       if (next.entries.length === 0 && next.playlists.length === 0 && next.existingLyrics.length === 0) {
-        release();
+        void dropChosen();
         setStage('idle');
         // Al cerrar «Descargar» sin bajar nada: no hay nada que decir.
         if (quiet) return;
@@ -135,7 +127,7 @@ export default function MusicImportButton({ variant = 'button' }: { variant?: 'b
       setPlan(next);
       setStage('confirm');
     } catch (error) {
-      release();
+      void dropChosen();
       setStage('idle');
       toast({ variant: 'destructive', title: tr('No se pudo abrir'), description: errorText(error).slice(0, 160) });
     }

@@ -874,7 +874,7 @@ fn nadie_hace_un_enlace_desde_la_pagina() {
     let manda = |camino: &str| p.pedir("k", "archivo", &format!("{ANA}/{camino}\n0 {mide} 1\n{ruta}"));
     // Un enlace, no lo puede escribir.
     assert_eq!(manda("adjunto/a1.enlace"), "lote");
-    // Y lo que se llame así, venga de Wire, de un respaldo o de un tipo inventado, es un archivo como los demás.
+    // Y lo que se llame así, venga de otro equipo, de un respaldo o de un tipo inventado, es un archivo como los demás.
     for camino in ["documento/n1/apuntes.enlace", "adjunto/a2/apuntes.enlace", "imagen/courseImage_x.enlace", "cancion/c1.enlace"] {
         assert_eq!(manda(camino), "1", "{camino}");
         let vista = p.ver(&format!("k/{ANA}/{camino}"), None);

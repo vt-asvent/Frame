@@ -1,10 +1,11 @@
-import { IS_ANDROID } from '@/lib/platform';
-import { deleteImage, imageRecord, saveImage, tagOf } from '@/data/images';
+import { tagOf } from '@/data/files';
+import { deleteImage, imageRecord, saveImage } from '@/data/images';
 import { fingerprint } from '@/lib/profile-scope';
 import { nativePictureToDataUrl } from '@/lib/native-pictures';
 import { CLOUD_APPLIED_EVENT } from '@/lib/supabase/sync';
 import { logNotification } from '@/lib/notification-log';
 import { inBothLangs, tr } from '@/lib/i18n';
+import { syncFiles } from '@/lib/sync-files';
 
 // ============================================================
 // Imágenes de asignaturas, colecciones y playlists entre dispositivos (1.6.8).
@@ -17,14 +18,14 @@ import { inBothLangs, tr } from '@/lib/i18n';
 //     fracciones de la imagen) y el tamaño del resultado. El otro dispositivo
 //     la recorta igual a partir de su propia copia de la galería. Pesa unos
 //     cien bytes en lugar de cientos de kilobytes.
-//   · Propia (subida por el usuario): se queda en su dispositivo. Viaja solo
-//     una huella, para que el otro sepa que allí hay otra imagen y lo diga
+//   · Propia (subida por el usuario): aquí viaja solo una huella, para que el
+//     otro sepa que allí hay otra imagen. El archivo lo lleva «Sincronizar
+//     datos» (sync-files.ts); sin él se queda en su dispositivo, y se dice
 //     (aviso en la campana y verificador de sincronización).
 //   · Quitada: se quita también en los demás.
 //
 // Las referencias viven en `imageRefs_<uid>` (una colección: cada imagen se
-// fusiona por separado). La foto de perfil y la del horario siguen viajando
-// enteras por la nube privada de la cuenta (image-sync.ts).
+// fusiona por separado).
 // ============================================================
 
 export interface ImageSource {
@@ -36,7 +37,7 @@ export interface ImageSource {
   out?: [number, number];
 }
 
-export interface ImageRef {
+interface ImageRef {
   /** Clave de la imagen: courseImage_<id>, spaceImage_<id> o playlistImage_<id>. */
   id: string;
   kind: 'native' | 'own' | 'none';
@@ -55,7 +56,7 @@ const ENTITY_IMAGES: [prefix: string, collection: string][] = [
   ['playlistImage_', 'playlists'],
 ];
 
-export const isEntityImageKey = (key: string) => ENTITY_IMAGES.some(([prefix]) => key.startsWith(prefix));
+const isEntityImageKey = (key: string) => ENTITY_IMAGES.some(([prefix]) => key.startsWith(prefix));
 
 const refsKey = (uid: string) => `imageRefs_${uid}`;
 const notifiedKey = (uid: string) => `imageRefsNotified_${uid}`;
@@ -162,36 +163,38 @@ export const imageRefsReport = () => lastReport;
 export const IMAGE_REFS_EVENT = 'frame:image-refs';
 
 /** Pone las imágenes de aquí al día con las referencias que llegaron. */
-export async function reconcileImageRefs(uid: string): Promise<ImageRefsReport> {
+async function reconcileImageRefs(uid: string): Promise<ImageRefsReport> {
   const report: ImageRefsReport = { ownElsewhere: [], missing: [] };
   const notified = new Set(readJson<string[]>(notifiedKey(uid), []));
   let notifiedChanged = false;
   for (const ref of readImageRefs(uid)) {
     if (!isEntityImageKey(ref.id)) continue;
     const local = await imageRecord(ref.id, uid).catch(() => null);
+    // Una propia más nueva ya llegó de otro dispositivo, y su ficha viene de camino.
+    const ahead = !!local && !local.tag && local.at > ref.at;
     if (ref.kind === 'none') {
-      if (local) await deleteImage(ref.id, { who: uid, fromSync: true }).catch(() => undefined);
+      if (local && !ahead) await deleteImage(ref.id, { who: uid }).catch(() => undefined);
       continue;
     }
     if (ref.kind === 'native') {
-      if (local?.tag === tagOf(recipeOf(ref))) continue;
+      if (ahead || local?.tag === tagOf(recipeOf(ref))) continue;
       const dataUrl = await renderRecipe(ref);
-      if (dataUrl) await saveImage(ref.id, dataUrl, { who: uid, fromSync: true, at: ref.at, recipe: recipeOf(ref) }).catch(() => undefined);
+      if (dataUrl) await saveImage(ref.id, dataUrl, { who: uid, at: ref.at, recipe: recipeOf(ref) }).catch(() => undefined);
       else report.missing.push(ref);
       continue;
     }
-    // Propia: no viaja. Si aquí hay otra (o ninguna), se dice una vez y queda en el verificador.
+    // Propia. Si aquí hay otra (o ninguna), se dice una vez y queda en el verificador.
     const here = local ? await fingerprint(local.dataUrl) : null;
     if (here === ref.h) continue;
     report.ownElsewhere.push(ref);
     const mark = `${ref.id}#${ref.h}`;
     const entity = entityOfImage(uid, ref.id);
-    if (!notified.has(mark) && entity) {
+    if (!notified.has(mark) && entity && !syncFiles()?.on) {
       notified.add(mark);
       notifiedChanged = true;
       const texts = inBothLangs(() => ({
         title: tr('Imagen propia en otro dispositivo'),
-        detail: tr(IS_ANDROID ? '«{name}»: las imágenes que subes se quedan en el dispositivo donde las subiste. Elige una de la galería de Frame para verla en todos.' : '«{name}»: las imágenes que subes viajan con la extensión Wire. Sin Wire, elige una de la galería de Frame para verla en todos.', { name: entity.name }),
+        detail: tr('«{name}»: activa «Sincronizar datos» en Ajustes y las imágenes que subes estarán en todos tus dispositivos.', { name: entity.name }),
       }));
       const shown = texts.es ?? { title: '', detail: '' };
       logNotification({ id: `imagen-propia-${mark}`, kind: 'aviso', title: shown.title, detail: shown.detail, texts, route: entity.route });

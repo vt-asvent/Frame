@@ -8,9 +8,9 @@
 // los otros.
 // ============================================================
 
-export const TERMS_VERSION = __ANDROID__ ? '6.3' : '6.2';
+export const TERMS_VERSION = __ANDROID__ ? '6.4' : '6.3';
 /** Desde cuándo rige: la fecha en que cambió el texto, no la de cada compilación. Es la misma que enseña la web. */
-export const TERMS_DATE = '2026-11-14';
-export const INFO_VERSION = __ANDROID__ ? '7.3' : '7.2';
+export const TERMS_DATE = '2027-01-01';
+export const INFO_VERSION = __ANDROID__ ? '7.4' : '7.3';
 export const SUPPORT_VERSION = '3.5';
 export const SUPPORT_DATE = '2026-12-26';

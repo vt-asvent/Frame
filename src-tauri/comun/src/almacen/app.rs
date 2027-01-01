@@ -4,6 +4,7 @@
 //! Frame comparten lo guardado: lo que escribe una se les dice a las demás, como hacía `localStorage`.
 
 use super::{Almacen, Puente, EQUIPO, RUTA, VER};
+use crate::reparto;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -11,6 +12,8 @@ use tauri::http::{header, HeaderName, HeaderValue, StatusCode};
 use tauri::{AppHandle, Manager, Runtime, WebviewWindowBuilder};
 
 static PUENTE: OnceLock<Puente> = OnceLock::new();
+/// Las que comparten lo guardado.
+static VENTANAS: OnceLock<&[&str]> = OnceLock::new();
 
 /// Una vez, antes de crear ninguna ventana. `datos`: la carpeta de esta app en la que guardar. Devuelve el tema elegido (lib/theme.ts),
 /// para el fondo de la ventana.
@@ -38,7 +41,12 @@ pub fn al_plato() {
 
 /// Una orden de la página. En Android llega por un objeto de Kotlin: su motor no enseña el cuerpo de las peticiones.
 pub fn pedir(llave: &str, orden: &str, cuerpo: &str) -> String {
-    PUENTE.get().map_or_else(|| "disco".into(), |puente| puente.pedir(llave, orden, cuerpo))
+    let hecho = PUENTE.get().map_or_else(|| "disco".into(), |puente| puente.pedir(llave, orden, cuerpo));
+    // Un archivo que llegó o se fue, y la lista de canciones, van a los demás equipos de la persona.
+    if matches!(orden, "archivo" | "quitar-archivo") && hecho == "1" || orden == "guardar" && cuerpo.contains("\"songs_") {
+        reparto::app::despertar();
+    }
+    hecho
 }
 
 /// Dónde está en el disco un archivo guardado, para que el programa lo abra, lo copie o lo escriba. `camino`: el que usa la página.
@@ -49,10 +57,12 @@ pub fn archivo(camino: &str) -> Option<PathBuf> {
 /// Mete en su sitio un archivo que ya está en el equipo. Devuelve lo que mide.
 pub fn traer(camino: &str, origen: &Path, mover: bool) -> Result<u64, String> {
     let puente = PUENTE.get().ok_or("sin almacén")?;
-    puente.sitio_nuevo(camino).and_then(|s| s.traer(origen, mover)).map_err(|e| match e {
+    let hecho = puente.sitio_nuevo(camino).and_then(|s| s.traer(origen, mover)).map_err(|e| match e {
         super::Falla::SinEspacio => "El dispositivo no tiene espacio libre.".to_string(),
         otra => format!("No se pudo escribir el audio: {otra:?}"),
-    })
+    });
+    reparto::app::despertar();
+    hecho
 }
 
 /// Deja un adjunto enlazado al archivo de la persona, y lo dice en todas las ventanas.
@@ -66,6 +76,20 @@ pub fn enlazar<R: Runtime>(app: &AppHandle<R>, ventanas: &[&str], persona: &str,
         decir(app, ventanas, "quitar-archivo", &camino); // que nadie se quede esperando
     }
     hecho
+}
+
+/// Un archivo que llegó de otro equipo de la persona (lo que mide y su fecha), o que se fue: lo saben todas las ventanas.
+pub fn cambio<R: Runtime>(app: &AppHandle<R>, camino: &str, medidas: Option<(u64, u64)>) {
+    let ventanas = VENTANAS.get().copied().unwrap_or_default();
+    match medidas {
+        Some((mide, cuando)) => decir(app, ventanas, "archivo", &format!("{camino}\n0 {mide} {cuando}")),
+        None => decir(app, ventanas, "quitar-archivo", camino),
+    }
+}
+
+/// Pudo cambiar cualquier archivo de una persona: que las ventanas lo miren otra vez.
+pub fn releer<R: Runtime>(app: &AppHandle<R>, persona: &str) {
+    decir(app, VENTANAS.get().copied().unwrap_or_default(), "adoptar-canciones", persona);
 }
 
 /// Las demás ventanas también se enteran de lo que cambió en los archivos.
@@ -95,6 +119,7 @@ pub fn con_datos<'a, R: Runtime, M: Manager<R>>(
     todas: &'static [&'static str],
 ) -> WebviewWindowBuilder<'a, R, M> {
     let app = app.clone();
+    let _ = VENTANAS.set(todas);
     // De aquí no se sale: un enlace soltado o un guion ajeno no se llevan la ventana a otra página.
     let ventana = ventana.on_navigation(|url| matches!(url.scheme(), "about" | "blob" | "data" | "tauri") || matches!(url.host_str(), Some("tauri.localhost" | "localhost")));
     ventana.on_web_resource_request(move |pedido, respuesta| {
@@ -121,6 +146,7 @@ pub fn con_datos<'a, R: Runtime, M: Manager<R>>(
                 let (hecho, cabeza) = puente.trozo(llave, pedido.body());
                 if hecho == "1" {
                     decir(&app, &otras, "archivo", cabeza);
+                    reparto::app::despertar();
                 }
                 *respuesta.body_mut() = hecho.into_bytes().into();
                 return;

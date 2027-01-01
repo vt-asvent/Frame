@@ -9,7 +9,7 @@ import { tr } from '@/lib/i18n';
 
 // ============================================================
 // Recuadro anfitrión de un servicio de Google REAL (Gmail, YouTube, Classroom
-// y, con Wire, Drive) incrustado vía webview hijo de Tauri.
+// y Drive) incrustado vía webview hijo de Tauri.
 //
 // - Se recorta contra el contenedor con scroll de la app: nunca se
 //   superpone a la barra superior fija ni al reproductor de música.
@@ -37,7 +37,7 @@ const SERVICE_LABEL: Record<GoogleEmbedProps['kind'], string> = {
 
 interface GoogleEmbedProps {
   kind: 'gmail' | 'youtube' | 'classroom' | 'drive';
-  /** Cuenta con que se abre (solo Drive: la de Wire). Si cambia, se vuelve a abrir con ella. */
+  /** Cuenta con que se abre (solo Drive). Si cambia, se vuelve a abrir con ella. */
   account?: string | null;
   /** alto del recuadro (clase Tailwind), p. ej. "h-[620px]" */
   heightClass: string;

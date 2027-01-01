@@ -13,8 +13,7 @@ export { cleanClass, tidyClasses, occurrences, minutesOf, currentTimetableImageK
 export { forecastNow, loadWeatherCache, spotOf } from '@/lib/weather';
 export { streakGoalOf } from '@/data/mode';
 export { eventReminderSlots } from '@/components/calendar/calendar-model';
-export { getEventsForDay } from '@/lib/calendar-events';
-export { dueIso } from '@/lib/extensions/notion-import';`, { falsos: { '@/components/tasks/ReminderEditor': `export const describeReminder = () => ''; export const reminderFromTask = (t) => t;` } });
+export { getEventsForDay } from '@/lib/calendar-events';`, { falsos: { '@/components/tasks/ReminderEditor': `export const describeReminder = () => ''; export const reminderFromTask = (t) => t;` } });
 
 const Real = Date;
 const hoyEs = (...cuando) => { const t = new Real(...cuando).getTime(); globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? a : [t])); } static now() { return t; } }; };
@@ -50,7 +49,7 @@ console.log('\nLo que vence');
   const en = (iso, timeZone) => new Intl.DateTimeFormat('sv', { timeZone, dateStyle: 'short' }).format(new Real(iso));
   const guardada = m.noonIso(new Real(2026, 11, 24));
   const zonas = ['America/Lima', 'America/Mexico_City', 'America/Los_Angeles', 'Europe/Madrid', 'Asia/Tokyo'].map((z) => en(guardada, z));
-  mirar('la fecha es la misma en México, Los Ángeles, Madrid y Tokio', zonas.slice(0, 4).every((d) => d === '2026-12-24') && m.dueIso('2026-12-24') === guardada, zonas);
+  mirar('la fecha es la misma en México, Los Ángeles, Madrid y Tokio', zonas.slice(0, 4).every((d) => d === '2026-12-24'), zonas);
   mirar('«classroom.google.com» se abre', m.webUrl(' classroom.google.com ') === 'https://classroom.google.com' && m.webUrl('http://a.pe') === 'http://a.pe' && m.webUrl('javascript:alert(1)') === 'https://javascript:alert(1)' && m.webUrl(undefined) === '');
 }
 

@@ -3,7 +3,7 @@ import { getSupabase } from '@/lib/supabase/client';
 import { checkSession } from '@/lib/supabase/session-guard';
 import { SESSION_RESTORED_EVENT } from '@/lib/connection-status';
 import { readCursor, sameInstant } from '@/lib/supabase/sync';
-import { wireWorking } from '@/lib/extensions/wire/relay';
+import { syncFiles } from '@/lib/sync-files';
 import { currentSyncIssues, subscribeSyncIssues, type SyncIssue } from '@/lib/sync-check';
 import { SYNC_DEEP_EVENT, SYNC_NOW_EVENT, getSyncStatus, subscribeSyncStatus } from '@/lib/sync-status';
 import { hasOthers, noteOther, onPeerMessage, sendPeerMessage } from '@/lib/sync-peers';
@@ -11,7 +11,7 @@ import { deviceId } from '@/lib/sync-versions';
 import { APP_VERSION } from '@/lib/version';
 
 // ============================================================
-// Dispositivos de la cuenta (1.9.2; desde la 1.9.9, en la interfaz de Wire).
+// Dispositivos de la cuenta (1.9.2): se ven en Ajustes, «Sincronizar datos».
 //
 // Cada equipo con sesión late (supabase/migrations/0018 y 0019): manda su
 // tipo, sistema, versión y un resumen (`DeviceSync`), y recibe los equipos de
@@ -29,9 +29,8 @@ import { APP_VERSION } from '@/lib/version';
 // · Un equipo que aún no confirmó la última versión no tiene un problema:
 //   está en ello o está cerrado y lo hará al abrir Frame (`waiting`). Solo
 //   cuenta como pendiente (`behind`) lo que su verificador de sincronización
-//   encontró sin sincronizar. Cada equipo dice además si tiene Wire (1.9.9):
-//   la música, las imágenes propias y los adjuntos solo viajan con él, y así
-//   la tarjeta puede decir en cuál hay que activarlo.
+//   encontró sin sincronizar. Cada equipo dice además si sincroniza sus
+//   archivos (sync-files.ts): así la tarjeta puede decir en cuál falta activarlo.
 //
 // Los latidos van espaciados (al abrir, cada 10 min, al volver a la ventana
 // y medio minuto después de un cambio). Con la tarjeta abierta en algún
@@ -42,12 +41,11 @@ import { APP_VERSION } from '@/lib/version';
 //
 // «Corregir» es para cuando algo se atascó (lo de todos los días va solo):
 // aquí, una pasada PROFUNDA (2.0.0): los datos se bajan enteros y se fusionan
-// registro a registro, sin fiarse de lo que se recordaba, las imágenes se
-// repasan y Wire vuelve a comprobar qué archivos están de verdad. A los demás
+// registro a registro, sin fiarse de lo que se recordaba. A los demás
 // equipos se les pide lo mismo (resync_at) y lo hacen una vez.
 // ============================================================
 
-export type DeviceKind = 'laptop' | 'phone' | 'tablet';
+type DeviceKind = 'laptop' | 'phone' | 'tablet';
 export type IssueKind = SyncIssue['kind'];
 
 interface DeviceSync {
@@ -56,8 +54,8 @@ interface DeviceSync {
   cloudAt: string | null;
   /** Lo que le falta, por tipo (del verificador de sincronización). */
   issues: Partial<Record<IssueKind, number>>;
-  /** Manda y recibe por Wire (las versiones anteriores a la 1.9.9 y a la 1.4.1 de Android no lo dicen). */
-  wire?: boolean;
+  /** Tiene encendido «Sincronizar datos» (las versiones anteriores a la 2.0.9 no lo dicen). */
+  files?: boolean;
 }
 
 export interface DeviceRow {
@@ -135,7 +133,7 @@ function summary(uid: string): DeviceSync {
     const count = counts.get(kind);
     if (count) issues[kind] = count;
   }
-  return { v: 1, cloudAt: readCursor(uid)?.remoteAt ?? null, issues, wire: wireWorking() };
+  return { v: 1, cloudAt: readCursor(uid)?.remoteAt ?? null, issues, files: !!syncFiles()?.on };
 }
 
 // ------------------------------------------------------------

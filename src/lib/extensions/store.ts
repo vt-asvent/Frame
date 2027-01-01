@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { extDatabase, extKey } from '@/lib/extensions/ext-data';
+import { forgetExtData } from '@/lib/extensions/ext-data';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { officialById, type OfficialId } from './catalog';
 import type { ExtensionContributions, ExtensionManifest, PermissionId } from './manifest';
@@ -13,8 +13,8 @@ import type { ExtensionContributions, ExtensionManifest, PermissionId } from './
 //   localStorage, la base IndexedDB `frameExt:<id>` y, en el núcleo nativo,
 //   sus carpetas y llaves (`ext_forget`). Desinstalar borra exactamente eso y
 //   nada más: no queda rastro de la extensión y Frame sigue como estaba.
-// - Lo que una extensión trajo a Frame (tareas de Notion, canciones
-//   descargadas) es del usuario, no de la extensión: se queda.
+// - Lo que una extensión trajo a Frame (canciones descargadas) es del
+//   usuario, no de la extensión: se queda.
 // - Desactivar la apaga sin borrar nada; al reactivarla vuelve como estaba.
 // ============================================================
 
@@ -49,7 +49,8 @@ function read(): InstalledExtension[] {
     if (Array.isArray(parsed)) {
       list = parsed.filter(
         (e): e is InstalledExtension =>
-          !!e && typeof e.id === 'string' && typeof e.enabled === 'boolean' && Array.isArray(e.granted) && (!!officialById(e.id) || !!e.manifest)
+          // De terceros, solo las fuentes de música: los mods de apariencia se retiraron en la 2.0.9.
+          !!e && typeof e.id === 'string' && typeof e.enabled === 'boolean' && Array.isArray(e.granted) && (!!officialById(e.id) || !!e.manifest?.contributes?.musicSource)
       );
     }
   } catch {
@@ -149,25 +150,7 @@ async function forget(id: string): Promise<void> {
   } catch {
     /* lo que no se pudo apagar se borra igual */
   }
-  try {
-    const prefix = extKey(id, '');
-    const doomed: string[] = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key?.startsWith(prefix)) doomed.push(key);
-    }
-    doomed.forEach((key) => localStorage.removeItem(key));
-  } catch {
-    /* sin almacenamiento: nada que borrar */
-  }
-  await new Promise<void>((resolve) => {
-    try {
-      const request = indexedDB.deleteDatabase(extDatabase(id));
-      request.onsuccess = request.onerror = request.onblocked = () => resolve();
-    } catch {
-      resolve();
-    }
-  });
+  await forgetExtData(id);
   if (isTauri()) await invoke('ext_forget', { ext: id }).catch(() => undefined);
 }
 

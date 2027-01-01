@@ -7,7 +7,6 @@ import { offerUndo } from '@/data/undo';
 import { toast } from '@/hooks/use-toast';
 import { idle } from '@/lib/cover-shrink';
 import { UNKNOWN_ARTIST } from '@/lib/enum-labels';
-import { forgetRemovedSongs, noteSongRemoved } from '@/lib/extensions/wire/removed';
 import { tr } from '@/lib/i18n';
 import { songOrder } from '@/lib/library-rules';
 import { reviewStoredSong } from '@/lib/music-review';
@@ -18,8 +17,9 @@ import { cancelPurge, dropLoose, notePurge, runPurge, type Leftovers } from '@/l
 import { IS_ANDROID } from '@/lib/platform';
 import { together } from '@/lib/safe-storage';
 import { favoritesToApply, setSongFavorite } from '@/lib/song-favorites';
-import { localizePlaylists, rememberSongKeys, setLibraryIds, songKey, songKeyIn } from '@/lib/song-keys';
+import { localizePlaylists, noteRemoved, rememberSongKeys, setLibraryIds, songKey, songKeyIn } from '@/lib/song-keys';
 import { foldName, isJunkTag } from '@/lib/song-names';
+import { setPlaying, syncFiles } from '@/lib/sync-files';
 import { CLOUD_APPLIED_EVENT } from '@/lib/sync-merge';
 import type { RepeatMode, Song, StoredSong } from '@/types';
 
@@ -150,29 +150,29 @@ export function useMusic(uid: string) {
     const doomed = stored(uid, 'songs').filter((s) => ids.includes(s.id));
     if (doomed.length === 0) return;
     const gone = new Set(doomed.map((s) => s.id));
-    // En las playlists la canción deja su CLAVE (la de ESTA copia, si hay dos): aquí ya no se ve, pero los demás equipos la
-    // conservan en su sitio. La música no viaja: borrarla aquí no la borra allí.
+    // En las playlists la canción deja su CLAVE (la de ESTA copia, si hay dos): aquí ya no se ve, pero conserva su sitio en los
+    // equipos que la tengan, y aquí si vuelve. (Con «Sincronizar datos», borrarla la borra de todos.)
     const keyOf = new Map(doomed.map((s) => [s.id, songKeyIn(uid, s)]));
     const before = stored(uid, 'playlists');
     // Ficha, audio y letra se van a los 7 s, o al abrir si Frame se cierra antes.
     const left: Leftovers = { songs: [...gone] };
     const done = together(() => {
       notePurge(uid, left);
+      noteRemoved(uid, keyOf.values());
       edit(uid, 'songs', (list) => list.filter((s) => !gone.has(s.id)));
       edit(uid, 'playlists', (list) => list.map((p) => (p.songIds.some((id) => gone.has(id)) ? { ...p, songIds: [...new Set(p.songIds.map((id) => keyOf.get(id) ?? id))] } : p)));
     });
     if (!done) return;
-    // Wire: es un borrado de la persona, no una pérdida; no se vuelve a traer a este equipo.
-    for (const song of doomed) noteSongRemoved(uid, song.id, keyOf.get(song.id)!);
 
     const one = doomed.length === 1 ? { songTitle: songTitle(songOf(doomed[0])) } : null;
     offerUndo(
       one ? tr('Canción "{songTitle}" eliminada', one) : tr('{n} canciones eliminadas', { n: doomed.length }),
-      IS_ANDROID ? undefined : tr('Presiona Ctrl+Z para deshacer.'),
+      [syncFiles()?.on && tr('También en tus otros dispositivos.'), !IS_ANDROID && tr('Presiona Ctrl+Z para deshacer.')].filter(Boolean).join(' ') || undefined,
       {
         undo: () => {
           const back = together(() => {
             cancelPurge(uid, left);
+            noteRemoved(uid, keyOf.values(), true);
             edit(uid, 'songs', (list) => [...list, ...doomed.filter((s) => !list.some((o) => o.id === s.id))].sort(songOrder));
             edit(uid, 'playlists', (list) => list.map((p) => {
               const was = before.find((o) => o.id === p.id)?.songIds ?? [];
@@ -183,7 +183,6 @@ export function useMusic(uid: string) {
             }));
           });
           if (!back) return false;
-          forgetRemovedSongs(uid, gone);
           toast({ title: tr('Acción deshecha'), description: one ? tr('Canción "{songTitle}" restaurada.', one) : tr('{n} canciones restauradas.', { n: doomed.length }) });
           return true;
         },
@@ -228,6 +227,7 @@ export function useMusic(uid: string) {
   // La que sonaba se eliminó: no suena nada.
   useEffect(() => {
     if (currentId && !currentSong) setIsPlaying(false);
+    setPlaying(currentSong?.id ?? null);
   }, [currentId, currentSong]);
 
   /**

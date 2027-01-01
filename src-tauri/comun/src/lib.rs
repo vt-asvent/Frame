@@ -14,4 +14,6 @@ pub mod ordenes;
 #[cfg(any(windows, target_os = "android"))]
 pub mod red;
 pub mod reloj;
+#[cfg(any(windows, target_os = "android"))]
+pub mod reparto;
 pub mod visible;

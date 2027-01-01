@@ -104,6 +104,8 @@ pub fn update_install(app: AppHandle) -> Result<(), String> {
     std::fs::write(&programa, &nueva.instalador).map_err(|e| e.to_string()).and_then(|()| crate::shell::open(&programa, "/S /R /UPDATE /ARGS")).inspect_err(|_| {
         let _ = std::fs::remove_dir_all(&carpeta); // Sin sitio, medio instalador solo estorba.
     })?;
+    // Que la tarea de fondo no abra Frame mientras se cambia: la versión nueva la vuelve a poner.
+    crate::sincronizar::tarea(false);
     app.cleanup_before_exit();
     std::process::exit(0);
 }

@@ -28,7 +28,6 @@ import {
   storedLyrics,
   type SongLyrics,
 } from '@/lib/lyrics';
-import { noteLyrics } from '@/lib/extensions/wire/removed';
 import { formatClock, playbackClock, usePlaybackPosition } from '@/lib/playback-clock';
 import { songTitle } from '@/lib/music-search';
 import { cn } from '@/lib/utils';
@@ -279,7 +278,6 @@ export default function NowPlayingView({ open, onClose }: { open: boolean; onClo
     }
     const saved = await importLyrics(song.id, parsed, song.owner).then(() => true, () => false);
     // Sin sitio no hay letra (el aviso ya salió). Y si cambió la canción mientras tanto, no es la de esta.
-    if (saved) noteLyrics(song.owner, song.id);
     if (!saved || songRef.current?.id !== song.id) return;
     setLoaded({ songId: song.id, lyrics: parsed });
     setLyricsNote(null);
@@ -290,7 +288,7 @@ export default function NowPlayingView({ open, onClose }: { open: boolean; onClo
     const next = Math.max(-30, Math.min(30, Math.round(((lyrics.offset ?? 0) + delta) * 10) / 10));
     setLoaded({ songId: currentSong.id, lyrics: { ...lyrics, offset: next } });
     const { id, owner } = currentSong;
-    setLyricsOffset(id, next, owner).then(() => noteLyrics(owner, id), () => undefined); // el aviso ya salió
+    setLyricsOffset(id, next, owner).catch(() => undefined); // el aviso ya salió
   };
 
   useEscape(open, onClose);

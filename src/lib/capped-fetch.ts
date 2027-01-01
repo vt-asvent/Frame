@@ -8,7 +8,7 @@
 //   · en supabase-js la renovación de la sesión es única y las demás
 //     peticiones la esperan: colgada ella, ninguna volvía a salir hasta
 //     reiniciar Frame;
-//   · la sincronización (y el relevo de Wire) esperan a su vuelta antes de
+//   · la sincronización esperan a su vuelta antes de
 //     empezar otra: el equipo se quedaba «sincronizando» y dejaba de recibir
 //     y de enviar.
 //

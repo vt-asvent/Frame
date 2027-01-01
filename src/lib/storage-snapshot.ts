@@ -7,8 +7,8 @@ import { safeWrite, together } from '@/lib/safe-storage';
 //
 // Grabaciones ('recordings', desde la 2.0.0): viaja la ficha (nombre, tipo,
 // importancia, asignatura, duración); el audio vive en IndexedDB, como la
-// música, y lo lleva Wire (relay.ts). Sin Wire la ficha se ve en los demás
-// equipos y dice dónde está su audio. La ruta del archivo en disco
+// música, y lo lleva «Sincronizar datos» (sync-files.ts). Sin él, la ficha se ve
+// en los demás equipos y dice dónde está su audio. La ruta del archivo en disco
 // (`filePath`, solo escritorio) es de cada equipo y no viaja.
 //
 // Retiradas en la 1.6.8 (ver RETIRED_KEYS en sync-merge.ts): 'classSessions'
@@ -45,9 +45,8 @@ export const SCOPED_KEYS = [
   'completedTasksByCourse',
   'taskSortMode', // solo lo usan versiones anteriores
   'isPlayerVisible',
-  // Índice de las imágenes que viajan entre dispositivos por la nube (foto de
-  // perfil y horario). Los archivos van a Supabase Storage; aquí solo qué
-  // versión tiene cada una (image-sync.ts).
+  // Índice de las fotos que subieron las versiones anteriores a la 2.0.9
+  // (image-sync.ts). Ya no cambia.
   'syncedImages',
   // Anotaciones sin asignatura del «+» de la barra (src/lib/loose-notes.ts).
   'looseNotes',
@@ -65,7 +64,7 @@ export const SCOPED_KEYS = [
   // Canciones con corazón (1.6.9, song-favorites.ts): una ficha por canción,
   // identificada por su clave (título y artista), como en las playlists.
   'songFavorites',
-  // Horarios de Inicio (1.9.0): fichas por mes; la foto viaja con image-sync.
+  // Horarios de Inicio (1.9.0): fichas por mes; la foto viaja con sync-files.
   'timetables',
   // Favoritos de la Biblioteca (1.9.2, extensión AK Lore): una ficha por
   // archivo marcado. Las versiones anteriores no la conocen y la conservan.
@@ -76,7 +75,7 @@ export const SCOPED_KEYS = [
   // Vínculo entre los nombres del horario y las asignaturas (1.9.3,
   // timetable-links.ts): una ficha por nombre.
   'subjectLinks',
-  // Grabaciones de voz (2.0.0): la ficha; el audio va por Wire (ver arriba).
+  // Grabaciones de voz (2.0.0): la ficha; el audio va aparte (ver arriba).
   'recordings',
 ] as const;
 

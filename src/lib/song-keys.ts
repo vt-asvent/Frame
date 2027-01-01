@@ -1,6 +1,7 @@
 import type { Song } from '@/types';
 import { UNKNOWN_ARTIST } from '@/lib/enum-labels';
 import { songTitle } from '@/lib/music-search';
+import { safeRead, safeWrite } from '@/lib/safe-storage';
 
 // ============================================================
 // Identidad de una canción entre dispositivos (1.6.8).
@@ -98,7 +99,7 @@ function directory(uid: string) {
  * comparten, la segunda en adelante con su número (ver arriba). El orden de
  * las copias es el de su nombre de archivo (y su id, a igualdad).
  */
-export function libraryKeys(songs: Pick<Song, 'id' | 'title' | 'artist' | 'fileName'>[]): Record<string, string> {
+function libraryKeys(songs: Pick<Song, 'id' | 'title' | 'artist' | 'fileName'>[]): Record<string, string> {
   const groups = new Map<string, Pick<Song, 'id' | 'title' | 'artist' | 'fileName'>[]>();
   for (const song of songs) {
     const key = songKey(song);
@@ -193,6 +194,15 @@ export function localizePlaylists(uid: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Las que la persona borró en este dispositivo, por su clave: a sus playlists no les faltan. No viaja. */
+const removedKey = (uid: string) => `songsRemoved_${uid}`;
+export const removedHere = (uid: string): Set<string> => new Set(safeRead<string[]>(removedKey(uid), []));
+export function noteRemoved(uid: string, keys: Iterable<string>, back = false): void {
+  const all = removedHere(uid);
+  for (const key of keys) if (back) all.delete(key); else all.add(key);
+  safeWrite(removedKey(uid), [...all]);
 }
 
 /** Ids de la biblioteca de este dispositivo (los publica el estado de la música). */

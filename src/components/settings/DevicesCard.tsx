@@ -11,16 +11,12 @@ import { dateLocale, tr, trc } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 // ============================================================
-// Wire → Dispositivos (1.9.2 en Ajustes; desde la 1.9.9, en la interfaz de
-// Wire, Diego): los equipos de la cuenta, si siguen vinculados y si están al
-// día; «Corregir» pone a todos a sincronizar. Ver lib/devices.ts.
+// Los dispositivos de la cuenta (Ajustes, «Sincronizar datos»): si siguen
+// vinculados y si están al día; «Corregir» pone a todos a sincronizar. Ver
+// lib/devices.ts.
 //
-// 1.9.9: la tarjeta dice la verdad de cada equipo. Solo alarma (ámbar) lo que
-// le falta a un equipo que está ABIERTO; uno cerrado se pondrá al día al
-// abrirlo, y se dice así. De la música, las imágenes y los adjuntos (que solo
-// viajan con Wire) se dice además qué hace falta: activar Wire en ese equipo,
-// o esperar a que el equipo que los tiene esté abierto. Y «Corregir» cuenta lo
-// que hizo: antes giraba seis segundos y no decía nada.
+// Solo alarma (ámbar) lo que le falta a un equipo que está ABIERTO; uno cerrado
+// se pondrá al día solo, y se dice así. Y «Corregir» cuenta lo que hizo.
 // ============================================================
 
 const ICON = { laptop: Laptop, phone: Smartphone, tablet: Tablet } as const;
@@ -52,13 +48,11 @@ function missingText(row: DeviceRow): string {
   return parts.join(' · ');
 }
 
-/** Qué hace falta para que llegue lo que solo viaja con Wire (música, imágenes propias, adjuntos). Sin concordar con lo que falta: va detrás de «2 canciones · ». */
-function wireHint(row: DeviceRow, self: boolean): string {
+/** Los archivos que le faltan no llegarán solos: hay que encender «Sincronizar datos» en él. Va detrás de «2 canciones · ». */
+function filesHint(row: DeviceRow): string {
   const issues = issuesOf(row);
-  if (!(['song', 'image', 'attachment'] as const).some((kind) => typeof issues[kind] === 'number' && (issues[kind] as number) > 0)) return '';
-  if (row.sync?.wire === true) return tr('Wire espera al equipo que tiene los archivos');
-  if (row.sync?.wire === false) return self ? tr('conecta Wire aquí') : tr('activa Wire en ese equipo');
-  return tr('necesita Wire');
+  const files = (['song', 'image', 'attachment'] as const).some((kind) => typeof issues[kind] === 'number' && (issues[kind] as number) > 0);
+  return files && row.sync?.files !== true ? tr('activa «Sincronizar datos» en ese dispositivo') : '';
 }
 
 /** «hace 5 minutos», medido con el reloj del servidor (el de este equipo puede ir mal). */
@@ -213,7 +207,7 @@ export function DevicesCard() {
               const asleep = state === 'behind' && !open;
               const closedAt = ago(row.unlinked_at, skew);
               const missing = state === 'behind' ? missingText(row) : '';
-              const hint = state === 'behind' && open ? wireHint(row, self) : '';
+              const hint = state === 'behind' && open ? filesHint(row) : '';
               const detail =
                 state === 'unlinked'
                   ? self
@@ -282,7 +276,7 @@ export function DevicesCard() {
           </ul>
         )}
         <p className="text-[11px] text-muted-foreground">
-          {tr('Tus equipos se sincronizan solos. «Corregir» es para cuando algo se atasca: repasa todo a fondo en este equipo (datos, imágenes y Wire) y se lo pide a los demás, que lo hacen en unos minutos si tienen Frame abierto, o al abrirlo.')}
+          {tr('Tus dispositivos se sincronizan solos. «Corregir» es para cuando algo se atasca: lo repasa todo a fondo en este y se lo pide a los demás.')}
         </p>
       </CardContent>
     </Card>

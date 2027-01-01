@@ -4,12 +4,12 @@ import { oldSongs } from '@/data/old-files';
 import { disconnectGoogle } from '@/lib/google/auth';
 import { forgetGuestLinks } from '@/lib/guest-link';
 import { guestsOf, profilesOnDevice } from '@/lib/profile-scope';
-import { forgetWireOf } from '@/lib/extensions/wire/relay';
 import { forgetAllExtensions } from '@/lib/extensions/store';
 import { silenceReminders } from '@/lib/reminder-voice';
 import { wipePlatformMusic } from '@/lib/old-music';
 import { IS_ANDROID } from '@/lib/platform';
 import { nativeStore } from '@/lib/safe-storage';
+import { turnOffSyncFiles } from '@/lib/sync-files';
 
 /** Rescate para `onblocked`: una conexión viva en otra ventana dejaría la
  *  promesa sin resolver y el diálogo colgado con el indicador de carga. */
@@ -88,8 +88,8 @@ export async function wipeLocalAccountData(uid?: string): Promise<boolean> {
   const mine = new Set(uid ? [uid, ...guestsOf(uid)] : []);
   // Los avisos que Android tuviera encargados de esta persona.
   await silenceReminders().catch(() => undefined);
-  // La llave de Drive de Wire, si la conectó esta persona: se retira el permiso y se borra.
-  if (uid) await forgetWireOf(mine).catch(() => undefined);
+  // Lo que Frame tenga en su Drive, y el permiso con que entraba.
+  if (uid && isTauri()) await turnOffSyncFiles(uid, true).catch(() => undefined);
   // Las páginas de Google que abrió dentro de Frame, con su sesión.
   const embeds = IS_ANDROID || !isTauri() ? true : await invoke<boolean>('google_embed_forget', { profiles: [...mine] }).catch(() => false);
   if (uid && (await othersOnDevice(mine))) {

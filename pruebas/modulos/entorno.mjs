@@ -21,7 +21,7 @@ const FALSOS = {
   '@/lib/cover-shrink': `export const idle = () => new Promise((r) => setTimeout(r, 0)); export const shrinkCover = async (x) => x;`,
   '@/lib/google/picture': `export const adoptGooglePicture = async () => {};`,
   '@/lib/google/auth': `export const disconnectGoogle = () => {};`,
-  '@/lib/extensions/wire/relay': `export const forgetWireOf = async () => {};`,
+  '@/lib/sync-files': `export const syncFiles = () => null; export const onSyncFiles = () => () => {}; export const setPlaying = () => {}; export const turnOffSyncFiles = async () => {};`,
   '@/lib/native-pictures': `export const nativePictureToDataUrl = async () => null;`,
   '@/lib/notification-log': `export const logNotification = () => {};`,
   '@/lib/audio-probe': `export const probeAudio = async (file) => ({ playable: true, duration: file.size });`,
@@ -31,7 +31,7 @@ const FALSOS = {
   '@/components/ui/toast': `export const ToastAction = () => null;`,
   '@/lib/telemetry': `export const trackEvent = () => {};`,
   'react/jsx-runtime': `export const jsx = () => null; export const jsxs = jsx; export const Fragment = null;`,
-  '@/lib/supabase/sync': `export const CLOUD_APPLIED_EVENT = 'frame:cloud-applied'; export const printOfLocal = () => 'x'; export const readCursor = () => ({ localPrint: globalThis.__alDia ? 'x' : 'y' });`,
+  '@/lib/supabase/sync': `export const CLOUD_APPLIED_EVENT = 'frame:cloud-applied'; export const readCursor = () => null;`,
   '@/lib/supabase/client': `export const isSupabaseConfigured = false; export const getSupabase = () => globalThis.__nube ?? null;`,
 };
 const enCarpeta = (raiz, nombre) => ['.ts', '.tsx', '/index.ts'].map((fin) => path.join(raiz, nombre + fin)).find(existsSync);
